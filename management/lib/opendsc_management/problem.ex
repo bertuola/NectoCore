@@ -215,6 +215,18 @@ defmodule OpenDSC.Management.Problem do
           {:validating, [%{field: :roles, reason: :duplicate_mapping}]} ->
             {:conflict, fields}
 
+          {:validating, [%{field: :topology_hiding, reason: :unknown_id}]} ->
+            {:not_found, fields}
+
+          {:validating, [%{field: :topology_hiding, reason: :duplicate_id}]} ->
+            {:conflict, fields}
+
+          {:preparing, [%{field: :topology_hiding, reason: :key_ring_unavailable}]} ->
+            {:unavailable, fields}
+
+          {:preparing, [%{field: :topology_hiding, reason: :command_scope_unavailable}]} ->
+            {:unsupported, fields}
+
           {:preparing, [%{reason: cold}]}
           when cold in [:cold_backend_change, :cold_identity_change] ->
             {:restart_required, Map.put(fields, :restart_required, true)}

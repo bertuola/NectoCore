@@ -128,6 +128,16 @@ README.md                       # update feature status and operator entry point
 
 ## Complexity Tracking
 
+The topology refinement uses narrow `opendsc_config:management_topology/1`
+reads and typed, manager-atomic commands instead of whole-document adapter
+read/modify/write. Settings and peer policies are separate resources.
+Application aliases normalize before RFC 7396 patches; canonical storage keeps
+numeric application/command IDs while management presentation reuses the
+registered dictionary catalogue. Optional command selectors change persisted
+policy data (rolling restart), not gen_server state. Active selectors are
+rejected both during mutation and snapshot/startup preparation until F14
+implements scoped processing; no F14 algorithms are implemented by F15.
+
 | Item | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | Additional Mix application and release staging helper | The HTTP service and REST CLI need a real OTP app, while F11's backup escript must remain independently buildable. | Reusing `cli/` risks replacing or coupling its established backup executable and release build hook. |

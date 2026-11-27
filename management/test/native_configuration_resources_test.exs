@@ -21,6 +21,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     defdelegate management_route(id), to: Core.Erlang
     defdelegate management_screening_items(collection, limit, cursor), to: Core.Erlang
     defdelegate management_partner(id), to: Core.Erlang
+    defdelegate management_topology(query), to: Core.Erlang
     defdelegate rollback_configuration(version, target, actor), to: Core.Erlang
     defdelegate status(), to: Core.Erlang
     defdelegate emit_event(name, fields), to: Core.Erlang
@@ -2551,6 +2552,316 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     assert {:ok, %{role: :viewer, user_id: "viewer"}} =
              :opendsc_config.authenticate(first["token"])
+  end
+
+  @tag :disabled_peer
+  test "topology settings and peer lifecycle normalize names and preserve unrelated configuration",
+       %{token: token, version: version} do
+    root = "/v1/policies/topology-hiding"
+    collection = root <> "/peers"
+    item = collection <> "/out"
+
+    policy = %{
+      "peer_id" => "out",
+      "partner_facing_realm" => "partner.example.net",
+      "max_host_retention_days" => 7,
+      "applications" => %{"s6d" => %{"commands" => ["ulr", 318]}}
+    }
+
+    read = request(:get, root, token)
+    assert read.status == 200
+    assert JSON.decode!(read.resp_body)["retention_days"] == 30
+    refute Map.has_key?(JSON.decode!(read.resp_body), "partners")
+    assert get_resp_header(read, "etag") == [~s("#{version}")]
+    assert request(:put, root, token, %{}, version).status == 404
+    assert request(:post, collection, token, policy).status == 428
+    created = request(:post, collection, token, policy, version)
+    assert created.status == 201
+    assert get_resp_header(created, "location") == [item]
+    assert get_resp_header(created, "etag") == []
+    assert_received {:audit_observed, "audit.intent", "addTopologyHidingPeer", _}
+    assert_received {:audit_observed, "audit.outcome", "addTopologyHidingPeer", _}
+
+    duplicate = request(:post, collection, token, policy, version + 1)
+    assert duplicate.status == 409
+    assert request(:get, item <> "?unexpected=1", token).status == 400
+    assert request(:get, collection <> "/missing", token).status == 404
+    assert request(:patch, collection <> "/missing", token, %{}, version + 1).status == 404
+    assert request(:delete, collection <> "/missing", token, nil, version + 1).status == 404
+
+    response = request(:get, item, token)
+    assert response.status == 200
+    body = JSON.decode!(response.resp_body)
+
+    assert body["applications"] == %{
+             "s6a" => %{"ingress" => false, "egress" => false, "commands" => ["ULR", "AIR"]}
+           }
+
+    assert request(:patch, item, token, %{"peer_id" => "other"}, version + 1).status == 422
+    assert request(:patch, item, token, %{"typo" => 1}, version + 1).status == 422
+    assert request(:patch, item, token, %{"typo" => nil}, version + 1).status == 422
+
+    assert request(:patch, item, token, %{"applications" => %{"s13" => nil}}, version + 1).status ==
+             422
+
+    assert request(
+             :patch,
+             item,
+             token,
+             %{"applications" => %{"s6a" => %{"typo" => nil}}},
+             version + 1
+           ).status == 422
+
+    assert request(:patch, root, token, %{"partners" => %{}}, version + 1).status == 422
+
+    assert request(:patch, root, token, %{"resolution_alarm" => %{"typo" => nil}}, version + 1).status ==
+             422
+
+    assert request(:patch, root, token, %{"retention_days" => 7}, version + 1).status == 422
+
+    patch = %{"applications" => %{"16777251" => %{"commands" => []}}}
+    assert request(:patch, item, token, patch, version + 1).status == 200
+
+    assert get_in(
+             JSON.decode!(request(:get, item, token).resp_body),
+             ["applications", "s6a", "commands"]
+           ) == []
+
+    patch = %{"applications" => %{"S6D" => %{"commands" => nil}}}
+    assert request(:patch, item, token, patch, version + 2).status == 200
+    body = JSON.decode!(request(:get, item, token).resp_body)
+    refute Map.has_key?(body["applications"]["s6a"], "commands")
+    assert body["partner_facing_realm"] == policy["partner_facing_realm"]
+
+    unavailable =
+      request(
+        :patch,
+        item,
+        token,
+        %{"applications" => %{"s6a" => %{"egress" => true}}},
+        version + 3
+      )
+
+    assert unavailable.status == 503
+
+    scoped =
+      request(
+        :patch,
+        item,
+        token,
+        %{"applications" => %{"s6a" => %{"egress" => true, "commands" => ["ULR"]}}},
+        version + 3
+      )
+
+    assert scoped.status == 503
+    assert JSON.decode!(scoped.resp_body)["code"] == "unsupported_capability"
+
+    assert JSON.decode!(request(:get, item, token).resp_body)["applications"]["s6a"]["egress"] ==
+             false
+
+    assert request(
+             :patch,
+             root,
+             token,
+             %{"resolution_alarm" => %{"raise_count" => 8}},
+             version + 3
+           ).status == 200
+
+    global = JSON.decode!(request(:get, root, token).resp_body)
+
+    assert global["resolution_alarm"] == %{
+             "raise_count" => 8,
+             "clear_count" => 2,
+             "window_seconds" => 60
+           }
+
+    page = request(:get, collection <> "?limit=1", token)
+    assert get_resp_header(page, "etag") == []
+
+    assert %{"items" => [%{"peer_id" => "out"}], "next_cursor" => nil} =
+             JSON.decode!(page.resp_body)
+
+    assert request(:delete, item, token, nil, version).status == 412
+    assert request(:delete, item, token, nil, version + 4).status == 200
+    assert request(:get, item, token).status == 404
+    assert JSON.decode!(request(:get, root, token).resp_body) == global
+    assert {:ok, %{primary: primary}} = :opendsc_config.backup_snapshot()
+    assert [%{"id" => "out"}] = JSON.decode!(primary)["peers"]
+  end
+
+  @tag :disabled_peer
+  test "topology HTTPS CLI uses the same native peer commands and global patches",
+       %{token: token, version: version} = context do
+    options = https(context)
+
+    policy = %{
+      "peer_id" => "out",
+      "partner_facing_realm" => "partner.example",
+      "max_host_retention_days" => 7,
+      "applications" => %{"s6a" => %{"commands" => ["ULR"]}}
+    }
+
+    for {command, input, current} <- [
+          {~w(topology add), policy, version},
+          {~w(topology update out), %{"applications" => %{"s6d" => %{"commands" => [318]}}},
+           version + 1},
+          {~w(topology patch), %{"retention_days" => 40}, version + 2}
+        ] do
+      {:ok, stdin} = StringIO.open(JSON.encode!(input))
+
+      try do
+        assert {0, output, ""} =
+                 OpenDSC.Management.CLI.run(
+                   options ++ ["--expected-version", to_string(current)] ++ command,
+                   environment_token: token,
+                   input: stdin
+                 )
+
+        assert JSON.decode!(IO.iodata_to_binary(output))["version"] == current + 1
+      after
+        StringIO.close(stdin)
+      end
+    end
+
+    assert {0, output, ""} =
+             OpenDSC.Management.CLI.run(options ++ ~w(topology get out),
+               environment_token: token
+             )
+
+    assert get_in(
+             JSON.decode!(IO.iodata_to_binary(output)),
+             ["applications", "s6a", "commands"]
+           ) == ["AIR"]
+
+    assert {0, _, ""} =
+             OpenDSC.Management.CLI.run(
+               options ++
+                 ["--expected-version", to_string(version + 3)] ++ ~w(topology remove out),
+               environment_token: token
+             )
+  end
+
+  @tag :disabled_peer
+  test "topology pagination is version-bound and global null resets native defaults",
+       %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+    root = "/v1/policies/topology-hiding"
+
+    peers =
+      Enum.map(~w(a out z), fn id ->
+        public_disabled_peer()
+        |> Map.put("id", id)
+        |> Map.put("diameter_host", id <> ".example.net")
+      end)
+
+    policies =
+      Map.new(~w(a out z), fn id ->
+        {id, %{"partner_facing_realm" => "partner.example", "max_host_retention_days" => 7}}
+      end)
+
+    assert request(
+             :patch,
+             "/v1/configuration",
+             token,
+             %{"peers" => peers, "topology_hiding" => %{"partners" => policies}},
+             version
+           ).status == 200
+
+    page = request(:get, root <> "/peers?limit=2", token)
+    assert page.status == 200
+    assert get_resp_header(page, "etag") == []
+
+    assert %{"items" => [%{"peer_id" => "a"}, %{"peer_id" => "out"}], "next_cursor" => cursor} =
+             JSON.decode!(page.resp_body)
+
+    assert is_binary(cursor)
+    next = request(:get, root <> "/peers?limit=2&cursor=" <> cursor, token)
+
+    assert %{"items" => [%{"peer_id" => "z"}], "next_cursor" => nil} =
+             JSON.decode!(next.resp_body)
+
+    assert request(:get, root <> "/peers?limit=101", token).status == 400
+    assert request(:get, root <> "/peers?cursor=invalid", token).status == 400
+
+    assert request(:patch, root, token, %{"retention_days" => 40}, version + 1).status == 200
+    assert request(:get, root <> "/peers?cursor=" <> cursor, token).status == 412
+
+    assert request(
+             :patch,
+             root,
+             token,
+             %{"retention_days" => nil, "resolution_alarm" => nil},
+             version + 2
+           ).status == 200
+
+    global = JSON.decode!(request(:get, root, token).resp_body)
+
+    assert global == %{
+             "retention_days" => 30,
+             "resolution_alarm" => %{
+               "raise_count" => 5,
+               "clear_count" => 2,
+               "window_seconds" => 60
+             }
+           }
+
+    path = root <> "/peers/out"
+
+    assert request(:patch, path, token, %{"partner_facing_realm" => nil}, version + 3).status ==
+             422
+
+    assert request(
+             :patch,
+             path,
+             token,
+             %{"applications" => %{"s6a" => %{}, "16777251" => %{}}},
+             version + 3
+           ).status == 422
+
+    assert request(:patch, path, token, %{"applications" => nil}, version + 3).status == 200
+    assert JSON.decode!(request(:get, path, token).resp_body)["applications"] == %{}
+  end
+
+  test "topology encoded identities round-trip and audit loss prevents every mutation",
+       %{token: token, version: version} do
+    start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
+    start_supervised!({SuccessfulTransport, self()})
+    id = "../peer?x#y"
+    peer = public_disabled_peer() |> Map.put("id", id)
+
+    assert request(:patch, "/v1/configuration", token, %{"peers" => [peer]}, version).status ==
+             200
+
+    root = "/v1/policies/topology-hiding"
+    collection = root <> "/peers"
+
+    body = %{
+      "peer_id" => id,
+      "partner_facing_realm" => "partner.example",
+      "max_host_retention_days" => 7
+    }
+
+    created = request(:post, collection, token, body, version + 1)
+    assert created.status == 201
+    assert [location] = get_resp_header(created, "location")
+    assert location == collection <> "/%2E%2E%2Fpeer%3Fx%23y"
+    assert JSON.decode!(request(:get, location, token).resp_body)["peer_id"] == id
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+    stop_supervised!(:opendsc_audit)
+
+    for {method, path, body} <- [
+          {:patch, root, %{"retention_days" => 40}},
+          {:post, collection, body},
+          {:patch, location, %{"max_host_retention_days" => 8}},
+          {:delete, location, nil}
+        ] do
+      failed = request(method, path, token, body, version + 2)
+      assert failed.status == 503
+      assert JSON.decode!(failed.resp_body)["code"] == "audit_unavailable"
+    end
+
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
   end
 
   defp public_disabled_peer do

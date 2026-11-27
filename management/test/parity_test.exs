@@ -186,6 +186,19 @@ defmodule OpenDSC.Management.ParityTest do
       end)
     end
 
+    def management_topology(query) do
+      state_result({:management_topology, query}, fn state ->
+        result =
+          case query do
+            :settings -> {:ok, %{version: state.version, item: %{"retention_days" => 30}}}
+            {:peers, _, _} -> {:ok, %{version: state.version, items: [], next_offset: :undefined}}
+            {:peer, _} -> {:error, :not_found}
+          end
+
+        {result, state}
+      end)
+    end
+
     def update_configuration(version, operation, actor) do
       state_result({:update_configuration, version, operation, actor}, fn state ->
         if match?({:replace, %{"backends" => [_ | _]}}, operation) do
@@ -220,6 +233,10 @@ defmodule OpenDSC.Management.ParityTest do
 
                 {:ok,
                  Map.merge(result, %{role_realm: role["realm"], role_application_id: 16_777_251})}
+
+              {:add_topology_peer, policy} ->
+                {:ok, result} = applied(version)
+                {:ok, Map.put(result, :topology_peer_id, policy["peer_id"])}
 
               _ ->
                 applied(version)
@@ -659,6 +676,13 @@ defmodule OpenDSC.Management.ParityTest do
     do: %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
 
   defp request_body("updateScreeningRole", :stdin), do: %{"role" => "relay"}
+
+  defp request_body("addTopologyHidingPeer", :stdin),
+    do: %{
+      "peer_id" => "matrix-peer",
+      "partner_facing_realm" => "partner.example",
+      "max_host_retention_days" => 7
+    }
 
   defp request_body("replaceBackendBindings", :stdin) do
     %{

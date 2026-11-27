@@ -25,6 +25,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc_config", "management_routes"},
                        {"opendsc_config", "management_screening_items"},
                        {"opendsc_config", "management_partner"},
+                       {"opendsc_config", "management_topology"},
                        {"opendsc_config", "authenticate"},
                        {"opendsc_config", "history"},
                        {"opendsc_config", "export"},

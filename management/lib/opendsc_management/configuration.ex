@@ -17,8 +17,9 @@ defmodule OpenDSC.Management.Configuration do
 
   This module performs no authentication or audit admission, enables no route,
   and does not provide live peer status. HTTP controllers must use the shared
-  `Router.request/5` boundary. F14 topology policies use the same versioned
-  F10 export and audited atomic replacement as other operational resources.
+  `Router.request/5` boundary. Bulk topology configuration remains available
+  through F10 exports and audited configuration commands; dedicated topology
+  resources use narrow native reads and manager-atomic patches instead.
 
   ## Configuration
 

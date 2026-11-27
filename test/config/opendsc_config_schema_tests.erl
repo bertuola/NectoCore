@@ -2,6 +2,76 @@
 -include_lib("eunit/include/eunit.hrl").
 -export([malformed_trials/2]).
 
+topology_names_commands_and_strict_fields_test() ->
+    Peer = schema1_peer(<<"partner-a">>, <<"inbound">>),
+    Partner = #{
+        <<"partner_facing_realm">> => <<"partner.example">>,
+        <<"max_host_retention_days">> => 7,
+        <<"applications">> => #{
+            <<"S6D">> => #{<<"commands">> => [<<"ULR">>, <<"318">>]}
+        }
+    },
+    Topology = #{<<"partners">> => #{<<"partner-a">> => Partner}},
+    Base = (schema1_document([Peer]))#{<<"topology_hiding">> => Topology},
+    {ok, Operational, _} = opendsc_config_schema:decode(Base, schema1_context()),
+    ?assertMatch(
+        #{
+            topology_hiding := #{
+                partners := #{
+                    <<"partner-a">> :=
+                        #{applications := #{16777251 := #{commands := [316, 318]}}}
+                }
+            }
+        },
+        Operational
+    ),
+    Stored = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    {ok, Presented} = opendsc_config_schema:present_names(Stored, schema1_context()),
+    PublicPolicy = maps:get(
+        <<"partner-a">>,
+        maps:get(
+            <<"partners">>,
+            maps:get(<<"topology_hiding">>, Presented)
+        )
+    ),
+    ?assertMatch(
+        #{<<"s6a">> := #{<<"commands">> := [<<"ULR">>, <<"AIR">>]}},
+        maps:get(<<"applications">>, PublicPolicy)
+    ),
+    ?assertMatch(
+        {ok, Operational, _},
+        opendsc_config_schema:decode(Presented, schema1_context())
+    ),
+    for_bad_topology(Base, Topology#{<<"enabled">> => true}),
+    for_bad_topology(Base, Topology#{<<"resolution_alarm">> => #{<<"typo">> => 1}}),
+    for_bad_topology(Base, Topology#{
+        <<"partners">> =>
+            #{<<"partner-a">> => Partner#{<<"enabled">> => true}}
+    }),
+    lists:foreach(
+        fun(Applications) ->
+            for_bad_topology(Base, Topology#{
+                <<"partners">> =>
+                    #{<<"partner-a">> => Partner#{<<"applications">> => Applications}}
+            })
+        end,
+        [
+            #{<<"s6a">> => #{}, <<"16777251">> => #{}},
+            #{<<"s6a">> => #{<<"commands">> => [<<"ULR">>, 316]}},
+            #{<<"s6a">> => #{<<"commands">> => [<<"no-such-command">>]}},
+            #{<<"s6a">> => #{<<"commands">> => [999]}},
+            #{<<"s13">> => #{}}
+        ]
+    ).
+
+for_bad_topology(Base, Topology) ->
+    ?assertMatch(
+        {error, _},
+        opendsc_config_schema:decode(
+            Base#{<<"topology_hiding">> => Topology}, schema1_context()
+        )
+    ).
+
 topology_hiding_policy_validation_test() ->
     Valid = #{
         retention_days => 30,

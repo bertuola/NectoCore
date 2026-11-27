@@ -80,12 +80,23 @@ defmodule OpenDSC.Management.CLICommandsTest do
 
     assert {:ok,
             %{
-              method: :put,
+              method: :patch,
               path: "/v1/policies/topology-hiding",
               body: :stdin,
               versioned: true,
               audited: true
-            }} = CLICommands.resolve(~w(topology replace))
+            }} = CLICommands.resolve(~w(topology patch))
+
+    assert CLICommands.resolve(~w(topology replace)) == {:error, :invalid_arguments}
+
+    assert {:ok, %{method: :get, path: "/v1/policies/topology-hiding/peers"}} =
+             CLICommands.resolve(~w(topology list))
+
+    assert {:ok, %{method: :post, path: "/v1/policies/topology-hiding/peers", body: :stdin}} =
+             CLICommands.resolve(~w(topology add))
+
+    assert {:ok, %{method: :patch, path: "/v1/policies/topology-hiding/peers/p%2E1"}} =
+             CLICommands.resolve(~w(topology update p.1))
 
     assert {:ok,
             %{method: :get, path: "/v1/policies/topology-hiding", body: nil, versioned: false}} =

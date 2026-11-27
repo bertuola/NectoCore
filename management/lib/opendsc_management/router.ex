@@ -278,8 +278,28 @@ defmodule OpenDSC.Management.Router do
     Policies.show_topology(conn, provider: conn.private.management_provider)
   end
 
-  put "/v1/policies/topology-hiding" do
-    Policies.replace_topology(conn, provider: conn.private.management_provider)
+  patch "/v1/policies/topology-hiding" do
+    Policies.patch_topology(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/topology-hiding/peers" do
+    Policies.list_peers(conn, provider: conn.private.management_provider)
+  end
+
+  post "/v1/policies/topology-hiding/peers" do
+    Policies.add_peer(conn, provider: conn.private.management_provider)
+  end
+
+  get "/v1/policies/topology-hiding/peers/:peer_id" do
+    Policies.show_peer(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  patch "/v1/policies/topology-hiding/peers/:peer_id" do
+    Policies.patch_peer(conn, peer_id, provider: conn.private.management_provider)
+  end
+
+  delete "/v1/policies/topology-hiding/peers/:peer_id" do
+    Policies.remove_peer(conn, peer_id, provider: conn.private.management_provider)
   end
 
   get "/v1/backend-bindings" do

@@ -683,7 +683,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             assert rest_body["version"] == version
 
           ~w(topology show) ->
-            assert rest_body == Map.take(current, ~w(topology_hiding))
+            assert rest_body == Map.drop(current["topology_hiding"], ["partners"])
 
           ~w(backends show) ->
             assert rest_body == Map.take(current, ~w(backends))
@@ -2566,54 +2566,44 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
                  {:replace, %{"peers" => [peer]}}
                )
 
-      key = :crypto.strong_rand_bytes(32)
-      ring = %{active_key_id: <<"integration">>, keys: %{<<"integration">> => key}}
-      previous_ring = :persistent_term.get({:opendsc, :pseudonym_key_ring}, :not_present)
-      :persistent_term.put({:opendsc, :pseudonym_key_ring}, ring)
-
-      on_exit(fn ->
-        case previous_ring do
-          :not_present -> :persistent_term.erase({:opendsc, :pseudonym_key_ring})
-          old_ring -> :persistent_term.put({:opendsc, :pseudonym_key_ring}, old_ring)
-        end
-      end)
-
       fields = %{
-        "topology_hiding" => %{
-          "retention_days" => 30,
-          "resolution_alarm" => %{
-            "raise_count" => 5,
-            "clear_count" => 2,
-            "window_seconds" => 60_000
-          },
-          "partners" => %{
-            "topology-peer" => %{
-              "partner_facing_realm" => "partner.example.net",
-              "max_host_retention_days" => 7,
-              "applications" => %{
-                "16777251" => %{"ingress" => true, "egress" => true}
-              }
-            }
-          }
+        "peer_id" => "topology-peer",
+        "partner_facing_realm" => "partner.example.net",
+        "max_host_retention_days" => 7,
+        "applications" => %{
+          "s6a" => %{"ingress" => false, "egress" => false, "commands" => ["ULR", "AIR"]}
         }
       }
+
+      path = "/v1/policies/topology-hiding/peers"
 
       assert {:applied, changed, operation_id} =
                apply_versioned_change(
                  interface,
                  version,
-                 {:audit, :replace_topology_hiding_policies, {:replace, fields}},
-                 {:put, "/v1/policies/topology-hiding", fields},
-                 ~w(topology replace),
+                 {:audit, :add_topology_hiding_peer, {:add_topology_peer, fields}},
+                 {:post, path, fields},
+                 ~w(topology add),
                  fields,
                  context
                )
 
       assert changed == version + 1
       assert {:ok, %{generation: ^changed, primary: primary}} = :opendsc_config.backup_snapshot()
-      assert JSON.decode!(primary)["topology_hiding"] == fields["topology_hiding"]
 
-      response = rest(:get, "/v1/policies/topology-hiding", context.operator_token)
+      assert get_in(
+               JSON.decode!(primary),
+               [
+                 "topology_hiding",
+                 "partners",
+                 "topology-peer",
+                 "applications",
+                 "16777251",
+                 "commands"
+               ]
+             ) == [316, 318]
+
+      response = rest(:get, path <> "/topology-peer", context.operator_token)
       assert response.status == 200
       assert get_resp_header(response, "etag") == [~s("#{changed}")]
       assert JSON.decode!(response.resp_body) == fields
@@ -2621,7 +2611,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       assert {0, ^fields} =
                cli_json(
                  cli(
-                   ~w(topology show),
+                   ~w(topology get topology-peer),
                    context.operator_token,
                    context.base_url,
                    context.ca_file
@@ -2630,8 +2620,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       stale_rest =
         rest(
-          :put,
-          "/v1/policies/topology-hiding",
+          :post,
+          path,
           fields,
           context.admin_token,
           version
@@ -2647,7 +2637,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         try do
           cli_json(
             cli(
-              ~w(topology replace),
+              ~w(topology add),
               context.admin_token,
               context.base_url,
               context.ca_file,
@@ -2666,10 +2656,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
                 "current_version" => ^changed
               }} = stale_cli
 
-      invalid_fields = put_in(fields, ["topology_hiding", "retention_days"], 7)
+      invalid_fields = Map.put(fields, "max_host_retention_days", 30)
 
       invalid_rest =
-        rest(:put, "/v1/policies/topology-hiding", invalid_fields, context.admin_token, changed)
+        rest(:patch, path <> "/topology-peer", invalid_fields, context.admin_token, changed)
 
       assert invalid_rest.status == 422
       invalid_problem = JSON.decode!(invalid_rest.resp_body)
@@ -2681,7 +2671,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         try do
           cli_json(
             cli(
-              ~w(topology replace),
+              ~w(topology update topology-peer),
               context.admin_token,
               context.base_url,
               context.ca_file,
@@ -2701,7 +2691,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       if interface != :native do
         assert_versioned_audit(
-          "replaceTopologyHidingPolicies",
+          "addTopologyHidingPeer",
           operation_id,
           "admin",
           :administrator,

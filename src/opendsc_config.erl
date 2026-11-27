@@ -90,6 +90,7 @@ to `opendsc_config_schema:schema/0`.
     management_route/1,
     management_screening_items/3,
     management_partner/1,
+    management_topology/1,
     management_status/0,
     provision_administrator/2,
     register_audit_permit/2,
@@ -384,6 +385,16 @@ management_screening_items(Collection, Limit, Cursor) ->
 -spec management_partner(binary()) -> {ok, map()} | {error, term()}.
 management_partner(Id) ->
     manager_call({management_partner, Id}).
+
+-doc "Read topology settings, one peer policy or a bounded version-bound peer page without exporting unrelated configuration. Introduced in 0.1.0.".
+-spec management_topology(
+    settings
+    | {peer, binary()}
+    | {peers, pos_integer(), undefined | {pos_integer(), pos_integer()}}
+) ->
+    {ok, map()} | {error, term()}.
+management_topology(Query) ->
+    manager_call({management_topology, Query}).
 
 -doc """
 Return only validated F17 storage and trace-export settings from the
@@ -767,7 +778,16 @@ prepare_snapshot(Version, Operational, Bootstrap, Previous) when
                 true ->
                     case opendsc_config_schema:effective_config(Bootstrap, Operational) of
                         {ok, Effective} ->
-                            prepare_valid_snapshot(Version, Operational, Effective, Previous);
+                            case topology_command_readiness(Operational) of
+                                ok ->
+                                    prepare_valid_snapshot(
+                                        Version, Operational, Effective, Previous
+                                    );
+                                {error, Reason} ->
+                                    {error, #{
+                                        event => <<"config.snapshot_invalid">>, reason => Reason
+                                    }}
+                            end;
                         {error, _} = Error ->
                             Error
                     end;
@@ -907,6 +927,12 @@ handle_manager_call({management_partner, _}, _From, #{active_snapshot := undefin
     {reply, {error, not_ready}, State};
 handle_manager_call({management_partner, Id}, _From, State) ->
     {reply, management_partner_view(Id, State), State};
+handle_manager_call({management_topology, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_topology, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_topology, Query}, _From, State) ->
+    {reply, management_topology_view(Query, State), State};
 handle_manager_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
@@ -2927,6 +2953,18 @@ command_audit_action(replace_topology_hiding_policies, {replace, Fields}) when i
         true -> {ok, <<"replaceTopologyHidingPolicies">>};
         false -> error
     end;
+command_audit_action(patch_topology_hiding_settings, {patch_topology_settings, Fields}) when
+    is_map(Fields)
+->
+    {ok, <<"patchTopologyHidingSettings">>};
+command_audit_action(add_topology_hiding_peer, {add_topology_peer, Fields}) when is_map(Fields) ->
+    {ok, <<"addTopologyHidingPeer">>};
+command_audit_action(patch_topology_hiding_peer, {patch_topology_peer, Id, Fields}) when
+    is_binary(Id), is_map(Fields)
+->
+    {ok, <<"patchTopologyHidingPeer">>};
+command_audit_action(remove_topology_hiding_peer, {remove_topology_peer, Id}) when is_binary(Id) ->
+    {ok, <<"removeTopologyHidingPeer">>};
 command_audit_action(replace_backend_bindings, {replace, Fields}) when is_map(Fields) ->
     case maps:is_key(<<"backends">>, Fields) of
         true -> {ok, <<"replaceBackendBindings">>};
@@ -3106,11 +3144,54 @@ management_candidate_for({update_role, Realm, Application, Role}, Operational, B
     role_candidate(update, Realm, Application, Role, Operational, Bootstrap);
 management_candidate_for({remove_role, Realm, Application}, Operational, Bootstrap) ->
     role_candidate(remove, Realm, Application, undefined, Operational, Bootstrap);
+management_candidate_for({patch_topology_peer, Id, Fields}, Operational, Bootstrap) when
+    is_map(Fields)
+->
+    case opendsc_config_schema:normalize_topology_patch(peer, Fields, Bootstrap) of
+        {ok, Normalized} ->
+            management_candidate({patch_topology_peer, Id, Normalized}, Operational);
+        {error, _} ->
+            {error, {collection, topology_hiding, invalid_patch}}
+    end;
+management_candidate_for({patch_topology_settings, Fields}, Operational, Bootstrap) when
+    is_map(Fields)
+->
+    case opendsc_config_schema:normalize_topology_patch(settings, Fields, Bootstrap) of
+        {ok, Normalized} ->
+            management_candidate({patch_topology_settings, Normalized}, Operational);
+        {error, _} ->
+            {error, {collection, topology_hiding, invalid_patch}}
+    end;
 management_candidate_for(Operation, Operational, _Bootstrap) ->
     management_candidate(Operation, Operational).
 
 management_candidate({replace_configuration, Fields}, Operational) when is_map(Fields) ->
     operational_candidate(replace, Fields, Operational);
+management_candidate({patch_topology_settings, Fields}, Operational) when is_map(Fields) ->
+    case maps:keys(Fields) -- [<<"retention_days">>, <<"resolution_alarm">>] of
+        [] ->
+            Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+            Topology = maps:get(<<"topology_hiding">>, Document),
+            {ok, Document#{<<"topology_hiding">> => merge_patch(Topology, Fields)}, #{}};
+        _ ->
+            {error, {collection, topology_hiding, invalid_fields}}
+    end;
+management_candidate({add_topology_peer, Fields}, Operational) when is_map(Fields) ->
+    case maps:get(<<"peer_id">>, Fields, undefined) of
+        Id when is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 4096 ->
+            topology_peer_candidate(add, Id, maps:remove(<<"peer_id">>, Fields), Operational);
+        _ ->
+            {error, {collection, topology_hiding, invalid_identity}}
+    end;
+management_candidate({patch_topology_peer, Id, Fields}, Operational) when
+    is_binary(Id), is_map(Fields)
+->
+    case maps:get(<<"peer_id">>, Fields, Id) of
+        Id -> topology_peer_candidate(patch, Id, maps:remove(<<"peer_id">>, Fields), Operational);
+        _ -> {error, {collection, topology_hiding, immutable_identity}}
+    end;
+management_candidate({remove_topology_peer, Id}, Operational) when is_binary(Id) ->
+    topology_peer_candidate(remove, Id, #{}, Operational);
 management_candidate({patch_configuration, Fields}, Operational) when is_map(Fields) ->
     operational_candidate(patch, Fields, Operational);
 management_candidate({patch_peers, Fields}, Operational) when is_map(Fields) ->
@@ -3413,6 +3494,88 @@ merge_patch(Target, Patch) when is_map(Patch) ->
     );
 merge_patch(_Target, Patch) ->
     Patch.
+
+topology_peer_candidate(Action, Id, Fields, Operational) ->
+    Document = json:decode(opendsc_config_store:canonical_operational(Operational)),
+    Topology = maps:get(<<"topology_hiding">>, Document),
+    Partners = maps:get(<<"partners">>, Topology),
+    case {Action, maps:find(Id, Partners)} of
+        {add, {ok, _}} ->
+            {error, {collection, topology_hiding, duplicate_id}};
+        {Action, error} when Action =:= patch; Action =:= remove ->
+            {error, {collection, topology_hiding, unknown_id}};
+        _ ->
+            Updated =
+                case Action of
+                    add -> Partners#{Id => Fields};
+                    patch -> Partners#{Id => merge_patch(maps:get(Id, Partners), Fields)};
+                    remove -> maps:remove(Id, Partners)
+                end,
+            {ok, Document#{<<"topology_hiding">> => Topology#{<<"partners">> => Updated}}, #{
+                topology_peer_id => Id
+            }}
+    end.
+
+management_topology_view(Query, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) ->
+    Topology = maps:get(topology_hiding, maps:get(operational, Snapshot)),
+    Version = maps:get(version, Snapshot),
+    Partners = maps:get(partners, Topology),
+    case Query of
+        settings ->
+            {ok, #{version => Version, item => maps:remove(partners, Topology)}};
+        {peer, Id} when is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 4096 ->
+            case maps:find(Id, Partners) of
+                {ok, Policy} ->
+                    case topology_public_peers([{Id, Policy}], Bootstrap) of
+                        {ok, [Item]} -> {ok, #{version => Version, item => Item}};
+                        {error, _} -> {error, invalid_response}
+                    end;
+                error ->
+                    {error, not_found}
+            end;
+        {peers, Limit, Cursor} when is_integer(Limit), Limit >= 1, Limit =< 100 ->
+            Entries = lists:sort(maps:to_list(Partners)),
+            case collection_page_offset(Cursor, Version, length(Entries)) of
+                {ok, Offset} ->
+                    Selected = lists:sublist(lists:nthtail(Offset, Entries), Limit),
+                    Next = Offset + length(Selected),
+                    NextOffset =
+                        case Next < length(Entries) of
+                            true -> Next;
+                            false -> undefined
+                        end,
+                    case topology_public_peers(Selected, Bootstrap) of
+                        {ok, Items} ->
+                            {ok, #{
+                                version => Version,
+                                items => Items,
+                                next_offset => NextOffset
+                            }};
+                        {error, _} ->
+                            {error, invalid_response}
+                    end;
+                {error, _} = Error ->
+                    Error
+            end;
+        _ ->
+            {error, invalid_request}
+    end.
+
+topology_public_peers(Entries, Bootstrap) ->
+    Json = json:decode(
+        opendsc_config_store:canonical_operational(
+            #{peers => [], routes => [], topology_hiding => #{partners => maps:from_list(Entries)}}
+        )
+    ),
+    case opendsc_config_schema:present_names(Json, Bootstrap) of
+        {ok, #{<<"topology_hiding">> := #{<<"partners">> := Partners}}} ->
+            {ok, [
+                Policy#{<<"peer_id">> => Id}
+             || {Id, Policy} <- lists:sort(maps:to_list(Partners))
+            ]};
+        {error, _} = Error ->
+            Error
+    end.
 
 management_routes_view(Limit, Cursor, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) when
     is_integer(Limit), Limit >= 1, Limit =< 100
@@ -3806,9 +3969,9 @@ prepare_candidate(Operational, _Metadata, Active, State) ->
             ]);
         false ->
             case topology_keyring_readiness(Operational) of
-                {error, key_ring_unavailable} ->
+                {error, TopologyReason} ->
                     reject(State, preparing, [
-                        #{field => topology_hiding, reason => key_ring_unavailable}
+                        #{field => topology_hiding, reason => TopologyReason}
                     ]);
                 ok ->
                     prepare_disabled_candidate(Operational, Active, State)
@@ -3886,10 +4049,46 @@ topology_keyring_readiness(Operational) ->
         false ->
             ok;
         true ->
-            case opendsc_pseudonym_keys:current_ring() of
-                {ok, _Ring} -> ok;
-                {error, _} -> {error, key_ring_unavailable}
+            case topology_command_readiness(Operational) of
+                {error, _} = Error ->
+                    Error;
+                ok ->
+                    case code:ensure_loaded(opendsc_pseudonym_keys) of
+                        {module, opendsc_pseudonym_keys} ->
+                            case
+                                erlang:function_exported(opendsc_pseudonym_keys, current_ring, 0)
+                            of
+                                true ->
+                                    case opendsc_pseudonym_keys:current_ring() of
+                                        {ok, _Ring} -> ok;
+                                        {error, _} -> {error, key_ring_unavailable}
+                                    end;
+                                false ->
+                                    {error, key_ring_unavailable}
+                            end;
+                        {error, _} ->
+                            {error, key_ring_unavailable}
+                    end
             end
+    end.
+
+topology_command_readiness(Operational) ->
+    Partners = maps:get(partners, maps:get(topology_hiding, Operational, #{}), #{}),
+    Scoped = lists:any(
+        fun({_Id, #{applications := Applications}}) ->
+            lists:any(
+                fun({_AppId, Policy}) ->
+                    maps:is_key(commands, Policy) andalso
+                        (maps:get(ingress, Policy) orelse maps:get(egress, Policy))
+                end,
+                maps:to_list(Applications)
+            )
+        end,
+        maps:to_list(Partners)
+    ),
+    case Scoped of
+        true -> {error, command_scope_unavailable};
+        false -> ok
     end.
 
 topology_hiding_enabled(Operational) ->

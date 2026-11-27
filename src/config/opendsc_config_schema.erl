@@ -292,6 +292,7 @@
     validate_topology_hiding/1,
     validate_f12_candidates/3,
     present_names/2,
+    normalize_topology_patch/3,
     valid_identity/1,
     identity/1,
     diameter_host/1,
@@ -309,6 +310,7 @@
     {ok, map()} | {error, map()}.
 validate_topology_hiding(Policy) when is_map(Policy) ->
     try
+        f12_keys(Policy, [retention_days, resolution_alarm, partners], topology_hiding),
         Retention = maps:get(retention_days, Policy, undefined),
         ensure(
             is_integer(Retention) andalso Retention >= 1 andalso Retention =< 3650,
@@ -316,6 +318,8 @@ validate_topology_hiding(Policy) when is_map(Policy) ->
             invalid_retention
         ),
         Alarm = maps:get(resolution_alarm, Policy, #{}),
+        ensure(is_map(Alarm), resolution_alarm, invalid_structure),
+        f12_keys(Alarm, [raise_count, clear_count, window_seconds], resolution_alarm),
         Raise = maps:get(raise_count, Alarm, 5),
         Clear = maps:get(clear_count, Alarm, 2),
         Window = maps:get(window_seconds, Alarm, 60),
@@ -339,11 +343,16 @@ validate_topology_hiding(Policy) when is_map(Policy) ->
         maps:foreach(
             fun(PartnerId, Partner) ->
                 ensure(
-                    is_binary(PartnerId) andalso byte_size(PartnerId) > 0,
+                    is_binary(PartnerId) andalso byte_size(PartnerId) > 0 andalso
+                        byte_size(PartnerId) =< 4096 andalso
+                        binary:match(PartnerId, <<0>>) =:= nomatch,
                     partner_id,
                     invalid_partner_id
                 ),
                 ensure(is_map(Partner), partner, invalid_partner),
+                f12_keys(
+                    Partner, [partner_facing_realm, max_host_retention_days, applications], partner
+                ),
                 Realm = maps:get(partner_facing_realm, Partner, undefined),
                 ensure(
                     valid_identity_for_schema(Realm),
@@ -371,18 +380,39 @@ validate_topology_hiding(Policy) when is_map(Policy) ->
                             unsupported_application
                         ),
                         ensure(is_map(ApplicationPolicy), applications, invalid_application),
-                        maps:foreach(
-                            fun(Direction, Enabled) ->
+                        f12_keys(ApplicationPolicy, [ingress, egress, commands], applications),
+                        case maps:find(commands, ApplicationPolicy) of
+                            error ->
+                                ok;
+                            {ok, Codes} ->
+                                ensure(is_list(Codes), commands, invalid_structure),
                                 ensure(
-                                    Direction =:= ingress orelse Direction =:= egress,
-                                    applications,
-                                    invalid_direction
+                                    lists:all(
+                                        fun(Code) ->
+                                            is_integer(Code) andalso Code >= 316 andalso Code =< 323
+                                        end,
+                                        Codes
+                                    ),
+                                    commands,
+                                    unsupported_command
                                 ),
-                                ensure(
-                                    is_boolean(Enabled),
-                                    applications,
-                                    invalid_direction_value
-                                )
+                                unique_f12(Codes, commands, duplicate_value)
+                        end,
+                        maps:foreach(
+                            fun
+                                (commands, _) ->
+                                    ok;
+                                (Direction, Enabled) ->
+                                    ensure(
+                                        Direction =:= ingress orelse Direction =:= egress,
+                                        applications,
+                                        invalid_direction
+                                    ),
+                                    ensure(
+                                        is_boolean(Enabled),
+                                        applications,
+                                        invalid_direction_value
+                                    )
                             end,
                             ApplicationPolicy
                         )
@@ -403,21 +433,25 @@ validate_topology_hiding(_) ->
 valid_identity_for_schema(undefined) ->
     false;
 valid_identity_for_schema(Value) when is_binary(Value) ->
-    opendsc_pseudonym:valid_identity(Value);
+    valid_identity(Value);
 valid_identity_for_schema(_) ->
     false.
 
-topology_hiding_operational(undefined) ->
+topology_hiding_operational(undefined, _Modules) ->
     #{
         retention_days => 30,
         resolution_alarm => #{raise_count => 5, clear_count => 2, window_seconds => 60},
         partners => #{}
     };
-topology_hiding_operational(Raw) ->
+topology_hiding_operational(Raw, Modules) ->
     ensure(is_map(Raw), topology_hiding, invalid_structure),
+    f12_keys(Raw, [<<"retention_days">>, <<"resolution_alarm">>, <<"partners">>], topology_hiding),
     Retention = maps:get(<<"retention_days">>, Raw, 30),
     Alarm0 = maps:get(<<"resolution_alarm">>, Raw, #{}),
     ensure(is_map(Alarm0), resolution_alarm, invalid_structure),
+    f12_keys(
+        Alarm0, [<<"raise_count">>, <<"clear_count">>, <<"window_seconds">>], resolution_alarm
+    ),
     Alarm = #{
         raise_count => maps:get(<<"raise_count">>, Alarm0, 5),
         clear_count => maps:get(<<"clear_count">>, Alarm0, 2),
@@ -434,6 +468,15 @@ topology_hiding_operational(Raw) ->
                     invalid_partner_id
                 ),
                 ensure(is_map(Partner0), partner, invalid_structure),
+                f12_keys(
+                    Partner0,
+                    [
+                        <<"partner_facing_realm">>,
+                        <<"max_host_retention_days">>,
+                        <<"applications">>
+                    ],
+                    partner
+                ),
                 Realm = maps:get(<<"partner_facing_realm">>, Partner0, undefined),
                 MaxRetention =
                     maps:get(<<"max_host_retention_days">>, Partner0, undefined),
@@ -441,7 +484,7 @@ topology_hiding_operational(Raw) ->
                     maps:get(<<"applications">>, Partner0, #{}),
                 ensure(is_map(Applications0), applications, invalid_structure),
                 ApplicationPairs = [
-                    topology_application(ApplicationId, ApplicationPolicy)
+                    topology_application(ApplicationId, ApplicationPolicy, Modules)
                  || {ApplicationId, ApplicationPolicy} <- maps:to_list(Applications0)
                 ],
                 ApplicationIds = [ApplicationId || {ApplicationId, _} <- ApplicationPairs],
@@ -469,16 +512,11 @@ topology_hiding_operational(Raw) ->
         {error, #{field := Field, reason := Reason}} -> invalid(Field, Reason)
     end.
 
-topology_application(ApplicationId, Policy) ->
+topology_application(ApplicationId, Policy, Modules) ->
     ensure(is_map(Policy), applications, invalid_application),
-    ensure(
-        lists:all(
-            fun(Key) -> Key =:= <<"ingress">> orelse Key =:= <<"egress">> end,
-            maps:keys(Policy)
-        ),
-        applications,
-        invalid_direction
-    ),
+    f12_keys(Policy, [<<"ingress">>, <<"egress">>, <<"commands">>], applications),
+    Id = application_value(ApplicationId, applications, Modules),
+    ensure(Id =:= 16777251, applications, unsupported_application),
     Ingress = maps:get(<<"ingress">>, Policy, false),
     Egress = maps:get(<<"egress">>, Policy, false),
     ensure(
@@ -486,7 +524,20 @@ topology_application(ApplicationId, Policy) ->
         applications,
         invalid_direction_value
     ),
-    {topology_application_id(ApplicationId), #{ingress => Ingress, egress => Egress}}.
+    Directions = #{ingress => Ingress, egress => Egress},
+    Normalized =
+        case maps:find(<<"commands">>, Policy) of
+            error ->
+                Directions;
+            {ok, Values} ->
+                Codes = f12_list(Values, commands, fun(Value) ->
+                    Code = scoped_code(Value, Id, Modules),
+                    ensure(Code >= 316 andalso Code =< 323, commands, unsupported_command),
+                    Code
+                end),
+                Directions#{commands => Codes}
+        end,
+    {Id, Normalized}.
 
 topology_application_id(ApplicationId) when is_integer(ApplicationId) ->
     case ApplicationId of
@@ -500,6 +551,70 @@ topology_application_id(ApplicationId) when is_binary(ApplicationId) ->
     end;
 topology_application_id(_) ->
     invalid(applications, unsupported_application).
+
+-doc "Check topology patch fields and normalize application map keys before RFC 7396 merging, preserving null deletions and omissions. Introduced in 0.1.0.".
+-spec normalize_topology_patch(settings | peer, map(), context()) -> {ok, map()} | {error, map()}.
+normalize_topology_patch(settings, Patch, Context) when is_map(Patch), is_map(Context) ->
+    try
+        f12_keys(Patch, [<<"retention_days">>, <<"resolution_alarm">>], topology_hiding),
+        case maps:find(<<"resolution_alarm">>, Patch) of
+            {ok, Alarm} when is_map(Alarm) ->
+                f12_keys(
+                    Alarm,
+                    [<<"raise_count">>, <<"clear_count">>, <<"window_seconds">>],
+                    resolution_alarm
+                );
+            _ ->
+                ok
+        end,
+        {ok, Patch}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => safe_field(Key), reason => Reason}])
+    end;
+normalize_topology_patch(peer, Patch, Context) when is_map(Patch), is_map(Context) ->
+    try
+        f12_keys(
+            Patch,
+            [
+                <<"peer_id">>,
+                <<"partner_facing_realm">>,
+                <<"max_host_retention_days">>,
+                <<"applications">>
+            ],
+            topology_hiding
+        ),
+        Modules = application_bindings(Context),
+        Normalized = map_field(Patch, <<"applications">>, fun
+            (Applications) when is_map(Applications) ->
+                Pairs = [
+                    begin
+                        Id = application_value(Key, applications, Modules),
+                        ensure(Id =:= 16777251, applications, unsupported_application),
+                        case Policy of
+                            Object when is_map(Object) ->
+                                f12_keys(
+                                    Object,
+                                    [<<"ingress">>, <<"egress">>, <<"commands">>],
+                                    applications
+                                );
+                            _ ->
+                                ok
+                        end,
+                        {integer_to_binary(Id), Policy}
+                    end
+                 || {Key, Policy} <- maps:to_list(Applications)
+                ],
+                unique_f12([Key || {Key, _} <- Pairs], applications, duplicate_application),
+                maps:from_list(Pairs);
+            (Value) ->
+                Value
+        end),
+        {ok, Normalized}
+    catch
+        throw:{invalid, Key, Reason} ->
+            rejection([#{field => safe_field(Key), reason => Reason}])
+    end.
 
 validate_topology_partner_ids(#{partners := Partners}, Peers) ->
     ConfiguredIds = maps:from_list([{maps:get(id, Peer), true} || Peer <- Peers]),
@@ -2511,7 +2626,48 @@ present_names(Document, Context) when is_map(Document), is_map(Context) ->
             end),
             map_entries(Commands, <<"remove_avps">>, fun(Scope) -> present_scope(Scope, Modules) end)
         end),
-        {ok, Presented}
+        Topology = map_field(Presented, <<"topology_hiding">>, fun(Policy) ->
+            map_field(Policy, <<"partners">>, fun(Partners) ->
+                maps:map(
+                    fun(_, Partner) ->
+                        map_field(Partner, <<"applications">>, fun(Applications) ->
+                            maps:from_list([
+                                begin
+                                    Id = binary_to_integer(Key),
+                                    Name = application_name(Id, application_id, Modules),
+                                    PublicKey =
+                                        case Name of
+                                            Value when is_integer(Value) ->
+                                                integer_to_binary(Value);
+                                            Value ->
+                                                Value
+                                        end,
+                                    PublicPolicy = map_field(AppPolicy, <<"commands">>, fun(Codes) ->
+                                        [
+                                            maps:get(
+                                                <<"command_code">>,
+                                                present_scope(
+                                                    #{
+                                                        <<"application_id">> => Id,
+                                                        <<"command_code">> => Code
+                                                    },
+                                                    Modules
+                                                )
+                                            )
+                                         || Code <- Codes
+                                        ]
+                                    end),
+                                    {PublicKey, PublicPolicy}
+                                end
+                             || {Key, AppPolicy} <- maps:to_list(Applications)
+                            ])
+                        end)
+                    end,
+                    Partners
+                )
+            end)
+        end),
+        {ok, Topology}
     catch
         throw:{invalid, Key, Reason} ->
             rejection([#{field => safe_field(Key), reason => Reason}])
@@ -2795,7 +2951,7 @@ decode(Data, Context) when is_map(Context) ->
             [] ->
                 BoundPeers = bind_peers(Ps, EffectiveContext, Backends),
                 TopologyHiding = topology_hiding_operational(
-                    maps:get(<<"topology_hiding">>, Root, undefined)
+                    maps:get(<<"topology_hiding">>, Root, undefined), application_bindings(Context)
                 ),
                 validate_topology_partner_ids(TopologyHiding, BoundPeers),
                 Metadata = metadata(Root, Context),

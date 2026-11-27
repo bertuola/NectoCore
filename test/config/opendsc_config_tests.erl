@@ -30,7 +30,7 @@ bootstrap_test() ->
         ]
     ).
 
-topology_policy_activation_requires_a_loaded_key_ring_test() ->
+topology_policy_activation_requires_a_provider_and_loaded_key_ring_test() ->
     Key = {opendsc, pseudonym_key_ring},
     Previous = persistent_term:get(Key, undefined),
     Disabled = #{
@@ -62,13 +62,72 @@ topology_policy_activation_requires_a_loaded_key_ring_test() ->
             active_key_id => <<"k1">>,
             keys => #{<<"k1">> => crypto:strong_rand_bytes(32)}
         }),
-        ?assertEqual(ok, opendsc_config:test_topology_keyring_readiness(Enabled))
+        Expected =
+            case code:ensure_loaded(opendsc_pseudonym_keys) of
+                {module, opendsc_pseudonym_keys} -> ok;
+                {error, _} -> {error, key_ring_unavailable}
+            end,
+        ?assertEqual(Expected, opendsc_config:test_topology_keyring_readiness(Enabled)),
+        Scoped = put_in_topology_commands(Enabled, [316]),
+        ?assertEqual(
+            {error, command_scope_unavailable},
+            opendsc_config:test_topology_keyring_readiness(Scoped)
+        ),
+        ?assertEqual(
+            {error, command_scope_unavailable},
+            opendsc_config:test_topology_keyring_readiness(
+                put_in_topology_commands(Enabled, [])
+            )
+        )
     after
         case Previous of
             undefined -> persistent_term:erase(Key);
             Ring -> persistent_term:put(Key, Ring)
         end
     end.
+
+put_in_topology_commands(Operational, Commands) ->
+    #{topology_hiding := Topology = #{partners := Partners}} = Operational,
+    Partner = maps:get(<<"partner-a">>, Partners),
+    Applications = maps:get(applications, Partner),
+    Policy = maps:get(16777251, Applications),
+    Operational#{
+        topology_hiding := Topology#{
+            partners := Partners#{
+                <<"partner-a">> := Partner#{
+                    applications := Applications#{
+                        16777251 := Policy#{commands => Commands}
+                    }
+                }
+            }
+        }
+    }.
+
+topology_scoped_activation_cannot_bypass_runtime_guard_on_startup_test() ->
+    {ok, Bootstrap} = opendsc_config:bootstrap(base()),
+    Raw = (runtime_document([]))#{
+        <<"topology_hiding">> => #{
+            <<"partners">> => #{
+                <<"out">> => #{
+                    <<"partner_facing_realm">> => <<"partner.example">>,
+                    <<"max_host_retention_days">> => 7,
+                    <<"applications">> => #{
+                        <<"s6a">> => #{
+                            <<"egress">> => true, <<"commands">> => [<<"ULR">>]
+                        }
+                    }
+                }
+            }
+        }
+    },
+    {ok, Operational, _} = opendsc_config:decode_operational(
+        Raw,
+        Bootstrap#{primary_identity => maps:get(origin_host, Bootstrap)}
+    ),
+    ?assertMatch(
+        {error, #{reason := command_scope_unavailable}},
+        opendsc_config:prepare_snapshot(2, Operational, Bootstrap, undefined)
+    ).
 
 alarm_bootstrap_test() ->
     {ok, C} = opendsc_config:bootstrap(base()),

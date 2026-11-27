@@ -2444,7 +2444,7 @@
     "/policies/topology-hiding": {
       "get": {
         "operationId": "getTopologyHidingPolicies",
-        "summary": "Read topology-hiding policies",
+        "summary": "Read global topology-hiding settings",
         "x-required-role": "viewer",
         "security": [
           {
@@ -2454,7 +2454,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Topology-hiding policy configuration",
+            "description": "Global topology-hiding settings",
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ConfigurationVersion"
@@ -2463,7 +2463,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TopologyHiding"
+                  "$ref": "#/components/schemas/TopologyHidingSettings"
                 }
               }
             }
@@ -2483,42 +2483,21 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
           "504": {
             "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false
+        "x-audit-required": false,
+        "description": "Retention and resolution-alarm settings only; peer policies have separate resources. The ETag is the strong global configuration version."
       },
-      "put": {
-        "operationId": "replaceTopologyHidingPolicies",
-        "summary": "Replace topology-hiding policies through the configuration manager",
+      "patch": {
+        "operationId": "patchTopologyHidingSettings",
+        "summary": "Merge-patch global topology-hiding settings",
         "x-required-role": "administrator",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "$ref": "#/components/requestBodies/TopologyHiding"
-        },
+        "x-audit-required": true,
         "responses": {
           "200": {
             "description": "Configuration change result",
@@ -2530,9 +2509,6 @@
               }
             }
           },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
           "default": {
             "$ref": "#/components/responses/Problem"
           },
@@ -2545,7 +2521,13 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
-          "404": {
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
             "$ref": "#/components/responses/Problem"
           },
           "409": {
@@ -2563,11 +2545,372 @@
           "428": {
             "$ref": "#/components/responses/Problem"
           },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopologyHidingSettingsPatch"
+              }
+            }
+          }
+        },
+        "description": "RFC 7396 patch; null resets a setting to its native default. Partners are not accepted here. Retention must exceed every peer's maximum host retention and clear_count must be less than raise_count."
+      }
+    },
+    "/policies/topology-hiding/peers": {
+      "get": {
+        "operationId": "listTopologyHidingPeers",
+        "summary": "List topology-hiding peer policies",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyHidingPeerPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "description": "Bounded page in canonical peer-ID order. Cursors are bound to the global configuration version; stale cursors return 412. These are configured policies, not effective runtime status."
+      },
+      "post": {
+        "operationId": "addTopologyHidingPeer",
+        "summary": "Create a topology-hiding peer policy",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "201": {
+            "description": "Created peer policy and audited configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Encoded canonical URI of the created item.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopologyHidingPeer"
+              }
+            }
+          }
+        },
+        "description": "peer_id must identify an existing configured peer, not a screening partner. Existing policies return 409. 201 includes the encoded canonical item Location. Enabling hiding requires the F14 provider and key ring (503 if unavailable); enabling a command selector is unsupported until the F14 runtime implements scoped processing (503/unsupported_capability)."
+      }
+    },
+    "/policies/topology-hiding/peers/{peer_id}": {
+      "get": {
+        "operationId": "getTopologyHidingPeer",
+        "summary": "Read one topology-hiding peer policy",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopologyHidingPeer"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
           "504": {
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
+        "description": "Read configured policy by exact peer ID. The ETag identifies the global configuration version.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PeerId"
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "patchTopologyHidingPeer",
+        "summary": "Merge-patch a topology-hiding peer policy",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PeerId"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopologyHidingPeerPatch"
+              }
+            }
+          }
+        },
+        "description": "RFC 7396 patch with immutable peer_id. Application aliases normalize before merging: s6a, s6d and 16777251 address one application; duplicate normalized keys are rejected. Arrays replace; null removes optional fields. Removing required fields fails validation. Provider/key-ring absence prevents activation (503); active command selectors remain unsupported (503/unsupported_capability)."
+      },
+      "delete": {
+        "operationId": "removeTopologyHidingPeer",
+        "summary": "Delete one topology-hiding peer policy",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PeerId"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Remove only configuration for this peer. Retained pseudonym mappings, key material and audit history are not deleted."
       }
     },
     "/backend-bindings": {
@@ -4349,16 +4692,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Routing"
-            }
-          }
-        }
-      },
-      "TopologyHiding": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/TopologyHiding"
             }
           }
         }
@@ -7049,25 +7382,15 @@
         ],
         "additionalProperties": false
       },
-      "TopologyHiding": {
-        "type": "object",
-        "properties": {
-          "topology_hiding": {
-            "$ref": "#/components/schemas/TopologyHidingPolicy"
-          }
-        },
-        "required": [
-          "topology_hiding"
-        ],
-        "additionalProperties": false
-      },
       "TopologyHidingPolicy": {
         "type": "object",
         "properties": {
           "retention_days": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 3650
+            "maximum": 3650,
+            "default": 30,
+            "description": "Must exceed every peer's max_host_retention_days."
           },
           "resolution_alarm": {
             "$ref": "#/components/schemas/TopologyResolutionAlarm"
@@ -7077,37 +7400,39 @@
             "propertyNames": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 128,
-              "x-max-bytes": 128
+              "maxLength": 4096,
+              "x-max-bytes": 4096
             },
             "additionalProperties": {
               "$ref": "#/components/schemas/TopologyHidingPartner"
-            }
+            },
+            "description": "Map keyed by configured peer ID; aliases to screening partner IDs are not resolved."
           }
         },
-        "required": [
-          "retention_days",
-          "partners"
-        ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Bulk configuration representation. Defaults apply to omitted settings. Partner-map keys are configured peer IDs, not screening partner IDs. Retention must be strictly greater than each max_host_retention_days."
       },
       "TopologyResolutionAlarm": {
         "type": "object",
         "properties": {
           "raise_count": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 5
           },
           "clear_count": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 2
           },
           "window_seconds": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "default": 60
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Positive counters/window; clear_count must be strictly smaller than raise_count."
       },
       "TopologyHidingPartner": {
         "type": "object",
@@ -7119,16 +7444,18 @@
           },
           "max_host_retention_days": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "Strictly smaller than global retention_days."
           },
           "applications": {
             "type": "object",
-            "properties": {
-              "16777251": {
+            "patternProperties": {
+              "^([sS]6[aAdD]|0*16777251)$": {
                 "$ref": "#/components/schemas/TopologyApplicationPolicy"
               }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "description": "Registered S6a/S6d name or decimal ID map key; s6a/s6d/16777251 identify the same application. Duplicate normalized keys are rejected. Output prefers the registered name."
           }
         },
         "required": [
@@ -7141,13 +7468,35 @@
         "type": "object",
         "properties": {
           "ingress": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "egress": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
+          },
+          "commands": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 316,
+                  "maximum": 323
+                },
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                }
+              ]
+            },
+            "description": "Application-scoped numeric codes 316..323, decimal strings, or registered dictionary request/answer names (for example ULR and AIR). Names are case-insensitive. Unknown/unsupported codes and duplicate normalized aliases are rejected; output uses a registered request name when available."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "S6a/S6d (3GPP TS 29.272). Ingress/egress default false. An absent command selector means all supported commands, [] none, otherwise only the selected codes. Command-specific activation is rejected until the F14 provider implements it; selectors may be staged with directions disabled."
       },
       "User": {
         "type": "object",
@@ -7571,6 +7920,277 @@
             "maxItems": 100,
             "items": {
               "$ref": "#/components/schemas/ApplicationRole"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "TopologyHidingSettings": {
+        "type": "object",
+        "properties": {
+          "retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "default": 30,
+            "description": "Must exceed every peer's max_host_retention_days."
+          },
+          "resolution_alarm": {
+            "$ref": "#/components/schemas/TopologyResolutionAlarm"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Global settings. Native defaults are retention 30 days and alarm raise/clear/window 5/2/60. Retention exceeds every peer's max host retention; clear_count is strictly less than raise_count.",
+        "required": [
+          "retention_days",
+          "resolution_alarm"
+        ]
+      },
+      "TopologyHidingSettingsPatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650,
+                "default": 30,
+                "description": "Must exceed every peer's max_host_retention_days."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resolution_alarm": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "raise_count": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "default": 5
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "clear_count": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "default": 2
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "window_seconds": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "default": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TopologyHidingPeer": {
+        "type": "object",
+        "properties": {
+          "partner_facing_realm": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "max_host_retention_days": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Strictly smaller than global retention_days."
+          },
+          "applications": {
+            "type": "object",
+            "patternProperties": {
+              "^([sS]6[aAdD]|0*16777251)$": {
+                "$ref": "#/components/schemas/TopologyApplicationPolicy"
+              }
+            },
+            "additionalProperties": false,
+            "description": "Registered S6a/S6d name or decimal ID map key; s6a/s6d/16777251 identify the same application. Duplicate normalized keys are rejected. Output prefers the registered name."
+          },
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-max-bytes": 4096,
+            "description": "Immutable existing configured peer ID, not a screening partner ID."
+          }
+        },
+        "required": [
+          "peer_id",
+          "partner_facing_realm",
+          "max_host_retention_days"
+        ],
+        "additionalProperties": false,
+        "description": "One peer's topology policy. POST creates only; PATCH updates existing policy."
+      },
+      "TopologyHidingPeerPatch": {
+        "type": "object",
+        "properties": {
+          "partner_facing_realm": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_host_retention_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Strictly smaller than global retention_days."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applications": {
+            "anyOf": [
+              {
+                "type": "object",
+                "patternProperties": {
+                  "^([sS]6[aAdD]|0*16777251)$": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "ingress": {
+                            "anyOf": [
+                              {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "egress": {
+                            "anyOf": [
+                              {
+                                "type": "boolean",
+                                "default": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "commands": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "uniqueItems": true,
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 316,
+                                      "maximum": 323
+                                    },
+                                    {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 1024
+                                    }
+                                  ]
+                                },
+                                "description": "Application-scoped numeric codes 316..323, decimal strings, or registered dictionary request/answer names (for example ULR and AIR). Names are case-insensitive. Unknown/unsupported codes and duplicate normalized aliases are rejected; output uses a registered request name when available."
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "description": "Registered S6a/S6d name or decimal ID map key; s6a/s6d/16777251 identify the same application. Duplicate normalized keys are rejected. Output prefers the registered name."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "peer_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "x-max-bytes": 4096,
+            "description": "Immutable existing configured peer ID, not a screening partner ID."
+          }
+        },
+        "additionalProperties": false,
+        "description": "RFC 7396 peer-policy patch; omitted fields stay unchanged and peer_id, if supplied, must equal the path identity."
+      },
+      "TopologyHidingPeerPage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/TopologyHidingPeer"
             }
           },
           "next_cursor": {

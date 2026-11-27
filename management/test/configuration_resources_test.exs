@@ -122,6 +122,18 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       end)
     end
 
+    def management_topology(:settings) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, :topology_settings)
+
+        {:ok,
+         %{
+           version: state.version,
+           item: Map.drop(state.document["topology_hiding"], ["partners"])
+         }}
+      end)
+    end
+
     def execute_audit(context, effect, timeout),
       do: :opendsc_audit.execute(context, effect, timeout)
 
@@ -188,6 +200,9 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
               case operation do
                 {:replace, fields} ->
                   Map.merge(state.document, fields)
+
+                {:patch_topology_settings, fields} ->
+                  Map.update!(state.document, "topology_hiding", &Map.merge(&1, fields))
 
                 {:create_peer, _id, peer} ->
                   Map.update!(state.document, "peers", &(&1 ++ [peer]))
@@ -1177,25 +1192,29 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
   end
 
-  test "topology policy uses versioned audited F10 reads and replacements" do
+  test "topology settings use narrow native reads and audited patches" do
     path = "/v1/policies/topology-hiding"
     assert peer_request(:get, path, nil).status == 401
     read = peer_request(:get, path)
     assert read.status == 200
-    assert JSON.decode!(read.resp_body) == %{"topology_hiding" => @document["topology_hiding"]}
+    assert JSON.decode!(read.resp_body) == Map.drop(@document["topology_hiding"], ["partners"])
     assert get_resp_header(read, "etag") == [~s("5")]
-    assert peer_request(:put, path, @operator).status == 403
-    assert peer_request(:put, path, @admin).status == 428
+    assert_received :topology_settings
+    refute_received :history
+    refute_received {:export, _}
+    assert peer_request(:put, path, @admin).status == 404
+    assert peer_request(:patch, path, @operator).status == 403
+    assert peer_request(:patch, path, @admin).status == 428
 
-    fields = %{"topology_hiding" => @document["topology_hiding"]}
-    write = peer_request(:put, path, @admin, fields, [{"if-match", ~s("5")}])
+    fields = %{"retention_days" => 40}
+    write = peer_request(:patch, path, @admin, fields, [{"if-match", ~s("5")}])
     assert write.status == 200
 
     assert %{"outcome" => "applied", "version" => 6, "operation_id" => operation_id} =
              JSON.decode!(write.resp_body)
 
     assert is_binary(operation_id)
-    assert_received {:update, 5, {:replace, ^fields}, @actor}
+    assert_received {:update, 5, {:patch_topology_settings, ^fields}, @actor}
   end
 
   defp peer_request(method, path, token \\ @viewer, body \\ nil, headers \\ [], settings \\ []) do

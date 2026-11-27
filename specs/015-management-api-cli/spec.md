@@ -270,7 +270,7 @@ configuration version and audit outcome.
   routing table, screening policies, topology-hiding policies, and backend
   bindings through the documented management operations when their public
   core configuration capabilities exist. F14 topology policy reads and
-  replacements MUST use the public version-bound F10 configuration API;
+  mutations MUST use the public version-bound F10 configuration API;
   F15 MUST NOT implement topology-hiding behavior. Other absent providers
   continue to return an explicit unsupported result.
 - **FR-009**: The system MUST allow users to list and view retained
@@ -453,6 +453,29 @@ configuration version and audit outcome.
   audit contents.
 
 ## Assumptions
+
+### Topology policy resource refinement
+
+Topology hiding exposes GET/PATCH `/v1/policies/topology-hiding` for global
+retention/alarm settings, GET/POST `/v1/policies/topology-hiding/peers` for a
+bounded peer-policy collection, and GET/PATCH/DELETE item resources under
+`/{peer_id}`. Aggregate PUT is removed; atomic bulk updates use the existing
+configuration API. Peer policy identities reference configured peers, not
+screening partner IDs. Writes use administrator authorization, the strong
+global version and synchronized audit-before-effect. Deletion removes only
+policy configuration, never retained mappings, keys or audit history.
+
+Application keys accept registered names and numeric IDs; aliases normalize
+to one identity. Command selectors accept registered request/answer names and numeric
+codes scoped by the application. Omission selects all supported commands, an
+empty list selects none, and a nonempty list selects those commands. Normalized
+duplicates and unknown fields are rejected. Numeric durable values round-trip
+through canonical named management presentation. Only the existing S6a/S6d
+application is supported. Provider absence prevents activation explicitly;
+command-scoped activation requires an explicit provider capability and cannot
+silently run as application-wide processing. PATCH follows RFC 7396 and final
+native validation. Upgrade class: rolling restart; command selectors extend
+persisted configuration but no process-state shape changes.
 
 - F10 remains the single authority for operational configuration and
   configuration history; F15 adds interfaces over its documented public

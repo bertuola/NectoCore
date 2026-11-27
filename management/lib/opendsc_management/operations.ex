@@ -43,7 +43,8 @@ defmodule OpenDSC.Management.Operations do
     listPeerStatuses getPeerStatus getPeerConfigurations getPeerConfiguration getConfiguration
     getLiveness getReadiness getRoutes getRoute
     listScreeningPartners getScreeningPartner getBackendBinding listScreeningRoles getScreeningRole
-    getTopologyHidingPolicies getBackendBindings listConfigurationVersions
+    getTopologyHidingPolicies listTopologyHidingPeers getTopologyHidingPeer
+    getBackendBindings listConfigurationVersions
     getConfigurationVersion getGlobalConfiguration listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
   )
   @operator ~w(rollbackConfiguration acknowledgeAlarm startCapture stopCapture)
@@ -56,7 +57,8 @@ defmodule OpenDSC.Management.Operations do
     removeScreeningPartner
     addScreeningRole updateScreeningRole removeScreeningRole
     addBackendBinding updateBackendBinding removeBackendBinding
-    replaceTopologyHidingPolicies replaceBackendBindings createBackup restoreBackup
+    patchTopologyHidingSettings addTopologyHidingPeer patchTopologyHidingPeer
+    removeTopologyHidingPeer replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
     listKeyMetadata rotateKey listAuditHistory provisionDoicSequenceLedger
   )
@@ -69,7 +71,8 @@ defmodule OpenDSC.Management.Operations do
     removeScreeningPartner
     addScreeningRole updateScreeningRole removeScreeningRole
     addBackendBinding updateBackendBinding removeBackendBinding
-    replaceTopologyHidingPolicies replaceBackendBindings rollbackConfiguration
+    patchTopologyHidingSettings addTopologyHidingPeer patchTopologyHidingPeer
+    removeTopologyHidingPeer replaceBackendBindings rollbackConfiguration
     restoreBackup createToken revokeToken rotateToken changeUserRole rotateKey
   )
   @policies Map.new(

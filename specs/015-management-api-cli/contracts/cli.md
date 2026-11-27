@@ -67,8 +67,13 @@ before this separator.
 | `peers enable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
 | `peers disable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
 | `routes show` | GET `/v1/routes` | viewer |
-| `topology show` | GET `/v1/policies/topology-hiding` | viewer |
-| `topology replace` | PUT `/v1/policies/topology-hiding` | administrator; reads the complete `topology_hiding` policy object from bounded JSON stdin |
+| `topology show` | GET `/v1/policies/topology-hiding` | viewer; global retention/alarm settings, unwrapped |
+| `topology patch` | PATCH `/v1/policies/topology-hiding` | administrator; global RFC 7396 merge patch from bounded JSON stdin |
+| `topology list` | GET `/v1/policies/topology-hiding/peers` | viewer; bounded version-bound page, `--limit` and `--cursor` |
+| `topology add` | POST `/v1/policies/topology-hiding/peers` | administrator; peer policy including immutable `peer_id` from bounded JSON stdin |
+| `topology get <peer_id>` | GET `/v1/policies/topology-hiding/peers/{peer_id}` | viewer |
+| `topology update <peer_id>` | PATCH `/v1/policies/topology-hiding/peers/{peer_id}` | administrator; RFC 7396 merge patch from bounded JSON stdin |
+| `topology remove <peer_id>` | DELETE `/v1/policies/topology-hiding/peers/{peer_id}` | administrator; removes only policy, never retained mappings/keys/audit |
 | `backends show` | GET `/v1/backend-bindings` | viewer |
 | `backends replace` | PUT `/v1/backend-bindings` | administrator |
 | `config versions` | GET `/v1/configuration/versions` | viewer |

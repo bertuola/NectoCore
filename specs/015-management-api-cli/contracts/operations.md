@@ -70,8 +70,13 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | getScreeningRole | GET `/policies/screening/roles/{realm}/{application_id}` | `roles get` | viewer | Read by realm and numeric or named Application-Id | no | no |
 | updateScreeningRole | PATCH `/policies/screening/roles/{realm}/{application_id}` | `roles update` | administrator | Manager-atomic RFC 7396 patch; immutable realm/Application-Id | yes | yes |
 | removeScreeningRole | DELETE `/policies/screening/roles/{realm}/{application_id}` | `roles remove` | administrator | Remove by composite identity | yes | yes |
-| getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | Version-bound `topology_hiding` view from F10 history/export | no | no |
-| replaceTopologyHidingPolicies | PUT `/policies/topology-hiding` | `topology replace` | administrator | Replace the F14 schema-5 policy through F10 validation and atomic publication | yes | yes |
+| getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | Narrow version-bound global settings from `management_topology/1` | no | no |
+| patchTopologyHidingSettings | PATCH `/policies/topology-hiding` | `topology patch` | administrator | Native atomic RFC 7396 global settings patch | yes | yes |
+| listTopologyHidingPeers | GET `/policies/topology-hiding/peers` | `topology list` | viewer | Native bounded peer-ID ordered page with version-bound continuation | no | no |
+| addTopologyHidingPeer | POST `/policies/topology-hiding/peers` | `topology add` | administrator | Create policy for configured peer; 201 and canonical Location; duplicate 409 | yes | yes |
+| getTopologyHidingPeer | GET `/policies/topology-hiding/peers/{peer_id}` | `topology get` | viewer | Narrow native peer policy read; ETag; missing 404 | no | no |
+| patchTopologyHidingPeer | PATCH `/policies/topology-hiding/peers/{peer_id}` | `topology update` | administrator | Native atomic RFC 7396 patch, alias normalization and immutable peer identity | yes | yes |
+| removeTopologyHidingPeer | DELETE `/policies/topology-hiding/peers/{peer_id}` | `topology remove` | administrator | Remove configuration only; retain pseudonyms, keys and audit history | yes | yes |
 | getBackendBindings | GET `/backend-bindings` | `backends show` | viewer | `opendsc_config:history/0`, `export/1`, F13 fields | no | no |
 | replaceBackendBindings | PUT `/backend-bindings` | `backends replace` | administrator | `opendsc_config:update/3`, replace bindings; cold rejection retained | yes | yes |
 | clearBackendBindings | DELETE `/backend-bindings` | `backends clear` | administrator | Clear bindings subject to validation and cold rejection | yes | yes |
@@ -189,7 +194,7 @@ returns the explicit `incompatible_state` result without publishing files.
 | Peer live status | GET `/peers/{peer_id}/status`; `peers status` | viewer | `opendsc:peers/0` plus exact-version F10 export; allowlisted admin/live snapshot |
 | Peer mutations | POST `/peers`, PATCH/DELETE `/peers/{peer_id}` | administrator | Create requires a disabled peer; updates and deletion require it to remain disabled |
 | Peer enable/disable | PATCH `/peers/{peer_id}/status`; `peers enable/disable` | administrator | Public `administrative_state` is `enabled` or `disabled`; native storage retains its boolean |
-| Routes, screening, topology-hiding policies, backend bindings | `GET/PUT` resource routes; `routes`, `screening`, `topology`, `backends` commands | viewer read; administrator write | Reads use `opendsc_config:history/0` and `export/1`; writes use `update/3` and active F10/F12/F13/F14 schemas |
+| Routes, screening, topology-hiding policies, backend bindings | Dedicated collection/item routes; `routes`, `partners`, `roles`, `topology`, `backends` commands | viewer read; administrator write | Routes/screening/topology use narrow version-bound native reads and typed audited F10 commands; backend bindings retain history/export and replacement |
 | Configuration versions and view | `GET /configuration/versions*`; `config versions/view` | viewer | `opendsc_config:history/0` and `export/1`, with secret redaction in the management projection |
 | Rollback | `POST /configuration/rollback`; `config rollback` | operator only when credential authority is unchanged; administrator otherwise | Core-audited, manager-serialized effective-change authorization; returns a new version and the core's persistence/outcome |
 | Active alarms/history | `GET /alarms/active`, `GET /alarms/history`; `alarms active/history` | viewer | `opendsc_alarm:active/0`, `history_query/1` |

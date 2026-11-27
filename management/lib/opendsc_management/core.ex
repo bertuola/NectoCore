@@ -95,6 +95,10 @@ defmodule OpenDSC.Management.Core do
   def management_partner(id, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.management_partner(id)
 
+  @doc "Read topology settings, one peer policy or a bounded native peer page."
+  def management_topology(query, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_topology(query)
+
   @doc "Require current provisioned authority and synchronized native audit recovery before binding."
   def prepare_management(provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.prepare_management()
@@ -244,6 +248,9 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Delegate a screening partner read to the configuration authority."
   def management_partner(id), do: :opendsc_config.management_partner(id)
+
+  @doc "Read version-bound topology resources from the single configuration authority."
+  def management_topology(query), do: :opendsc_config.management_topology(query)
 
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do

@@ -66,8 +66,8 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 62
-    assert length(contract_ids) == 63
+    assert length(inventory_ids) == 67
+    assert length(contract_ids) == 68
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
@@ -119,7 +119,8 @@ defmodule OpenDSC.Management.OpenAPITest do
   } do
     path = document["paths"]["/policies/topology-hiding"]
     get = path["get"]
-    put = path["put"]
+    patch = path["patch"]
+    refute Map.has_key?(path, "put")
 
     assert get["x-required-role"] == "viewer"
     refute get["x-audit-required"]
@@ -128,17 +129,29 @@ defmodule OpenDSC.Management.OpenAPITest do
              "#/components/headers/ConfigurationVersion"
 
     assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
-             "#/components/schemas/TopologyHiding"
+             "#/components/schemas/TopologyHidingSettings"
 
-    assert put["x-required-role"] == "administrator"
-    assert put["x-audit-required"]
-    assert put["parameters"] |> Enum.any?(&(&1["$ref"] == "#/components/parameters/IfMatch"))
-    assert put["requestBody"]["$ref"] == "#/components/requestBodies/TopologyHiding"
+    assert patch["x-required-role"] == "administrator"
+    assert patch["x-audit-required"]
+    assert patch["parameters"] |> Enum.any?(&(&1["$ref"] == "#/components/parameters/IfMatch"))
 
-    assert put["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+    assert patch["requestBody"]["content"]["application/merge-patch+json"]["schema"]["$ref"] ==
+             "#/components/schemas/TopologyHidingSettingsPatch"
+
+    assert patch["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
              "#/components/schemas/ChangeResult"
 
-    refute Map.has_key?(put, "x-provider-state")
+    refute Map.has_key?(patch, "x-provider-state")
+
+    assert document["paths"]["/policies/topology-hiding/peers"]["post"]["responses"]["201"][
+             "headers"
+           ]["Location"]
+
+    assert document["paths"]["/policies/topology-hiding/peers/{peer_id}"]["patch"]["operationId"] ==
+             "patchTopologyHidingPeer"
+
+    assert document["paths"]["/policies/topology-hiding/peers/{peer_id}"]["delete"]["operationId"] ==
+             "removeTopologyHidingPeer"
 
     policy = document["components"]["schemas"]["TopologyHidingPolicy"]
     assert policy["properties"]["retention_days"]["minimum"] == 1
@@ -470,7 +483,7 @@ defmodule OpenDSC.Management.OpenAPITest do
           end
 
         media =
-          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState updateScreeningPartner updateScreeningRole),
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState updateScreeningPartner updateScreeningRole patchTopologyHidingSettings patchTopologyHidingPeer),
             do: "application/merge-patch+json",
             else: "application/json"
 
