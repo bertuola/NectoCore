@@ -180,21 +180,80 @@ defmodule OpenDSC.Management.ServiceOperationsTest do
            ).status == 400
   end
 
-  test "alarm history rejects missing, duplicate, malformed and reversed bounds before core access" do
+  test "alarm history defaults to the latest page and accepts RFC3339 or implicit upper bounds" do
+    empty = %{
+      items: [],
+      next_cursor: nil,
+      history_incomplete: false,
+      gaps: [],
+      gaps_truncated: false
+    }
+
+    for {suffix, query} <- [
+          {"", %{limit: 50}},
+          {"?limit=7", %{limit: 7}},
+          {"?from=100", %{from: 100, limit: 50}},
+          {"?" <>
+             URI.encode_query(
+               from: "1970-01-01T01:00:00.000100+01:00",
+               until: "1970-01-01T00:00:00.000400Z"
+             ), %{from: 100, until: 400, limit: 50}},
+          {"?from=1970-01-01T00:00:00.000100Z&until=400", %{from: 100, until: 400, limit: 50}}
+        ] do
+      set({:alarm_history, query}, {:ok, empty})
+      reply = request(:get, "/v1/alarms/history" <> suffix)
+      assert reply.status == 200
+      assert JSON.decode!(reply.resp_body)["items"] == []
+      assert_received {:provider, {:alarm_history, ^query}}
+    end
+
+    cursor = <<2, 1::128, 2::64, 400::64, 3::256, 4::256>>
+    set({:alarm_history, %{from: 100, limit: 1}}, {:ok, %{empty | next_cursor: cursor}})
+    first = request(:get, "/v1/alarms/history?from=100&limit=1")
+    assert first.status == 200
+    encoded = JSON.decode!(first.resp_body)["next_cursor"]
+    assert encoded == Base.url_encode64(cursor, padding: false)
+    query = %{from: 100, limit: 1, cursor: cursor}
+    set({:alarm_history, query}, {:ok, empty})
+    assert request(:get, "/v1/alarms/history?from=100&limit=1&cursor=" <> encoded).status == 200
+    assert_received {:provider, {:alarm_history, ^query}}
+  end
+
+  test "alarm history rejects duplicate, malformed, incomplete and reversed bounds before core access" do
     for query <- [
-          "",
-          "from=100",
+          "until=200",
+          "from=",
           "from=100&until=200&from=150",
           "from=100&until=200&unexpected=true",
           "from=-1&until=200",
           "from=200&until=100",
           "from=01&until=200",
-          "from=100&until=200&limit=101"
+          "from=100&until=200&limit=101",
+          "from=2026-02-30T00:00:00Z",
+          "from=2026-11-27T09:00:00",
+          "from=2026-11-27T09:00:00.1234567Z",
+          "from=1969-12-31T23:59:59Z",
+          "from=2026-11-27T10:00:00Z&until=2026-11-27T09:00:00Z"
         ] do
       assert request(:get, "/v1/alarms/history?" <> query).status == 400
     end
 
     refute_received {:provider, {:alarm_history, _}}
+  end
+
+  property "malformed RFC3339 alarm bounds are rejected before native access" do
+    check all(month <- integer(13..99), precision <- integer(7..20), max_runs: 30) do
+      for value <- [
+            "2026-#{month}-01T00:00:00Z",
+            "2026-01-01T00:00:00." <> String.duplicate("1", precision) <> "Z",
+            "2026-01-01T00:00:00+#{month + 24}:00"
+          ] do
+        query = URI.encode_query(from: value)
+        assert request(:get, "/v1/alarms/history?" <> query).status == 400
+      end
+
+      refute_received {:provider, {:alarm_history, _}}
+    end
   end
 
   test "acknowledgement uses the verified operator identity and current alarm key" do

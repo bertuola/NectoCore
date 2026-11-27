@@ -300,6 +300,14 @@ configuration version and audit outcome.
 - **FR-012**: The system MUST expose active alarms, alarm history, and
   authorized alarm acknowledgement through both interfaces, using the
   existing core alarm operations and adding no alarm definition.
+  Without time bounds, history MUST return the newest retained transitions
+  first, with a default limit of 50 and an optional limit of 1..100. Bounds
+  MUST accept RFC 3339 timestamps with an explicit timezone and up to six
+  fractional digits, or nonnegative signed-64-bit Unix microseconds.
+  `from` alone MUST default `until` to the server's current time, frozen in
+  authenticated continuation cursors. `until` requires `from` and must be
+  greater than it. Interval reads retain oldest-first, half-open semantics.
+  Gap and incompleteness metadata MUST be preserved for both query modes.
 - **FR-013**: The system MUST expose authorized backup and restore operations
   through both interfaces and MUST report the core operation's explicit
   success or failure without representing a partial operation as successful.
@@ -408,6 +416,23 @@ configuration version and audit outcome.
   their identity fields are immutable. Clearing partners may activate
   topology-derived inference, otherwise missing policies deny; clearing
   roles restores relay defaults. Native policy semantics remain unchanged.
+
+- **FR-028**: Backend-binding collection and item reads MUST use narrow,
+  version-bound native queries, independent of complete configuration exports.
+  Collection GET returns `version`, `items` and `next_cursor`, defaults to 50
+  items and accepts `limit` (1..100) and `cursor`; stale continuations return 412.
+  Backend IDs MUST be valid UTF-8, 1..128 bytes, without ASCII controls.
+  Item PUT remains complete replacement with an immutable ID matching the path;
+  omitted optional settings reset to native defaults. Item PATCH and
+  `backends patch` MUST use RFC 7396 for runtime settings only, preserve omitted
+  settings and reset null settings to native defaults. Structural binding
+  changes remain rejected with 409 `restart_required`, without persistence
+  or a pending change; restarting alone does not apply a rejected request.
+  A definite creation success returns 201 and a canonical encoded Location;
+  this framing does not enable currently rejected structural creation.
+  All mutations retain administrator authorization, strong If-Match, native
+  atomic validation and audit-before-effect. OpenAPI documents defaults,
+  ownership uniqueness and alarm clear-count/raise-count constraints.
 
 ### Key Entities
 

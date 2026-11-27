@@ -1301,6 +1301,40 @@ current_schema_accepts_backend_binding_and_primary_peer_identity_test() ->
         opendsc_config_schema:decode(Root, schema1_context())
     ).
 
+backend_ids_share_management_utf8_byte_and_control_bounds_test() ->
+    Backend = #{
+        <<"id">> => <<"hss">>,
+        <<"module">> => <<"opendsc_app">>,
+        <<"local_identity">> => <<"hss.example.net">>,
+        <<"applications">> => [16777251]
+    },
+    Root = (schema1_document([]))#{<<"backends">> => [Backend]},
+    Invalid =
+        [<<>>, <<255>>, binary:copy(<<"x">>, 129), binary:copy(<<195, 169>>, 65)] ++
+            [<<"hss", C>> || C <- lists:seq(0, 31) ++ [127]],
+    lists:foreach(
+        fun(Id) ->
+            ?assertMatch(
+                {error, _},
+                opendsc_config_schema:decode(
+                    Root#{<<"backends">> => [Backend#{<<"id">> => Id}]}, schema1_context()
+                )
+            )
+        end,
+        Invalid
+    ),
+    lists:foreach(
+        fun(Id) ->
+            ?assertMatch(
+                {ok, _, _},
+                opendsc_config_schema:decode(
+                    Root#{<<"backends">> => [Backend#{<<"id">> => Id}]}, schema1_context()
+                )
+            )
+        end,
+        [<<"hss.a/%">>, binary:copy(<<"x">>, 128), binary:copy(<<195, 169>>, 64)]
+    ).
+
 current_schema_rejects_unknown_modules_conflicting_owners_and_legacy_peer_identity_test() ->
     Backend = #{
         <<"id">> => <<"hss">>,

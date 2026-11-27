@@ -128,6 +128,13 @@ README.md                       # update feature status and operator entry point
 
 ## Complexity Tracking
 
+Backend refinements follow the existing native collection/item query pattern
+and manager-owned RFC 7396 commands. Collection GET is a bounded page rather
+than a replacement envelope; bulk PUT retains its existing body. Runtime-only
+PATCH preserves omitted settings and native cold rejection, audit and version
+fencing. No state owner, process-state shape or persisted format is introduced;
+deployment requires a rolling restart and offline correction of invalid IDs.
+
 The topology refinement uses narrow `opendsc_config:management_topology/1`
 reads and typed, manager-atomic commands instead of whole-document adapter
 read/modify/write. Settings and peer policies are separate resources.

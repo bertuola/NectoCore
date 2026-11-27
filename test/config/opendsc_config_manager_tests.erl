@@ -784,6 +784,135 @@ identity_candidates_use_supported_peer_local_format_test() ->
         ]
     ).
 
+backend_reads_are_narrow_bounded_and_version_bound_test() ->
+    ?assertEqual({error, not_ready}, opendsc_config:management_backends(2, undefined)),
+    ?assertEqual({error, not_ready}, opendsc_config:management_backend(<<"hss">>)),
+    Document = backend_document(opendsc_app),
+    [Backend] = maps:get(<<"backends">>, Document),
+    Backends = [
+        Backend#{
+            <<"id">> => Id,
+            <<"local_identity">> => <<Id/binary, ".example.net">>
+        }
+     || Id <- [<<"one">>, <<"two">>, <<"three">>]
+    ],
+    with_audited_manager(Document#{<<"backends">> => Backends}, fun(_, Token, _) ->
+        {ok, #{version := 1, items := [First, Second], next_offset := 2}} =
+            opendsc_config:management_backends(2, undefined),
+        ?assertEqual(<<"one">>, maps:get(<<"id">>, First)),
+        ?assertEqual(<<"two">>, maps:get(<<"id">>, Second)),
+        ?assertEqual(
+            {ok, #{version => 1, item => Second}},
+            opendsc_config:management_backend(<<"two">>)
+        ),
+        ?assertMatch(
+            {ok, #{items := [#{<<"id">> := <<"three">>}], next_offset := undefined}},
+            opendsc_config:management_backends(2, {1, 2})
+        ),
+        ?assertEqual({error, not_found}, opendsc_config:management_backend(<<"missing">>)),
+        ?assertEqual({error, invalid_request}, opendsc_config:management_backend(<<"hss", 0>>)),
+        ?assertEqual(
+            {error, invalid_request},
+            opendsc_config:management_screening_items(backends, 2, undefined)
+        ),
+        ?assertEqual({error, invalid_request}, opendsc_config:management_backends(0, undefined)),
+        ?assertEqual({error, invalid_request}, opendsc_config:management_backends(101, undefined)),
+        ?assertEqual({error, invalid_request}, opendsc_config:management_backends(2, {1, 3})),
+        ?assertMatch(
+            {ok, #{version := 2}},
+            opendsc_config:command(
+                Token,
+                {update, 1,
+                    {audit, patch_backend,
+                        {patch_item, backends, <<"one">>, #{<<"answer_timeout_ms">> => 1500}}}}
+            )
+        ),
+        ?assertEqual(
+            {error, {version_conflict, 2}}, opendsc_config:management_backends(2, {1, 2})
+        )
+    end).
+
+backend_runtime_patch_preserves_settings_and_rejects_invalid_changes_atomically_test() ->
+    Document = backend_document(opendsc_app),
+    [Backend] = maps:get(<<"backends">>, Document),
+    with_audited_manager(
+        Document#{<<"backends">> => [Backend#{<<"answer_timeout_ms">> => 2000}]},
+        fun(Fixture, Token, _) ->
+            ?assertMatch(
+                {ok, #{version := 2}},
+                opendsc_config:command(
+                    Token,
+                    {update, 1,
+                        {audit, patch_backend,
+                            {patch_item, backends, <<"hss">>, #{
+                                <<"alarm_raise_count">> => 8, <<"alarm_clear_count">> => 3
+                            }}}}
+                )
+            ),
+            {ok, #{item := Applied}} = opendsc_config:management_backend(<<"hss">>),
+            ?assertEqual(2000, maps:get(<<"answer_timeout_ms">>, Applied)),
+            ?assertEqual(8, maps:get(<<"alarm_raise_count">>, Applied)),
+            Before = file_bytes(maps:get(diameter_file, Fixture)),
+            lists:foreach(
+                fun(Fields) ->
+                    ?assertMatch(
+                        {error, _},
+                        command_error(
+                            opendsc_config:command(
+                                Token,
+                                {update, 2,
+                                    {audit, patch_backend,
+                                        {patch_item, backends, <<"hss">>, Fields}}}
+                            )
+                        )
+                    ),
+                    ?assertEqual(Before, file_bytes(maps:get(diameter_file, Fixture))),
+                    ?assertEqual(
+                        {ok, #{version => 2, item => Applied}},
+                        opendsc_config:management_backend(<<"hss">>)
+                    )
+                end,
+                [
+                    #{},
+                    #{<<"id">> => <<"other">>},
+                    #{<<"module">> => <<"opendsc_config">>},
+                    #{<<"local_identity">> => <<"other.example.net">>},
+                    #{<<"applications">> => [16777251]},
+                    #{<<"unknown">> => true},
+                    #{<<"alarm_clear_count">> => 8},
+                    #{<<"answer_timeout_ms">> => 99}
+                ]
+            ),
+            ?assertMatch(
+                {error, _},
+                command_error(
+                    opendsc_config:command(
+                        Token,
+                        {update, 1,
+                            {audit, patch_backend,
+                                {patch_item, backends, <<"hss">>, #{
+                                    <<"answer_timeout_ms">> => 1500
+                                }}}}
+                    )
+                )
+            ),
+            ?assertMatch(
+                {ok, #{version := 3}},
+                opendsc_config:command(
+                    Token,
+                    {update, 2,
+                        {audit, patch_backend,
+                            {patch_item, backends, <<"hss">>, #{
+                                <<"answer_timeout_ms">> => null
+                            }}}}
+                )
+            ),
+            {ok, #{item := Reset}} = opendsc_config:management_backend(<<"hss">>),
+            ?assertEqual(1000, maps:get(<<"answer_timeout_ms">>, Reset)),
+            ?assertEqual(8, maps:get(<<"alarm_raise_count">>, Reset))
+        end
+    ).
+
 backend_service_binding_change_is_cold_test() ->
     Initial = identity_document(<<"opendsc.example.net">>),
     with_audited_manager(Initial, fun(_Fixture, Token, _Seed) ->

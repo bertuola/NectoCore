@@ -186,6 +186,21 @@ defmodule OpenDSC.Management.ParityTest do
       end)
     end
 
+    def management_backends(limit, cursor),
+      do: management_screening_items(:backends, limit, cursor)
+
+    def management_backend(id) do
+      state_result({:management_backend, id}, fn state ->
+        reply =
+          case Enum.find(state.configuration["backends"], &(&1["id"] == id)) do
+            nil -> {:error, :not_found}
+            item -> {:ok, %{version: state.version, item: item}}
+          end
+
+        {reply, state}
+      end)
+    end
+
     def management_topology(query) do
       state_result({:management_topology, query}, fn state ->
         result =

@@ -8,11 +8,11 @@ defmodule OpenDSC.Management.Resources.Backends do
 
   Uses trusted router options and endpoint bounds; reads no environment.
   """
-  alias OpenDSC.Management.Resources.Configuration
+  alias OpenDSC.Management.Resources.{CollectionItems, Configuration}
 
-  @doc "Read canonical backend bindings with a version ETag."
+  @doc "Read a bounded version-bound native backend page."
   def show(conn, options \\ []),
-    do: Configuration.show(conn, "getBackendBindings", :backends, options)
+    do: CollectionItems.list(conn, :backends, options)
 
   @doc "Submit bindings to F10 without overriding cold or hosted-identity constraints."
   def replace(conn, options \\ []),

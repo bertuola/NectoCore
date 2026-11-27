@@ -294,6 +294,7 @@
     present_names/2,
     normalize_topology_patch/3,
     valid_identity/1,
+    valid_backend_id/1,
     identity/1,
     diameter_host/1,
     diameter_realm/1,
@@ -3185,6 +3186,7 @@ backend_entry(Entry) when is_map(Entry) ->
     end,
     Id = nonempty(required(<<"id">>, Entry), backend_id),
     ensure(byte_size(Id) =< 128, backend_id, too_long),
+    ensure(valid_backend_id(Id), backend_id, invalid_string),
     Module = backend_module(required(<<"module">>, Entry)),
     LocalIdentity = host_identity(required(<<"local_identity">>, Entry), local_identity),
     Applications = backend_applications(required(<<"applications">>, Entry)),
@@ -3226,6 +3228,14 @@ backend_entry(Entry) when is_map(Entry) ->
     };
 backend_entry(_) ->
     invalid(backends, invalid_entry).
+
+-doc "Check the shared backend identifier contract: valid UTF-8, 1..128 bytes and no ASCII controls. Introduced in 0.1.0.".
+-spec valid_backend_id(term()) -> boolean().
+valid_backend_id(Id) when is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 128 ->
+    unicode:characters_to_binary(Id, utf8, utf8) =:= Id andalso
+        not lists:any(fun(Byte) -> Byte < 32 orelse Byte =:= 127 end, binary:bin_to_list(Id));
+valid_backend_id(_) ->
+    false.
 
 backend_module(Name) when is_binary(Name), byte_size(Name) > 0 ->
     try binary_to_existing_atom(Name, utf8) of

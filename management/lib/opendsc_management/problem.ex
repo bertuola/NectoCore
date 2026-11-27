@@ -202,14 +202,15 @@ defmodule OpenDSC.Management.Problem do
           {:validating, [%{field: :routes, reason: :duplicate_id}]} ->
             {:conflict, fields}
 
-          {:validating, [%{field: :partners, reason: :unknown_id}]} ->
+          {:validating, [%{field: field, reason: :unknown_id}]}
+          when field in [:partners, :backends] ->
             {:not_found, fields}
 
           {:validating, [%{field: :roles, reason: :unknown_role}]} ->
             {:not_found, fields}
 
-          {:validating, [%{field: :partners, reason: reason}]}
-          when reason in [:duplicate_id, :duplicate_peer] ->
+          {:validating, [%{field: field, reason: reason}]}
+          when field in [:partners, :backends] and reason in [:duplicate_id, :duplicate_peer] ->
             {:conflict, fields}
 
           {:validating, [%{field: :roles, reason: :duplicate_mapping}]} ->

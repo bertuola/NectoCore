@@ -50,7 +50,13 @@ active() -> available_call(fun() -> gen_server:call(?MODULE, active) end).
 -spec history(term()) -> [map()] | {error, invalid_limit | unavailable}.
 history(N) -> available_call(fun() -> gen_server:call(?MODULE, {history, N}) end).
 
--doc "Query retained durable history with bounded filters and pagination. Introduced in F5 (unreleased).".
+-doc """
+Query retained durable history with bounded filters and pagination. A positive
+limit is required. With no time bounds, return newest transitions first;
+otherwise return oldest transitions first within the half-open interval.
+Supplying from alone fixes until to the current time, preserved in authenticated
+continuation cursors. Introduced in F5 (unreleased).
+""".
 -spec history_query(term()) -> {ok, map()} | {error, atom()}.
 history_query(Options) ->
     case whereis(?MODULE) of

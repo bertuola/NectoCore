@@ -77,12 +77,13 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | getTopologyHidingPeer | GET `/policies/topology-hiding/peers/{peer_id}` | `topology get` | viewer | Narrow native peer policy read; ETag; missing 404 | no | no |
 | patchTopologyHidingPeer | PATCH `/policies/topology-hiding/peers/{peer_id}` | `topology update` | administrator | Native atomic RFC 7396 patch, alias normalization and immutable peer identity | yes | yes |
 | removeTopologyHidingPeer | DELETE `/policies/topology-hiding/peers/{peer_id}` | `topology remove` | administrator | Remove configuration only; retain pseudonyms, keys and audit history | yes | yes |
-| getBackendBindings | GET `/backend-bindings` | `backends show` | viewer | `opendsc_config:history/0`, `export/1`, F13 fields | no | no |
+| getBackendBindings | GET `/backend-bindings` | `backends show` | viewer | Narrow native version-bound backend page; limit/cursor | no | no |
 | replaceBackendBindings | PUT `/backend-bindings` | `backends replace` | administrator | `opendsc_config:update/3`, replace bindings; cold rejection retained | yes | yes |
 | clearBackendBindings | DELETE `/backend-bindings` | `backends clear` | administrator | Clear bindings subject to validation and cold rejection | yes | yes |
-| addBackendBinding | POST `/backend-bindings` | `backends add` | administrator | Append a backend; cold rejection retained | yes | yes |
-| getBackendBinding | GET `/backend-bindings/{backend_id}` | `backends get` | viewer | Version-bound backend view | no | no |
-| updateBackendBinding | PUT `/backend-bindings/{backend_id}` | `backends update` | administrator | Replace a backend; cold rejection retained | yes | yes |
+| addBackendBinding | POST `/backend-bindings` | `backends add` | administrator | Creation framing 201/encoded Location; structural creation remains rejected | yes | yes |
+| getBackendBinding | GET `/backend-bindings/{backend_id}` | `backends get` | viewer | Narrow version-bound backend view with ETag | no | no |
+| updateBackendBinding | PUT `/backend-bindings/{backend_id}` | `backends update` | administrator | Complete replacement; matching immutable ID; omitted optional settings reset | yes | yes |
+| patchBackendBinding | PATCH `/backend-bindings/{backend_id}` | `backends patch` | administrator | Manager-atomic RFC 7396 runtime-setting patch; structural fields forbidden | yes | yes |
 | removeBackendBinding | DELETE `/backend-bindings/{backend_id}` | `backends remove` | administrator | Remove a backend; cold rejection retained | yes | yes |
 | listConfigurationVersions | GET `/configuration/versions` | `config versions` | viewer | `opendsc_config:history/0` | no | no |
 | getConfigurationVersion | GET `/configuration/versions/{version}` | `config view` | viewer | `opendsc_config:export/1`, credential-free projection | no | no |

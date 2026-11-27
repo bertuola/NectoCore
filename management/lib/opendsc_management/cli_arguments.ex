@@ -15,14 +15,14 @@ defmodule OpenDSC.Management.CLIArguments do
   | `--expected-version` | Positive F10 version |
   | `--format`, `--timeout-ms` | `text`/`json`, 100..300000 ms |
   | `--limit`, `--cursor` | Collection-only continuation, 1..100 and at most 4096 bytes |
-  | `--from`, `--until` | Required alarm-history interval in Unix microseconds; half-open and bounded to signed 64-bit |
+  | `--from`, `--until` | Optional alarm-history interval: RFC 3339 or Unix microseconds; `from` alone uses `until=now` |
   | `--help` | No credentials, files or listener required |
 
   At most 32 UTF-8 arguments of 4096 bytes each are accepted; controls and
   conflicting/repeated switches are rejected. JSON payloads belong on stdin,
   not command-line arguments or a token-bearing command trace.
   """
-  alias OpenDSC.Management.CLICommands
+  alias OpenDSC.Management.{CLICommands, Input}
 
   @switches [
     base_url: :string,
@@ -35,8 +35,8 @@ defmodule OpenDSC.Management.CLIArguments do
     help: :boolean,
     limit: :integer,
     cursor: :string,
-    from: :integer,
-    until: :integer
+    from: :string,
+    until: :string
   ]
 
   @doc "Parse options and exact command arguments without accessing credentials or invoking providers."
@@ -54,7 +54,7 @@ defmodule OpenDSC.Management.CLIArguments do
       Enum.map_join(CLICommands.inventory(), "\n", fn entry ->
         args = Enum.map_join(entry.arguments, "", &(" <" <> Atom.to_string(&1) <> ">"))
         input = if entry.body_policy == :stdin, do: " < JSON-on-stdin", else: ""
-        interval = if entry.history_bounded, do: " --from <FROM> --until <UNTIL>", else: ""
+        interval = if entry.history_bounded, do: " [--from <FROM> [--until <UNTIL>]]", else: ""
         "  " <> Enum.join(entry.command, " ") <> args <> interval <> input
       end)
 
@@ -66,7 +66,11 @@ defmodule OpenDSC.Management.CLIArguments do
       end)
 
     "Usage: opendsc-management --base-url URL [options] COMMAND\n\nCommands:\n" <>
-      commands <> "\n\nAvailable options:\n" <> switches <> "\n"
+      commands <>
+      "\n\nAvailable options:\n" <>
+      switches <>
+      "\n\nAlarm history defaults to the latest 50 entries; --limit overrides the page size.\n" <>
+      "Time bounds accept RFC 3339 timestamps with a timezone or Unix microseconds.\n"
   end
 
   defp parse_valid(argv) do
@@ -140,19 +144,19 @@ defmodule OpenDSC.Management.CLIArguments do
     interval_options = Keyword.take(options, [:from, :until])
     limit = options[:limit]
     cursor = options[:cursor]
-    from = options[:from]
-    until = options[:until]
+
+    query =
+      for key <- [:from, :until, :limit, :cursor],
+          Keyword.has_key?(options, key) do
+        {Atom.to_string(key), to_string(Keyword.fetch!(options, key))}
+      end
 
     cond do
-      command.history_bounded and (is_nil(from) or is_nil(until)) ->
-        {:error, :invalid_arguments}
-
       not command.history_bounded and interval_options != [] ->
         {:error, :invalid_arguments}
 
       command.history_bounded and
-          (not valid_history_timestamp?(from) or not valid_history_timestamp?(until) or
-             until <= from) ->
+          not match?({:ok, _}, Input.alarm_history_page(URI.encode_query(query))) ->
         {:error, :invalid_arguments}
 
       page_options != [] and not command.paginated ->
@@ -165,20 +169,11 @@ defmodule OpenDSC.Management.CLIArguments do
         {:error, :invalid_arguments}
 
       true ->
-        query =
-          for key <- [:from, :until, :limit, :cursor],
-              Keyword.has_key?(options, key) do
-            {Atom.to_string(key), to_string(Keyword.fetch!(options, key))}
-          end
-
         if query == [],
           do: {:ok, command},
           else: {:ok, %{command | path: command.path <> "?" <> URI.encode_query(query)}}
     end
   end
-
-  defp valid_history_timestamp?(value),
-    do: is_integer(value) and value in 0..9_223_372_036_854_775_807
 
   defp valid_argument?(value) when is_binary(value) and byte_size(value) <= 4096 do
     String.valid?(value) and

@@ -144,7 +144,13 @@ defmodule OpenDSC.Management.Input do
     end
   end
 
-  @doc "Parse duplicate-free bounded alarm-history bounds, page size and continuation."
+  @doc """
+  Parse duplicate-free alarm-history bounds, page size and continuation.
+
+  Bounds accept RFC 3339 with a timezone and up to six fractional digits, or
+  nonnegative Unix microseconds. No bounds selects latest history; `from` alone
+  leaves the upper bound to the native history owner.
+  """
   def alarm_history_page(query, options \\ []) when is_binary(query) do
     config = Keyword.validate!(options, page_size: 50, page_max_size: 100)
     default = config[:page_size]
@@ -158,12 +164,10 @@ defmodule OpenDSC.Management.Input do
     with true <- byte_size(query) <= @query_max_bytes and valid_percent_encoding?(query),
          {:ok, parameters} <-
            query_parameters(query, ["from", "until", "limit", "cursor"]),
-         {:ok, from} <- history_timestamp(parameters["from"]),
-         {:ok, until} <- history_timestamp(parameters["until"]),
-         true <- until > from,
+         {:ok, bounds} <- history_bounds(parameters),
          {:ok, limit} <- page_limit(parameters["limit"], default, maximum),
          {:ok, cursor} <- cursor(parameters["cursor"]) do
-      {:ok, %{from: from, until: until, limit: limit, cursor: cursor}}
+      {:ok, Map.merge(bounds, %{limit: limit, cursor: cursor})}
     else
       _ -> {:error, :invalid_request}
     end
@@ -359,16 +363,52 @@ defmodule OpenDSC.Management.Input do
     end
   end
 
-  defp history_timestamp(value) when is_binary(value) and byte_size(value) in 1..19 do
-    if Regex.match?(~r/\A(?:0|[1-9][0-9]*)\z/, value) do
-      timestamp = String.to_integer(value)
-      if timestamp <= 9_223_372_036_854_775_807, do: {:ok, timestamp}, else: :error
+  defp history_bounds(%{"from" => from, "until" => until}) do
+    with {:ok, from} <- history_timestamp(from),
+         {:ok, until} <- history_timestamp(until),
+         true <- until > from do
+      {:ok, %{from: from, until: until}}
     else
-      :error
+      _ -> :error
+    end
+  end
+
+  defp history_bounds(%{"from" => from}) do
+    with {:ok, from} <- history_timestamp(from), do: {:ok, %{from: from}}
+  end
+
+  defp history_bounds(parameters) do
+    if Map.has_key?(parameters, "until"), do: :error, else: {:ok, %{}}
+  end
+
+  defp history_timestamp(value) when is_binary(value) and byte_size(value) in 1..32 do
+    cond do
+      Regex.match?(~r/\A(?:0|[1-9][0-9]*)\z/, value) ->
+        history_microseconds(String.to_integer(value))
+
+      Regex.match?(
+        ~r/\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})\z/i,
+        value
+      ) ->
+        case DateTime.from_iso8601(String.upcase(value)) do
+          {:ok, datetime, _offset} ->
+            history_microseconds(DateTime.to_unix(datetime, :microsecond))
+
+          _ ->
+            :error
+        end
+
+      true ->
+        :error
     end
   end
 
   defp history_timestamp(_), do: :error
+
+  defp history_microseconds(value) when value in 0..9_223_372_036_854_775_807,
+    do: {:ok, value}
+
+  defp history_microseconds(_), do: :error
 
   defp cursor(nil), do: {:ok, nil}
 

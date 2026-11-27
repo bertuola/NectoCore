@@ -1,6 +1,62 @@
 -module(opendsc_alarm_history_page_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+latest_history_pages_are_bounded_and_continue_towards_older_records_test() ->
+    Frames = [frame(N, N) || N <- lists:seq(1, 65)] ++ [gap(66, 67), node_frame(68)],
+    with_file(Frames, fun(File) ->
+        Options = #{limit => 50, filters => #{type => peer_down}},
+        {ok, First} = opendsc_alarm_history_page:query(File, Options, key()),
+        ?assertEqual(lists:seq(65, 16, -1), times(First)),
+        ?assertEqual([{66, 67}], maps:get(gaps, First)),
+        ?assertEqual(true, maps:get(history_incomplete, First)),
+        Cursor = maps:get(next_cursor, First),
+        {ok, _} = file:position(File, eof),
+        ok = file:write(File, frame(69, 1000)),
+        {ok, Second} = opendsc_alarm_history_page:query(
+            File, Options#{cursor => Cursor}, key()
+        ),
+        ?assertEqual(lists:seq(15, 1, -1), times(Second)),
+        ?assertEqual(undefined, maps:get(next_cursor, Second)),
+        ?assertEqual(
+            {error, invalid_query},
+            opendsc_alarm_history_page:query(
+                File, Options#{from => 0, until => 2000, cursor => Cursor}, key()
+            )
+        ),
+        {ok, Newest} = opendsc_alarm_history_page:query(File, #{limit => 1}, key()),
+        ?assertEqual([1000], times(Newest))
+    end).
+
+implicit_until_is_fixed_across_cursor_pages_test() ->
+    with_file([frame(1, 10), frame(2, 20)], fun(File) ->
+        Options = #{from => 0, limit => 1},
+        {ok, First} = opendsc_alarm_history_page:query(File, Options, key()),
+        ?assertEqual([10], times(First)),
+        Cursor = maps:get(next_cursor, First),
+        <<2, _Incarnation:16/binary, _Sequence:64, Until:64, _Rest/binary>> = Cursor,
+        ?assert(Until =< erlang:system_time(microsecond)),
+        {ok, _} = file:position(File, eof),
+        ok = file:write(File, frame(3, Until + 1)),
+        {ok, Second} = opendsc_alarm_history_page:query(
+            File, Options#{cursor => Cursor}, key()
+        ),
+        ?assertEqual([20], times(Second)),
+        ?assertEqual(undefined, maps:get(next_cursor, Second)),
+        <<Prefix:25/binary, _OldUntil:64, Rest/binary>> = Cursor,
+        Tampered = <<Prefix/binary, (Until + 1):64, Rest/binary>>,
+        ?assertEqual(
+            {error, invalid_query},
+            opendsc_alarm_history_page:query(File, Options#{cursor => Tampered}, key())
+        )
+    end).
+
+empty_latest_history_test() ->
+    with_file([], fun(File) ->
+        {ok, Page} = opendsc_alarm_history_page:query(File, #{limit => 50}, key()),
+        ?assertEqual([], times(Page)),
+        ?assertEqual(undefined, maps:get(next_cursor, Page))
+    end).
+
 pagination_gap_and_filter_test() ->
     with_file(
         [frame(1, 200), gap(2, 4), frame(5, 100), frame(6, 300)],
@@ -132,6 +188,11 @@ invalid_query_test() ->
             end,
             [
                 #{},
+                #{limit => 0},
+                #{limit => 1001},
+                #{until => 2, limit => 1},
+                #{from => -1, limit => 1},
+                #{limit => 1, extra => true},
                 #{from => -1, until => 2, limit => 1},
                 #{from => 1, until => 1, limit => 1},
                 #{from => 0, until => 2, limit => 0},

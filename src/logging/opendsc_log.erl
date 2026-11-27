@@ -468,6 +468,7 @@ management_operations() ->
         <<"getBackendBinding">>,
         <<"addBackendBinding">>,
         <<"updateBackendBinding">>,
+        <<"patchBackendBinding">>,
         <<"removeBackendBinding">>,
         <<"listScreeningRoles">>,
         <<"getScreeningRole">>,

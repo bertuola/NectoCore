@@ -122,6 +122,20 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       end)
     end
 
+    def management_backends(limit, cursor),
+      do: management_screening_items(:backends, limit, cursor)
+
+    def management_backend(id) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, :backend_item)
+
+        case Enum.find(state.document["backends"], &(&1["id"] == id)) do
+          nil -> {:error, :not_found}
+          item -> {:ok, %{version: state.version, item: item}}
+        end
+      end)
+    end
+
     def management_topology(:settings) do
       Agent.get(__MODULE__, fn state ->
         send(state.observer, :topology_settings)
@@ -1065,20 +1079,75 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     refute_received :history
   end
 
-  test "registered configuration reads expose only their fields and a strong version ETag" do
-    for {path, fields} <- [
-          {"/v1/backend-bindings", ~w(backends)}
-        ] do
-      reply = peer_request(:get, path)
-      assert reply.status == 200
-      assert get_resp_header(reply, "etag") == [~s("5")]
-      assert JSON.decode!(reply.resp_body) == Map.take(@document, fields)
-      refute reply.resp_body =~ "synthetic-private"
-      assert peer_request(:get, path <> "?unexpected=yes").status == 400
+  test "backend collection reads return bounded version-bound pages without exporting configuration" do
+    items =
+      for n <- 1..65,
+          do: %{
+            "id" => "backend-#{n}",
+            "module" => "opendsc_app",
+            "local_identity" => "backend-#{n}.example.net",
+            "applications" => ["s6a"]
+          }
+
+    Agent.update(Provider, fn state ->
+      state
+      |> Map.put(:export, {:error, :response_too_large})
+      |> put_in([:document, "backends"], items)
+    end)
+
+    reply = peer_request(:get, "/v1/backend-bindings")
+    assert reply.status == 200
+    assert get_resp_header(reply, "etag") == []
+    page = JSON.decode!(reply.resp_body)
+    assert page["version"] == 5
+    assert page["items"] == Enum.take(items, 50)
+    assert is_binary(page["next_cursor"])
+
+    next =
+      peer_request(
+        :get,
+        "/v1/backend-bindings?" <>
+          URI.encode_query(%{"cursor" => page["next_cursor"], "limit" => 2})
+      )
+
+    assert JSON.decode!(next.resp_body)["items"] == Enum.slice(items, 50, 2)
+    item = peer_request(:get, "/v1/backend-bindings/backend-51")
+    assert item.status == 200
+    assert get_resp_header(item, "etag") == [~s("5")]
+    assert JSON.decode!(item.resp_body) == Enum.at(items, 50)
+    assert peer_request(:get, "/v1/backend-bindings/missing").status == 404
+
+    for query <- ["unexpected=yes", "limit=0", "limit=101", "cursor=invalid"] do
+      assert peer_request(:get, "/v1/backend-bindings?" <> query).status == 400
     end
 
+    assert_received {:screening_page, :backends}
+    assert_received :backend_item
+    refute_received :history
+    refute_received {:export, _}
     refute_received {:journal, _, _}
     refute_received {:update, _, _, _}
+  end
+
+  test "backend creation frames definite success as 201 with an encoded Location" do
+    backend = %{
+      "id" => "hss.a/%",
+      "module" => "opendsc_app",
+      "local_identity" => "hss.example.net",
+      "applications" => ["s6a"]
+    }
+
+    Agent.update(
+      Provider,
+      &Map.put(&1, :result, {:ok, %{outcome: :applied, version: 6, persisted: false}})
+    )
+
+    reply = peer_request(:post, "/v1/backend-bindings", @admin, backend, [{"if-match", ~s("5")}])
+    assert reply.status == 201
+    assert get_resp_header(reply, "location") == ["/v1/backend-bindings/hss%2Ea%2F%25"]
+    assert get_resp_header(reply, "etag") == []
+    assert JSON.decode!(reply.resp_body)["version"] == 6
+    refute_received {:export, _}
   end
 
   test "route reads do not depend on complete configuration exports" do

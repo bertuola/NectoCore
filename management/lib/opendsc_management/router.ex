@@ -328,6 +328,10 @@ defmodule OpenDSC.Management.Router do
     )
   end
 
+  patch "/v1/backend-bindings/:backend_id" do
+    CollectionItems.patch(conn, :backends, backend_id, provider: conn.private.management_provider)
+  end
+
   delete "/v1/backend-bindings/:backend_id" do
     CollectionItems.remove(conn, :backends, backend_id,
       provider: conn.private.management_provider

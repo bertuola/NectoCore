@@ -68,6 +68,10 @@
       "description": "Manage global topology-hiding settings and per-peer policies."
     },
     {
+      "name": "Overload control",
+      "description": "DOIC sequence-ledger provisioning and recovery. This administrative operation is currently unavailable."
+    },
+    {
       "name": "Backend bindings",
       "description": "Manage application-to-backend bindings."
     },
@@ -123,6 +127,7 @@
         "Screening partners",
         "Screening roles",
         "Topology hiding",
+        "Overload control",
         "Backend bindings"
       ]
     },
@@ -3164,7 +3169,7 @@
           "Backend bindings"
         ],
         "operationId": "getBackendBindings",
-        "summary": "Read backend bindings",
+        "summary": "List backend bindings",
         "x-required-role": "viewer",
         "security": [
           {
@@ -3175,15 +3180,10 @@
         "responses": {
           "200": {
             "description": "Backend bindings",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Bindings"
+                  "$ref": "#/components/schemas/BackendPage"
                 }
               }
             }
@@ -3225,7 +3225,16 @@
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false
+        "x-audit-required": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "description": "Narrow native version-bound page in configured order, independent of complete configuration exports. Defaults to 50 entries; limit accepts 1..100. Pass next_cursor as cursor for continuation; a changed configuration returns 412. The version is the global mutation precondition, not a collection ETag. This page is not the Bindings replacement body consumed by collection PUT."
       },
       "put": {
         "tags": [
@@ -3269,7 +3278,8 @@
             "$ref": "#/components/responses/Problem"
           },
           "409": {
-            "$ref": "#/components/responses/Problem"
+            "$ref": "#/components/responses/Problem",
+            "description": "Native conflict, including restart_required for rejected structural changes"
           },
           "412": {
             "$ref": "#/components/responses/Problem"
@@ -3291,49 +3301,7 @@
           }
         },
         "x-audit-required": true,
-        "description": "Native validation and cold-change rejection remain in force."
-      },
-      "delete": {
-        "tags": [
-          "Backend bindings"
-        ],
-        "operationId": "clearBackendBindings",
-        "summary": "Clear backend bindings",
-        "description": "Native validation and cold-change rejection remain in force.",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
+        "description": "Changing id, module, hosted identity or application ownership, adding a binding or removing one is rejected with 409 restart_required. Nothing is persisted or staged; restarting alone does not apply the rejected request. Complete collection replacement; omitted bindings are removed and omitted optional binding settings reset to defaults. The body remains {\"backends\":[...]}, not the paginated GET response."
       },
       "post": {
         "tags": [
@@ -3344,12 +3312,21 @@
         "x-required-role": "administrator",
         "x-audit-required": true,
         "responses": {
-          "200": {
-            "description": "Configuration change result",
+          "201": {
+            "description": "Definite creation result; current structural creation is rejected",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URI of the created route.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
                 }
               }
             }
@@ -3367,6 +3344,13 @@
             "$ref": "#/components/responses/Problem"
           },
           "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native conflict, including restart_required for rejected structural changes"
+          },
+          "422": {
             "$ref": "#/components/responses/Problem"
           }
         },
@@ -3385,7 +3369,56 @@
             }
           }
         },
-        "description": "Native validation and cold-change rejection remain in force."
+        "description": "Changing id, module, hosted identity or application ownership, adding a binding or removing one is rejected with 409 restart_required. Nothing is persisted or staged; restarting alone does not apply the rejected request. If a future native capability confirms creation, return 201 with the encoded canonical item Location; the documented success framing does not enable creation."
+      },
+      "delete": {
+        "tags": [
+          "Backend bindings"
+        ],
+        "operationId": "clearBackendBindings",
+        "summary": "Clear backend bindings",
+        "description": "Changing id, module, hosted identity or application ownership, adding a binding or removing one is rejected with 409 restart_required. Nothing is persisted or staged; restarting alone does not apply the rejected request.",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem",
+            "description": "Native conflict, including restart_required for rejected structural changes"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        }
       }
     },
     "/alarms/active": {
@@ -3537,7 +3570,8 @@
           {
             "$ref": "#/components/parameters/Cursor"
           }
-        ]
+        ],
+        "description": "Without time bounds, return the newest retained transitions first, with a default limit of 50 (override with limit, 1..100). With from, return oldest transitions first in the half-open interval [from, until). Omitted until defaults to the server's current time, fixed across continuation pages. until requires from and must be greater than from. Repeat the same supplied bounds with next_cursor. Ordering follows durable transition sequence, not wall-clock timestamp sorting. Gaps and incomplete-history metadata are preserved."
       }
     },
     "/alarms/{alarm_id}/acknowledge": {
@@ -3745,6 +3779,9 @@
     },
     "/doic/sequence-ledger/provision": {
       "post": {
+        "tags": [
+          "Overload control"
+        ],
         "operationId": "provisionDoicSequenceLedger",
         "summary": "Provision or recover the DOIC sequence ledger",
         "description": "Currently unavailable: authority, fencing and service-gate integration is not implemented. Evidence and identity are never accepted from the caller.",
@@ -4741,7 +4778,7 @@
           "in": "path",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/ManagementId"
+            "$ref": "#/components/schemas/BackendId"
           }
         }
       ],
@@ -4822,6 +4859,15 @@
           },
           "428": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
           }
         },
         "parameters": [
@@ -4839,7 +4885,68 @@
             }
           }
         },
-        "description": "Native validation and cold-change rejection remain in force."
+        "description": "Complete replacement of an existing binding, not an upsert. The body id must match the path; omitted optional settings reset to defaults. Changing id, module, hosted identity or application ownership, adding a binding or removing one is rejected with 409 restart_required. Nothing is persisted or staged; restarting alone does not apply the rejected request."
+      },
+      "patch": {
+        "tags": [
+          "Backend bindings"
+        ],
+        "operationId": "patchBackendBinding",
+        "summary": "Patch backend runtime settings",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackendMergePatch"
+              }
+            }
+          }
+        },
+        "description": "RFC 7396 patch of runtime settings only. Omitted settings remain unchanged; null removes a setting and restores its native default. Identity, module and applications are not writable. Native validation checks the complete candidate."
       },
       "delete": {
         "tags": [
@@ -4874,6 +4981,15 @@
           },
           "428": {
             "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
           }
         },
         "parameters": [
@@ -4881,7 +4997,7 @@
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
-        "description": "Native validation and cold-change rejection remain in force."
+        "description": "Changing id, module, hosted identity or application ownership, adding a binding or removing one is rejected with 409 restart_required. Nothing is persisted or staged; restarting alone does not apply the rejected request."
       }
     }
   },
@@ -4948,22 +5064,48 @@
       "HistoryFrom": {
         "name": "from",
         "in": "query",
-        "required": true,
-        "description": "Inclusive Unix timestamp in microseconds; history intervals are half-open.",
+        "required": false,
+        "description": "Inclusive start: RFC 3339 with a timezone and up to six fractional digits, or nonnegative Unix timestamp in microseconds (0..9223372036854775807). Dates before the Unix epoch are rejected. Omit both bounds for latest history; provide from alone to use until=now. Prefer UTC Z; encode a positive offset's plus sign as %2B in a URL.",
         "schema": {
-          "type": "integer",
-          "minimum": 0
-        }
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 20,
+              "maxLength": 32,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
+            }
+          ]
+        },
+        "example": "2026-11-27T09:00:00Z"
       },
       "HistoryUntil": {
         "name": "until",
         "in": "query",
-        "required": true,
-        "description": "Exclusive Unix timestamp in microseconds; must be greater than from.",
+        "required": false,
+        "description": "Exclusive end: RFC 3339 with a timezone and up to six fractional digits, or Unix timestamp in microseconds (1..9223372036854775807). Requires from and must be greater than from. Omitted until defaults to now on the first page and remains fixed across continuation pages.",
         "schema": {
-          "type": "integer",
-          "minimum": 1
-        }
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "string",
+              "format": "date-time",
+              "minLength": 20,
+              "maxLength": 32,
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,6})?(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
+            }
+          ]
+        },
+        "example": "2026-11-27T09:30:00Z"
       }
     },
     "requestBodies": {
@@ -5485,24 +5627,31 @@
         ],
         "additionalProperties": false
       },
+      "BackendId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128,
+        "x-max-bytes": 128,
+        "pattern": "^(?![\\s\\S]*[\\u0000-\\u001f\\u007f])[\\s\\S]+$",
+        "description": "Valid UTF-8 identifier of 1..128 bytes, without ASCII controls. Immutable; item PUT must include the same id as the path. x-max-bytes is enforced by native validation, independently of character length."
+      },
       "Backend": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "x-max-bytes": 128
+            "$ref": "#/components/schemas/BackendId"
           },
           "module": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1048576
+            "maxLength": 1048576,
+            "description": "Backend module already installed in the release; native startup owns behaviour checks. Changing the module is a rejected structural change."
           },
           "local_identity": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "Hosted Diameter identity. A normalized (local_identity, Application-Id) pair may be owned by only one backend. Structural changes are rejected."
           },
           "applications": {
             "type": "array",
@@ -5510,38 +5659,47 @@
             "uniqueItems": true,
             "items": {
               "$ref": "#/components/schemas/ApplicationId"
-            }
+            },
+            "description": "Nonempty unique Application-Ids, numeric or registered names. Names normalize to numeric durable identities; duplicate aliases and ownership claims are invalid. Changing the application set is a rejected structural change."
           },
           "answer_timeout_ms": {
             "type": "integer",
             "minimum": 100,
-            "maximum": 5000
+            "maximum": 5000,
+            "default": 1000
           },
           "duplicate_handling": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "duplicate_window_ms": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 240000
+            "maximum": 240000,
+            "default": 240000
           },
           "application_duplicate_detection": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": false
           },
           "alarm_raise_count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 100000
+            "maximum": 100000,
+            "default": 5
           },
           "alarm_clear_count": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 99999
+            "maximum": 99999,
+            "default": 2,
+            "description": "Must be strictly below alarm_raise_count in the complete candidate, including defaults and unchanged settings."
           },
           "alarm_window_ms": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 86400000
+            "maximum": 86400000,
+            "default": 60000
           }
         },
         "required": [
@@ -5550,6 +5708,97 @@
           "local_identity",
           "applications"
         ],
+        "additionalProperties": false,
+        "description": "Complete backend binding. IDs are unique across the collection. PUT replaces the complete binding and resets omitted optional settings to native defaults. Runtime-setting updates are supported; identity/module/application ownership changes, creation and removal are rejected with 409 restart_required. A rejected change is neither persisted nor staged; restarting alone does not apply it."
+      },
+      "BackendPage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/Backend"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "BackendMergePatch": {
+        "type": "object",
+        "description": "RFC 7396 patch of runtime settings only. Omitted settings remain unchanged; null removes a setting and restores its native default. Identity, module and applications are not writable. Native validation checks the complete candidate.",
+        "properties": {
+          "answer_timeout_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 100,
+            "maximum": 5000
+          },
+          "duplicate_handling": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "duplicate_window_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 240000
+          },
+          "application_duplicate_detection": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "alarm_raise_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "alarm_clear_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 99999,
+            "description": "Must be strictly below alarm_raise_count in the complete candidate, including defaults and unchanged settings."
+          },
+          "alarm_window_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 86400000
+          }
+        },
+        "minProperties": 1,
         "additionalProperties": false
       },
       "Backup": {

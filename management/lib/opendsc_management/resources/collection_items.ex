@@ -8,13 +8,10 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
   """
 
   alias OpenDSC.Management.{Auth, Core, Input, Pagination, Router}
-  alias OpenDSC.Management.Configuration, as: Config
   alias OpenDSC.Management.Resources.Configuration
 
   @resources %{
     partners: %{
-      resource: :screening,
-      field: "partners",
       list: "listScreeningPartners",
       get: "getScreeningPartner",
       add: {"addScreeningPartner", :add_partner},
@@ -22,16 +19,16 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
       remove: {"removeScreeningPartner", :remove_partner}
     },
     backends: %{
-      resource: :backends,
-      field: "backends",
+      list: "getBackendBindings",
       get: "getBackendBinding",
       add: {"addBackendBinding", :add_backend},
       update: {"updateBackendBinding", :update_backend},
+      patch: {"patchBackendBinding", :patch_backend},
       remove: {"removeBackendBinding", :remove_backend}
     }
   }
 
-  @doc "Read a bounded partner page with its exact configuration version."
+  @doc "Read a bounded partner or backend page with its exact configuration version."
   def list(conn, collection, options \\ []) do
     settings = Map.fetch!(@resources, collection)
 
@@ -46,12 +43,7 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
       fn _, _, _ ->
         with {:ok, page} <- page,
              {:ok, result} <-
-               Core.management_screening_items(
-                 collection,
-                 page.limit,
-                 Pagination.native_cursor(page.cursor),
-                 provider
-               ) do
+               read_page(collection, page, provider) do
           Pagination.native_page(result, page.limit)
         end
       end,
@@ -59,6 +51,18 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
       options
     )
   end
+
+  defp read_page(:partners, page, provider),
+    do:
+      Core.management_screening_items(
+        :partners,
+        page.limit,
+        Pagination.native_cursor(page.cursor),
+        provider
+      )
+
+  defp read_page(:backends, page, provider),
+    do: Core.management_backends(page.limit, Pagination.native_cursor(page.cursor), provider)
 
   @doc "Read one identified configured item without exposing private state."
   def show(conn, collection, id, options \\ []) do
@@ -72,7 +76,7 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
         with :ok <- no_query(conn),
              {:ok, id} <- identifier(collection, id),
              {:ok, %{version: version, item: item}} <-
-               read_item(collection, id, settings, provider) do
+               read_item(collection, id, provider) do
           {:ok, %{version: version, item: item}}
         end
       end,
@@ -81,8 +85,14 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
     )
   end
 
-  defp read_item(:partners, id, _settings, provider) do
-    with {:ok, %{version: version, item: item}} <- Core.management_partner(id, provider),
+  defp read_item(collection, id, provider) do
+    result =
+      case collection do
+        :partners -> Core.management_partner(id, provider)
+        :backends -> Core.management_backend(id, provider)
+      end
+
+    with {:ok, %{version: version, item: item}} <- result,
          true <- is_integer(version) and version > 0 and is_map(item) and item["id"] == id do
       {:ok, %{version: version, item: item}}
     else
@@ -92,38 +102,30 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
     end
   end
 
-  defp read_item(_collection, id, settings, provider) do
-    with {:ok, %{version: version, fields: fields}} <- Config.read(settings.resource, provider),
-         items when is_list(items) <- fields[settings.field] do
-      case Enum.find(items, &(&1["id"] == id)) do
-        nil -> {:error, :not_found}
-        item -> {:ok, %{version: version, item: item}}
-      end
-    else
-      {:error, _} = failure -> failure
-      _ -> {:error, :invalid_response}
-    end
-  end
-
   @doc "Append one configured item through an audited manager command."
-  def add(conn, collection, options \\ [])
-
-  def add(conn, :partners, options) do
+  def add(conn, collection, options \\ []) do
     provider = Keyword.get(options, :provider, Core.Erlang)
+    {operation, action} = Map.fetch!(@resources, collection).add
 
     Router.request(
       conn,
-      "addScreeningPartner",
+      operation,
       fn _, version, item ->
         with :ok <- no_query(conn),
-             {:ok, id} <- Input.peer_identifier(item["id"]) do
+             {:ok, id} <- identifier(collection, item["id"]) do
+          path =
+            case collection do
+              :partners -> "/v1/policies/screening/partners/"
+              :backends -> "/v1/backend-bindings/"
+            end
+
           location =
-            "/v1/policies/screening/partners/" <>
+            path <>
               URI.encode(id, &(URI.char_unreserved?(&1) and &1 != ?.))
 
           conn
           |> Auth.configuration_command_from_conn(
-            {:update, version, {:audit, :add_partner, {:add_item, :partners, item}}},
+            {:update, version, {:audit, action, {:add_item, collection, item}}},
             provider
           )
           |> Configuration.created_result(location)
@@ -139,8 +141,6 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
     )
   end
 
-  def add(conn, collection, options), do: mutate(conn, collection, :add, nil, options, :json)
-
   @doc "Merge-patch a partner or replace a backend without changing its identity or position."
   def update(conn, collection, id, options \\ [])
 
@@ -149,6 +149,10 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
 
   def update(conn, collection, id, options),
     do: mutate(conn, collection, :update, id, options, :json)
+
+  @doc "Merge-patch backend runtime settings through native atomic validation."
+  def patch(conn, :backends, id, options \\ []),
+    do: mutate(conn, :backends, :patch, id, options, :merge_patch)
 
   @doc "Remove one configured item through native validation and auditing."
   def remove(conn, collection, id, options \\ []),
@@ -177,14 +181,16 @@ defmodule OpenDSC.Management.Resources.CollectionItems do
     )
   end
 
-  defp command(:add, collection, nil, item), do: {:ok, {:add_item, collection, item}}
-
   defp command(:update, :partners, id, item) do
     with {:ok, id} <- identifier(:partners, id), do: {:ok, {:patch_item, :partners, id, item}}
   end
 
   defp command(:update, collection, id, item) do
     with {:ok, id} <- identifier(collection, id), do: {:ok, {:update_item, collection, id, item}}
+  end
+
+  defp command(:patch, :backends, id, item) do
+    with {:ok, id} <- identifier(:backends, id), do: {:ok, {:patch_item, :backends, id, item}}
   end
 
   defp command(:remove, collection, id, nil) do

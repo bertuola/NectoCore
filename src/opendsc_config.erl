@@ -90,6 +90,8 @@ to `opendsc_config_schema:schema/0`.
     management_route/1,
     management_screening_items/3,
     management_partner/1,
+    management_backends/2,
+    management_backend/1,
     management_topology/1,
     management_status/0,
     provision_administrator/2,
@@ -385,6 +387,17 @@ management_screening_items(Collection, Limit, Cursor) ->
 -spec management_partner(binary()) -> {ok, map()} | {error, term()}.
 management_partner(Id) ->
     manager_call({management_partner, Id}).
+
+-doc "Read a bounded version-bound backend page without exporting unrelated configuration. Introduced in 0.1.0.".
+-spec management_backends(pos_integer(), undefined | {pos_integer(), pos_integer()}) ->
+    {ok, map()} | {error, term()}.
+management_backends(Limit, Cursor) ->
+    manager_call({management_backends, Limit, Cursor}).
+
+-doc "Read one backend binding and its configuration version without exporting unrelated configuration. Introduced in 0.1.0.".
+-spec management_backend(binary()) -> {ok, map()} | {error, term()}.
+management_backend(Id) ->
+    manager_call({management_backend, Id}).
 
 -doc "Read topology settings, one peer policy or a bounded version-bound peer page without exporting unrelated configuration. Introduced in 0.1.0.".
 -spec management_topology(
@@ -919,14 +932,30 @@ handle_manager_call(
     {management_screening_items, _, _, _}, _From, #{active_snapshot := undefined} = State
 ) ->
     {reply, {error, not_ready}, State};
-handle_manager_call({management_screening_items, Collection, Limit, Cursor}, _From, State) ->
-    {reply, management_screening_view(Collection, Limit, Cursor, State), State};
+handle_manager_call({management_screening_items, Collection, Limit, Cursor}, _From, State) when
+    Collection =:= partners; Collection =:= roles
+->
+    {reply, management_collection_view(Collection, Limit, Cursor, State), State};
+handle_manager_call({management_screening_items, _, _, _}, _From, State) ->
+    {reply, {error, invalid_request}, State};
 handle_manager_call({management_partner, _}, _From, #{confirmed := false} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call({management_partner, _}, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call({management_partner, Id}, _From, State) ->
     {reply, management_partner_view(Id, State), State};
+handle_manager_call({management_backends, _, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_backends, _, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_backends, Limit, Cursor}, _From, State) ->
+    {reply, management_collection_view(backends, Limit, Cursor, State), State};
+handle_manager_call({management_backend, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_backend, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_backend, Id}, _From, State) ->
+    {reply, management_backend_view(Id, State), State};
 handle_manager_call({management_topology, _}, _From, #{confirmed := false} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call({management_topology, _}, _From, #{active_snapshot := undefined} = State) ->
@@ -2907,6 +2936,10 @@ command_audit_action(update_backend, {update_item, backends, Id, Item}) when
     is_binary(Id), is_map(Item)
 ->
     {ok, <<"updateBackendBinding">>};
+command_audit_action(patch_backend, {patch_item, backends, Id, Fields}) when
+    is_binary(Id), is_map(Fields)
+->
+    {ok, <<"patchBackendBinding">>};
 command_audit_action(remove_backend, {remove_item, backends, Id}) when is_binary(Id) ->
     {ok, <<"removeBackendBinding">>};
 command_audit_action(add_role, {add_role, Role}) when is_map(Role) ->
@@ -3322,6 +3355,22 @@ management_candidate({patch_item, partners, Id, Fields}, Operational) when
         true -> {error, {collection, partners, invalid_id}};
         false -> collection_candidate(patch, partners, Id, Fields, Operational)
     end;
+management_candidate({patch_item, backends, Id, Fields}, Operational) when
+    is_binary(Id), is_map(Fields)
+->
+    Allowed = [
+        <<"answer_timeout_ms">>,
+        <<"duplicate_handling">>,
+        <<"duplicate_window_ms">>,
+        <<"application_duplicate_detection">>,
+        <<"alarm_raise_count">>,
+        <<"alarm_clear_count">>,
+        <<"alarm_window_ms">>
+    ],
+    case map_size(Fields) > 0 andalso maps:keys(Fields) -- Allowed =:= [] of
+        true -> collection_candidate(patch, backends, Id, Fields, Operational);
+        false -> {error, {collection, backends, invalid_fields}}
+    end;
 management_candidate({remove_item, Collection, Id}, Operational) when
     (Collection =:= partners orelse Collection =:= backends), is_binary(Id)
 ->
@@ -3647,10 +3696,10 @@ route_public_fields(Routes, Fields, Bootstrap) ->
     ),
     opendsc_config_schema:present_names(maps:remove(<<"peers">>, Json), Bootstrap).
 
-management_screening_view(Collection, Limit, Cursor, #{
+management_collection_view(Collection, Limit, Cursor, #{
     bootstrap := Bootstrap, active_snapshot := Snapshot
 }) when
-    (Collection =:= partners orelse Collection =:= roles),
+    (Collection =:= partners orelse Collection =:= roles orelse Collection =:= backends),
     is_integer(Limit),
     Limit >= 1,
     Limit =< 100
@@ -3666,7 +3715,7 @@ management_screening_view(Collection, Limit, Cursor, #{
                     true -> Next;
                     false -> undefined
                 end,
-            case screening_public_items(Collection, Selected, Bootstrap) of
+            case collection_public_items(Collection, Selected, Bootstrap) of
                 {ok, Presented} ->
                     {ok, #{version => Version, items => Presented, next_offset => NextOffset}};
                 {error, _} ->
@@ -3675,16 +3724,31 @@ management_screening_view(Collection, Limit, Cursor, #{
         {error, _} = Error ->
             Error
     end;
-management_screening_view(_, _, _, _) ->
+management_collection_view(_, _, _, _) ->
     {error, invalid_request}.
 
-management_partner_view(Id, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) when
+management_partner_view(Id, State) when
     is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 4096
 ->
-    Partners = maps:get(partners, maps:get(operational, Snapshot)),
-    case lists:search(fun(Partner) -> maps:get(id, Partner) =:= Id end, Partners) of
-        {value, Partner} ->
-            case screening_public_items(partners, [Partner], Bootstrap) of
+    management_collection_item(partners, Id, State);
+management_partner_view(_, _) ->
+    {error, invalid_request}.
+
+management_backend_view(Id, State) when
+    is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 128
+->
+    case opendsc_config_schema:valid_backend_id(Id) of
+        true -> management_collection_item(backends, Id, State);
+        false -> {error, invalid_request}
+    end;
+management_backend_view(_, _) ->
+    {error, invalid_request}.
+
+management_collection_item(Collection, Id, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) ->
+    Items = maps:get(Collection, maps:get(operational, Snapshot)),
+    case lists:search(fun(Item) -> maps:get(id, Item) =:= Id end, Items) of
+        {value, Item} ->
+            case collection_public_items(Collection, [Item], Bootstrap) of
                 {ok, [Presented]} ->
                     {ok, #{version => maps:get(version, Snapshot), item => Presented}};
                 {error, _} ->
@@ -3692,11 +3756,9 @@ management_partner_view(Id, #{bootstrap := Bootstrap, active_snapshot := Snapsho
             end;
         false ->
             {error, not_found}
-    end;
-management_partner_view(_, _) ->
-    {error, invalid_request}.
+    end.
 
-screening_public_items(Collection, Items, Bootstrap) ->
+collection_public_items(Collection, Items, Bootstrap) ->
     Json = json:decode(
         opendsc_config_store:canonical_operational(#{peers => [], routes => [], Collection => Items})
     ),
@@ -3806,7 +3868,13 @@ collection_candidate(Action, Collection, Id, Item, Operational) ->
     Items = maps:get(Field, Document),
     case {Action, Item} of
         {add, #{<<"id">> := NewId}} when is_binary(NewId), byte_size(NewId) > 0 ->
-            {ok, Document#{Field => Items ++ [Item]}, #{}};
+            case
+                Collection =:= backends andalso
+                    lists:any(fun(I) -> maps:get(<<"id">>, I) =:= NewId end, Items)
+            of
+                true -> {error, {collection, backends, duplicate_id}};
+                false -> {ok, Document#{Field => Items ++ [Item]}, #{}}
+            end;
         {update, #{<<"id">> := Id}} ->
             case lists:any(fun(I) -> maps:get(<<"id">>, I) =:= Id end, Items) of
                 true ->

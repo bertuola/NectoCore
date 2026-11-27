@@ -151,8 +151,8 @@ defmodule OpenDSC.Management.Resources.Alarms do
 
   defp history_page(_, _), do: {:error, :invalid_response}
 
-  defp native_query(%{from: from, until: until, limit: limit, cursor: cursor}) do
-    query = %{from: from, until: until, limit: limit}
+  defp native_query(%{cursor: cursor} = page) do
+    query = Map.delete(page, :cursor)
 
     case decode_cursor(cursor) do
       {:ok, nil} -> {:ok, query}
@@ -187,6 +187,14 @@ defmodule OpenDSC.Management.Resources.Alarms do
            _criteria::binary-size(32), _mac::binary-size(32)>>
        )
        when sequence > 0,
+       do: true
+
+  defp valid_native_cursor?(
+         <<2, _incarnation::binary-size(16), sequence::unsigned-big-integer-size(64),
+           until::unsigned-big-integer-size(64), _criteria::binary-size(32),
+           _mac::binary-size(32)>>
+       )
+       when sequence > 0 and until > 0,
        do: true
 
   defp valid_native_cursor?(_), do: false

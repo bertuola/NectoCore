@@ -95,6 +95,14 @@ defmodule OpenDSC.Management.Core do
   def management_partner(id, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.management_partner(id)
 
+  @doc "Read a bounded version-bound page of backend bindings."
+  def management_backends(limit, cursor, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_backends(limit, cursor)
+
+  @doc "Read one backend binding without exporting unrelated configuration."
+  def management_backend(id, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_backend(id)
+
   @doc "Read topology settings, one peer policy or a bounded native peer page."
   def management_topology(query, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.management_topology(query)
@@ -248,6 +256,13 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Delegate a screening partner read to the configuration authority."
   def management_partner(id), do: :opendsc_config.management_partner(id)
+
+  @doc "Delegate bounded backend pages to the configuration authority."
+  def management_backends(limit, cursor),
+    do: :opendsc_config.management_backends(limit, cursor)
+
+  @doc "Delegate one backend binding read to the configuration authority."
+  def management_backend(id), do: :opendsc_config.management_backend(id)
 
   @doc "Read version-bound topology resources from the single configuration authority."
   def management_topology(query), do: :opendsc_config.management_topology(query)

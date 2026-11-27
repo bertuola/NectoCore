@@ -13,15 +13,16 @@ valid_filters(Filters) when is_map(Filters) ->
 valid_filters(_) ->
     false.
 
--doc "Match a validated transition against a half-open UTC microsecond interval and filters. Introduced in F5 (unreleased).".
--spec matches(map(), non_neg_integer(), non_neg_integer(), map()) -> boolean().
+-doc "Match a validated transition against filters and an optional half-open UTC microsecond interval. Both bounds undefined means all retained times. Introduced in F5 (unreleased).".
+-spec matches(map(), non_neg_integer() | undefined, non_neg_integer() | undefined, map()) ->
+    boolean().
 matches(
     #{transition := Transition, alarm := #{key := {Type, Object}, last_changed := Time} = Alarm},
     From,
     Until,
     Filters
 ) ->
-    Time >= From andalso Time < Until andalso
+    within_interval(Time, From, Until) andalso
         maps:fold(
             fun
                 (type, Value, Match) -> Match andalso Type =:= Value;
@@ -32,6 +33,9 @@ matches(
             true,
             Filters
         ).
+
+within_interval(_, undefined, undefined) -> true;
+within_interval(Time, From, Until) -> Time >= From andalso Time < Until.
 
 valid_filter(type, Type) ->
     opendsc_alarm_defs:lookup(Type) =/= error;

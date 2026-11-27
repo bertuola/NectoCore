@@ -21,6 +21,8 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     defdelegate management_route(id), to: Core.Erlang
     defdelegate management_screening_items(collection, limit, cursor), to: Core.Erlang
     defdelegate management_partner(id), to: Core.Erlang
+    defdelegate management_backends(limit, cursor), to: Core.Erlang
+    defdelegate management_backend(id), to: Core.Erlang
     defdelegate management_topology(query), to: Core.Erlang
     defdelegate rollback_configuration(version, target, actor), to: Core.Erlang
     defdelegate status(), to: Core.Erlang
@@ -163,6 +165,24 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       if context[:named_configuration],
         do: Map.merge(document, named_configuration()),
         else: document
+
+    document =
+      if context[:backend_binding] do
+        %{
+          document
+          | backends: [
+              %{
+                id: "hss",
+                module: "opendsc_app",
+                local_identity: "hss.example.net",
+                applications: ["s6a"],
+                answer_timeout_ms: 2000
+              }
+            ]
+        }
+      else
+        document
+      end
 
     document =
       if context[:global_configuration] do
@@ -1616,12 +1636,111 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert Enum.find(versions, & &1.active).version == version
     read = request(:get, "/v1/backend-bindings", token)
     assert read.status == 200
-    assert JSON.decode!(read.resp_body) == %{"backends" => []}
+
+    assert JSON.decode!(read.resp_body) == %{
+             "version" => version,
+             "items" => [],
+             "next_cursor" => nil
+           }
+
     added = request(:post, "/v1/backend-bindings", token, backend, version)
     assert added.status == 409
     assert JSON.decode!(added.resp_body)["code"] == "restart_required"
+    assert get_resp_header(added, "location") == []
     assert_received {:audit_observed, "audit.intent", "addBackendBinding", _}
     assert request(:get, "/v1/backend-bindings/hss", token).status == 404
+  end
+
+  @tag :backend_binding
+  test "backend runtime PATCH and HTTPS CLI preserve defaults and native audit/version fences",
+       %{token: token, version: version, primary: primary} = context do
+    before = request(:get, "/v1/backend-bindings/hss", token)
+    assert before.status == 200
+    assert JSON.decode!(before.resp_body)["applications"] == ["s6a"]
+    assert get_resp_header(before, "etag") == [~s("#{version}")]
+    patch = %{"alarm_raise_count" => 8, "alarm_clear_count" => 3}
+    assert request(:patch, "/v1/backend-bindings/hss", token, patch).status == 428
+    reply = request(:patch, "/v1/backend-bindings/hss", token, patch, version)
+    assert reply.status == 200, reply.resp_body
+    assert JSON.decode!(reply.resp_body)["version"] == version + 1
+    operation_id = JSON.decode!(reply.resp_body)["operation_id"]
+    next_version = version + 1
+
+    assert_received {:journal, "audit.intent",
+                     %{
+                       operation: "patchBackendBinding",
+                       operation_id: ^operation_id,
+                       version: ^version
+                     }}
+
+    assert_received {:journal, "audit.outcome",
+                     %{
+                       operation: "patchBackendBinding",
+                       operation_id: ^operation_id,
+                       version: ^next_version,
+                       result: :success
+                     }}
+
+    applied = request(:get, "/v1/backend-bindings/hss", token)
+    assert JSON.decode!(applied.resp_body)["answer_timeout_ms"] == 2000
+    unchanged = File.read!(primary)
+
+    for fields <- [
+          %{},
+          %{"id" => "other"},
+          %{"applications" => ["s6a"]},
+          %{"module" => "opendsc_config"},
+          %{"alarm_clear_count" => 8},
+          %{"answer_timeout_ms" => 99}
+        ] do
+      failure = request(:patch, "/v1/backend-bindings/hss", token, fields, version + 1)
+      assert failure.status in [400, 422], failure.resp_body
+      assert File.read!(primary) == unchanged
+    end
+
+    assert request(:patch, "/v1/backend-bindings/hss", token, patch, version).status == 412
+
+    assert request(:patch, "/v1/backend-bindings/missing", token, patch, version + 1).status ==
+             404
+
+    binding = JSON.decode!(applied.resp_body)
+
+    assert request(
+             :put,
+             "/v1/backend-bindings/missing",
+             token,
+             Map.put(binding, "id", "missing"),
+             version + 1
+           ).status == 404
+
+    assert request(:delete, "/v1/backend-bindings/missing", token, nil, version + 1).status == 404
+    assert request(:post, "/v1/backend-bindings", token, binding, version + 1).status == 409
+    assert File.read!(primary) == unchanged
+
+    page = request(:get, "/v1/backend-bindings?limit=1", token)
+    assert JSON.decode!(page.resp_body)["items"] == [JSON.decode!(applied.resp_body)]
+    options = https(context)
+    {:ok, input} = StringIO.open(JSON.encode!(%{"answer_timeout_ms" => nil}))
+
+    try do
+      assert {0, output, ""} =
+               OpenDSC.Management.CLI.run(
+                 options ++
+                   ["--expected-version", to_string(version + 1), "backends", "patch", "hss"],
+                 environment_token: token,
+                 input: input
+               )
+
+      assert JSON.decode!(IO.iodata_to_binary(output))["version"] == version + 2
+    after
+      StringIO.close(input)
+    end
+
+    reset = request(:get, "/v1/backend-bindings/hss", token)
+    assert JSON.decode!(reset.resp_body)["answer_timeout_ms"] == 1000
+    assert JSON.decode!(reset.resp_body)["alarm_raise_count"] == 8
+    {:ok, stored} = File.read!(primary) |> JSON.decode()
+    assert hd(stored["backends"])["applications"] == [16_777_251]
   end
 
   test "peer add/remove state and audits match REST and CLI with a substituted service adapter",

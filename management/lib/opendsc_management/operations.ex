@@ -56,7 +56,7 @@ defmodule OpenDSC.Management.Operations do
     clearBackendBindings addScreeningPartner updateScreeningPartner
     removeScreeningPartner
     addScreeningRole updateScreeningRole removeScreeningRole
-    addBackendBinding updateBackendBinding removeBackendBinding
+    addBackendBinding updateBackendBinding patchBackendBinding removeBackendBinding
     patchTopologyHidingSettings addTopologyHidingPeer patchTopologyHidingPeer
     removeTopologyHidingPeer replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
@@ -70,7 +70,7 @@ defmodule OpenDSC.Management.Operations do
     clearBackendBindings addScreeningPartner updateScreeningPartner
     removeScreeningPartner
     addScreeningRole updateScreeningRole removeScreeningRole
-    addBackendBinding updateBackendBinding removeBackendBinding
+    addBackendBinding updateBackendBinding patchBackendBinding removeBackendBinding
     patchTopologyHidingSettings addTopologyHidingPeer patchTopologyHidingPeer
     removeTopologyHidingPeer replaceBackendBindings rollbackConfiguration
     restoreBackup createToken revokeToken rotateToken changeUserRole rotateKey

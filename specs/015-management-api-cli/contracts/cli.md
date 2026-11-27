@@ -22,7 +22,7 @@ before this separator.
 | `--timeout-ms N` | Bound the HTTP request; timeout is reported as an uncertain result, never success |
 | `--token-output PATH` | Required for token create/rotate: exclusively create a mode-0600 file, reject existing files/symlinks before issuing the request, and write the one-time token without printing it |
 | `--limit N`, `--cursor VALUE` | Continuation only for operations declaring pagination in OpenAPI; limit 1..100, cursor at most 4096 bytes |
-| `--from N`, `--until N` | Required only for `alarms history`; half-open Unix-microsecond bounds in 0..9223372036854775807 with `until > from` |
+| `--from TIME`, `--until TIME` | Alarm history only: optional RFC 3339 timestamps with a timezone and up to six fractional digits, or Unix microseconds in 0..9223372036854775807. `from` is inclusive; `until` is exclusive and requires `from`. Omitting `until` uses a fixed `now` cutoff. |
 | `--help` | Show commands and all available options |
 
 ## Commands and role policy
@@ -57,6 +57,7 @@ before this separator.
 | `backends get BACKEND_ID` | GET `/v1/backend-bindings/{backend_id}` | viewer |
 | `backends add` | POST `/v1/backend-bindings` | administrator |
 | `backends update BACKEND_ID` | PUT `/v1/backend-bindings/{backend_id}` | administrator |
+| `backends patch BACKEND_ID` | PATCH `/v1/backend-bindings/{backend_id}` | administrator |
 | `backends remove BACKEND_ID` | DELETE `/v1/backend-bindings/{backend_id}` | administrator |
 | `routes get ROUTE_ID` | GET `/v1/routes/{route_id}` | viewer |
 | `routes add` | POST `/v1/routes` | administrator |
@@ -74,13 +75,13 @@ before this separator.
 | `topology get <peer_id>` | GET `/v1/policies/topology-hiding/peers/{peer_id}` | viewer |
 | `topology update <peer_id>` | PATCH `/v1/policies/topology-hiding/peers/{peer_id}` | administrator; RFC 7396 merge patch from bounded JSON stdin |
 | `topology remove <peer_id>` | DELETE `/v1/policies/topology-hiding/peers/{peer_id}` | administrator; removes only policy, never retained mappings/keys/audit |
-| `backends show` | GET `/v1/backend-bindings` | viewer |
+| `backends show` | GET `/v1/backend-bindings` | viewer; bounded version-bound page, `--limit` and `--cursor` |
 | `backends replace` | PUT `/v1/backend-bindings` | administrator |
 | `config versions` | GET `/v1/configuration/versions` | viewer |
 | `config view VERSION` | GET `/v1/configuration/versions/{version}` | viewer |
 | `config rollback VERSION` | POST `/v1/configuration/rollback` | operator; administrator when credential authority changes |
 | `alarms active` | GET `/v1/alarms/active` | viewer |
-| `alarms history --from FROM --until UNTIL` | GET `/v1/alarms/history` | viewer |
+| `alarms history [--from FROM [--until UNTIL]]` | GET `/v1/alarms/history` | viewer |
 | `alarms acknowledge -- ALARM_ID` | POST `/v1/alarms/{alarm_id}/acknowledge` | operator |
 | `backup list` | GET `/v1/backups` | viewer |
 | `backup view BACKUP_ID` | GET `/v1/backups/{backup_id}` | viewer |
@@ -137,6 +138,21 @@ provider is absent; the CLI does not claim capture success or provide capture
 engine behavior. These unavailable outcomes satisfy F15; future provider
 success remains owned by F17.
 
+`backends show` now returns `version`, `items` and `next_cursor`, defaults to
+50 items and accepts `--limit` (1..100) and `--cursor`. The page is not the
+`{"backends":[...]}` body required by `backends replace`. Use its version with
+`--expected-version`; item reads retain ETags. `backends update BACKEND_ID`
+is complete PUT replacement: include the matching ID and all required binding
+fields; omitted optional settings reset to native defaults.
+`backends patch BACKEND_ID` reads a runtime-setting RFC 7396 merge patch from
+JSON stdin. Omitted settings remain unchanged; null restores native defaults.
+IDs, modules, hosted identities and application sets are not patchable.
+Backend IDs are valid UTF-8 of 1..128 bytes without ASCII controls.
+Structural additions, removals and replacements remain rejected with
+`restart_required` (409); nothing is persisted or staged and restarting alone
+does not apply a rejected request. Creation success framing is 201 with
+Location, but does not enable structural creation.
+
 The command names and REST path/method inventory are tested for parity. A
 forbidden or failed operation exits non-zero, writes no success-shaped output,
 and displays the same problem code/result as REST. Raw tokens are delivered
@@ -173,9 +189,13 @@ starting the core.
 
 Other commands take no positional arguments. Roles are exactly `viewer`,
 `operator` and `administrator`; identifiers are bounded UTF-8 path segments.
-Alarm history requires `--from` and `--until` as Unix timestamps in
-microseconds; `until` is exclusive and must be greater than `from`. Optional
-`--limit` and `--cursor` continue a bounded history page.
+Alarm history without time bounds returns the latest 50 retained transitions,
+newest first; `--limit` overrides the page size (1..100). Supplying `--from`
+selects oldest-first interval pagination, with `--until` defaulting to the
+server's current time. Both bounds accept RFC 3339, for example
+`2026-11-27T09:00:00Z`, or Unix microseconds. The interval is half-open and
+`until` must be greater than `from`. Use `--cursor` with the same supplied
+bounds to continue; an implicit `until` remains fixed across pages.
 `peers create/replace-one/patch-one/update`,
 `config patch`, `partners add/update`, `roles add/update` and `backends replace`
 consume one JSON object from stdin matching the corresponding OpenAPI request

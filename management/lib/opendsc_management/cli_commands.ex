@@ -97,6 +97,7 @@ defmodule OpenDSC.Management.CLICommands do
     {~w(backends get), "getBackendBinding", [:backend_id], nil},
     {~w(backends add), "addBackendBinding", [], :stdin},
     {~w(backends update), "updateBackendBinding", [:backend_id], :stdin},
+    {~w(backends patch), "patchBackendBinding", [:backend_id], :stdin},
     {~w(backends remove), "removeBackendBinding", [:backend_id], nil},
     {~w(config versions), "listConfigurationVersions", [], nil},
     {~w(config show), "getConfiguration", [], nil},

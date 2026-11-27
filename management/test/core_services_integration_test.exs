@@ -686,7 +686,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             assert rest_body == Map.drop(current["topology_hiding"], ["partners"])
 
           ~w(backends show) ->
-            assert rest_body == Map.take(current, ~w(backends))
+            assert rest_body == %{
+                     "version" => version,
+                     "items" => current["backends"],
+                     "next_cursor" => nil
+                   }
 
           ~w(config versions) ->
             assert rest_body["active_version"] == version
@@ -1825,6 +1829,63 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
   end
 
+  @tag durable_alarm_history: true
+  test "latest alarm pages and RFC3339 from-only continuation agree with durable native history",
+       context do
+    object = {:backend, "latest-history"}
+    key = {:backend_failing, object}
+    assert :ok = :opendsc_alarm.raise(:backend_failing, object, :major, %{})
+    assert [%{key: ^key}] = :opendsc_alarm.active()
+    assert :ok = :opendsc_alarm.ack(key, "admin")
+    assert :ok = :opendsc_alarm.clear(:backend_failing, object)
+    assert [] = :opendsc_alarm.active()
+
+    assert {:ok, %{items: native}} = await_alarm_history(%{limit: 50})
+    assert Enum.map(native, & &1.transition) == [:cleared, :acknowledged, :raised]
+    reply = rest(:get, "/v1/alarms/history", context.admin_token)
+    assert reply.status == 200
+    body = JSON.decode!(reply.resp_body)
+    assert Enum.map(body["items"], & &1["transition"]) == ["cleared", "acknowledged", "raised"]
+
+    assert {0, ^body} =
+             cli_json(
+               cli(~w(alarms history), context.admin_token, context.base_url, context.ca_file)
+             )
+
+    first = rest(:get, "/v1/alarms/history?limit=2", context.admin_token)
+    assert first.status == 200
+    first = JSON.decode!(first.resp_body)
+    assert Enum.map(first["items"], & &1["transition"]) == ["cleared", "acknowledged"]
+
+    older =
+      rest(
+        :get,
+        "/v1/alarms/history?" <> URI.encode_query(limit: 2, cursor: first["next_cursor"]),
+        context.admin_token
+      )
+
+    assert older.status == 200
+    assert Enum.map(JSON.decode!(older.resp_body)["items"], & &1["transition"]) == ["raised"]
+
+    first =
+      rest(:get, "/v1/alarms/history?from=1970-01-01T00:00:00Z&limit=1", context.admin_token)
+
+    assert first.status == 200
+    first = JSON.decode!(first.resp_body)
+    assert Enum.map(first["items"], & &1["transition"]) == ["raised"]
+
+    next =
+      rest(
+        :get,
+        "/v1/alarms/history?" <>
+          URI.encode_query(from: 0, limit: 1, cursor: first["next_cursor"]),
+        context.admin_token
+      )
+
+    assert next.status == 200
+    assert Enum.map(JSON.decode!(next.resp_body)["items"], & &1["transition"]) == ["acknowledged"]
+  end
+
   for interface <- [:native, :rest, :cli],
       role <- [:viewer, :operator, :administrator],
       {interface, role} != {:native, :viewer} do
@@ -2258,10 +2319,12 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
     assert JSON.decode!(rest(:get, "/v1/backend-bindings", admin_token).resp_body) == %{
-             "backends" => []
+             "version" => native_version,
+             "items" => [],
+             "next_cursor" => nil
            }
 
-    assert {0, %{"backends" => []}} =
+    assert {0, %{"version" => ^native_version, "items" => [], "next_cursor" => nil}} =
              cli_json(cli([~w(backends show)], admin_token, base_url, ca_file))
 
     for {role, user, token} <- [

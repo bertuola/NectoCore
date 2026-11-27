@@ -59,7 +59,7 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
       assert help =~ command
     end
 
-    assert help =~ "alarms history --from <FROM> --until <UNTIL>"
+    assert help =~ "alarms history [--from <FROM> [--until <UNTIL>]]"
   end
 
   test "global options and command pagination preserve request semantics" do
@@ -82,7 +82,42 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
     assert command.path == "/v1/captures"
   end
 
-  test "alarm history requires bounded interval options and preserves its query" do
+  test "backend listing and runtime patch map to their paginated and merge-patch operations" do
+    assert {:ok, _, command} =
+             CLIArguments.parse(
+               ~w(--base-url https://localhost backends show --limit 2 --cursor opaque)
+             )
+
+    assert command.path == "/v1/backend-bindings?limit=2&cursor=opaque"
+    assert command.paginated
+
+    assert {:ok, _, patch} =
+             CLIArguments.parse(
+               ~w(--base-url https://localhost --expected-version 5 backends patch hss)
+             )
+
+    assert patch.operation == "patchBackendBinding"
+    assert patch.method == :patch
+    assert patch.body == :stdin
+    assert patch.versioned and patch.audited
+  end
+
+  test "alarm history accepts latest, from-only and human-readable interval queries" do
+    assert {:ok, _, %{path: "/v1/alarms/history"}} =
+             CLIArguments.parse(~w(--base-url https://localhost alarms history))
+
+    assert {:ok, _, %{path: "/v1/alarms/history?limit=7"}} =
+             CLIArguments.parse(~w(--base-url https://localhost alarms history --limit 7))
+
+    assert {:ok, _, command} =
+             CLIArguments.parse(
+               ~w(--base-url https://localhost alarms history --from 2026-11-27T09:00:00Z)
+             )
+
+    assert URI.decode_query(URI.parse(command.path).query) == %{
+             "from" => "2026-11-27T09:00:00Z"
+           }
+
     assert {:ok, _, command} =
              CLIArguments.parse(~w(
                --base-url https://localhost --from 100 --until 200 --limit 10
@@ -91,8 +126,6 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
     assert command.path == "/v1/alarms/history?from=100&until=200&limit=10&cursor=opaque"
 
     for argv <- [
-          ~w(--base-url https://localhost alarms history),
-          ~w(--base-url https://localhost --from 100 alarms history),
           ~w(--base-url https://localhost --until 200 alarms history),
           ~w(--base-url https://localhost --from 200 --until 100 alarms history),
           ~w(--base-url https://localhost --from -1 --until 100 alarms history),

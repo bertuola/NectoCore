@@ -70,6 +70,42 @@ defmodule OpenDSC.Management.OpenAPITest do
     refute Map.has_key?(operation["responses"], "200")
   end
 
+  test "backend resources document paging, runtime merge patches and definite creation", %{
+    document: document
+  } do
+    collection = document["paths"]["/backend-bindings"]
+    get = collection["get"]
+    assert Enum.any?(get["parameters"], &(&1["$ref"] == "#/components/parameters/Limit"))
+
+    assert get["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] ==
+             "#/components/schemas/BackendPage"
+
+    refute Map.has_key?(get["responses"]["200"], "headers")
+    assert Map.has_key?(collection["post"]["responses"], "201")
+    refute Map.has_key?(collection["post"]["responses"], "200")
+    assert Map.has_key?(collection["post"]["responses"]["201"]["headers"], "Location")
+    assert Map.has_key?(collection["post"]["responses"], "409")
+    item = document["paths"]["/backend-bindings/{backend_id}"]
+    assert item["patch"]["operationId"] == "patchBackendBinding"
+
+    assert item["patch"]["requestBody"]["content"]["application/merge-patch+json"]["schema"][
+             "$ref"
+           ] ==
+             "#/components/schemas/BackendMergePatch"
+
+    properties = document["components"]["schemas"]["Backend"]["properties"]
+    assert properties["id"]["$ref"] == "#/components/schemas/BackendId"
+    assert document["components"]["schemas"]["BackendId"]["pattern"] != nil
+    assert properties["answer_timeout_ms"]["default"] == 1000
+    assert properties["alarm_raise_count"]["default"] == 5
+    assert properties["alarm_clear_count"]["default"] == 2
+    patch = document["components"]["schemas"]["BackendMergePatch"]
+    assert patch["additionalProperties"] == false
+    assert patch["minProperties"] == 1
+    refute Map.has_key?(patch["properties"], "id")
+    refute Map.has_key?(patch["properties"], "applications")
+  end
+
   test "every inventoried operation has exactly one canonical contract entry", %{
     document: document
   } do
@@ -88,8 +124,8 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 67
-    assert length(contract_ids) == 68
+    assert length(inventory_ids) == 68
+    assert length(contract_ids) == 69
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
@@ -505,7 +541,7 @@ defmodule OpenDSC.Management.OpenAPITest do
           end
 
         media =
-          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState updateScreeningPartner updateScreeningRole patchTopologyHidingSettings patchTopologyHidingPeer),
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState updateScreeningPartner updateScreeningRole patchTopologyHidingSettings patchTopologyHidingPeer patchBackendBinding),
             do: "application/merge-patch+json",
             else: "application/json"
 
@@ -613,14 +649,28 @@ defmodule OpenDSC.Management.OpenAPITest do
            ]
 
     parameter_schemas = document["components"]["parameters"]
-    assert parameter_schemas["HistoryFrom"]["required"]
-    assert parameter_schemas["HistoryFrom"]["schema"] == %{"type" => "integer", "minimum" => 0}
+    refute parameter_schemas["HistoryFrom"]["required"]
+
+    assert Enum.any?(
+             parameter_schemas["HistoryFrom"]["schema"]["oneOf"],
+             &(&1["type"] == "integer")
+           )
+
+    assert Enum.any?(
+             parameter_schemas["HistoryFrom"]["schema"]["oneOf"],
+             &(&1["format"] == "date-time")
+           )
 
     assert parameter_schemas["HistoryFrom"]["description"] =~
-             "Inclusive Unix timestamp in microseconds"
+             "RFC 3339"
 
-    assert parameter_schemas["HistoryUntil"]["required"]
-    assert parameter_schemas["HistoryUntil"]["schema"] == %{"type" => "integer", "minimum" => 1}
+    refute parameter_schemas["HistoryUntil"]["required"]
+
+    assert Enum.any?(
+             parameter_schemas["HistoryUntil"]["schema"]["oneOf"],
+             &(&1["type"] == "integer")
+           )
+
     assert parameter_schemas["HistoryUntil"]["description"] =~ "must be greater than from"
 
     schemas = document["components"]["schemas"]
