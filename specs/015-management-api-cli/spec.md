@@ -8,9 +8,21 @@
 
 **Peer-update refinement**: General peer-field update is implemented through
 REST and CLI. Peer add, remove and administrative enable/disable operations
-also exist; route and screening collection reads and replacements are
+also exist; route and screening collection reads and item mutations are
 implemented. Peer, route, screening-partner, screening-role and backend
 operations now include individual and collection operations where supported.
+
+**Screening resource refinement**: The aggregate `/v1/policies/screening`
+endpoint is removed. Partners and roles expose GET/POST collections and
+GET/PATCH/DELETE items. PATCH uses RFC 7396 (`application/merge-patch+json`):
+omitted fields are preserved, objects merge, arrays replace, and null removes
+members subject to whole-candidate validation. Identity fields are immutable.
+Creation returns 201 with an encoded canonical Location; existing identities
+return 409 and missing items return 404. Collection reads return bounded,
+version-bound `version`, `items`, `next_cursor` pages without full exports.
+Item reads retain the quoted global configuration-version ETag. Bulk changes
+and clearing remain explicit through `PATCH /v1/configuration`, with arrays
+replaced atomically, administrator authorization and synchronized auditing.
 
 **Peer resource refinement**: `GET /v1/peers` returns a paginated configuration
 collection, and `GET /v1/peers/{peer_id}` returns one configuration and its ETag.
@@ -84,7 +96,8 @@ active version and behavior are equivalent.
    audit admission, **When** a peer update is requested, **Then** it fails
    explicitly without an unintended configuration or transport change.
 7. **Given** an administrator and a current version, **When** routes or
-   screening entries are changed or removed by replacing their collection,
+   screening entries are changed or removed through item operations or a
+   whole-configuration merge patch replacing their collection,
    **Then** the entire candidate is validated and published as one version;
    unrelated configuration is preserved and REST and CLI agree on the result.
 8. **Given** a peer change requiring warm replacement, **When** the core
@@ -368,8 +381,8 @@ configuration version and audit outcome.
   success or an assertion that an uncertain operation had no effect.
 - **FR-027**: REST and CLI MUST allow administrators to change or remove
   Diameter routes, including the default route, and screening configuration.
-  Existing resource-level replacements replace supplied root fields while
-  preserving omitted root fields. A supplied routes or screening collection
+  Configuration patches and resource-level replacements preserve omitted root
+  fields. A supplied routes or screening collection
   replaces that collection; an entry is removed by omitting it from the
   supplied collection. Omission of `default_route` preserves it, so F15 MUST
   provide an explicit, validated way to remove it: `default_route: null`
@@ -379,8 +392,10 @@ configuration version and audit outcome.
   validation, atomicity and explicit error and uncertain-outcome rules apply.
   Committed changes take effect according to F10 and the owning routing or
   screening provider; they MUST NOT be represented as active before the core
-  commits them. No individual update or delete endpoint is required where
-  replacement supplies the requested semantics.
+  commits them. Screening items provide merge-patch and delete operations;
+  their identity fields are immutable. Clearing partners may activate
+  topology-derived inference, otherwise missing policies deny; clearing
+  roles restores relay defaults. Native policy semantics remain unchanged.
 
 ### Key Entities
 

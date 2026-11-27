@@ -396,7 +396,7 @@ defmodule OpenDSC.Management.OperationsTest do
 
       assert {:audited, {:error, :invalid_request}, id} =
                Operations.execute(
-                 "replaceRoutes",
+                 "patchConfiguration",
                  headers(@admin) ++ [{"if-match", malformed}],
                  fn _, _ ->
                    send(caller, :protected_effect)
@@ -417,7 +417,7 @@ defmodule OpenDSC.Management.OperationsTest do
     response =
       Router.request(
         request_conn(~s({"actor":"forged-user","provider":"forged-provider","value":1}), @admin),
-        "replaceRoutes",
+        "patchConfiguration",
         fn actor, 5, input ->
           assert actor.user_id == "alice"
           assert actor.role == :administrator
@@ -445,9 +445,9 @@ defmodule OpenDSC.Management.OperationsTest do
     log =
       capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
         for {token, operation, status} <- [
-              {@admin, "replaceRoutes", 400},
-              {@viewer, "replaceRoutes", 403},
-              {"invalid", "replaceRoutes", 401},
+              {@admin, "patchConfiguration", 400},
+              {@viewer, "patchConfiguration", 403},
+              {"invalid", "patchConfiguration", 401},
               {@admin, "not-an-operation", 404},
               {@viewer, "not-an-operation", 404},
               {"invalid", "not-an-operation", 401}
@@ -502,7 +502,7 @@ defmodule OpenDSC.Management.OperationsTest do
           response =
             Router.request(
               request_conn(body, @admin, mode),
-              "replaceRoutes",
+              "patchConfiguration",
               fn _, _, _ -> flunk("invalid body reached a resource provider") end,
               fn _, _ -> flunk("invalid body was projected") end,
               [provider: Provider, body: :json] ++ options
@@ -528,7 +528,7 @@ defmodule OpenDSC.Management.OperationsTest do
       response =
         Router.request(
           connection,
-          "replaceRoutes",
+          "patchConfiguration",
           fn _, _, _ -> flunk("invalid request reached the provider") end,
           fn _, _ -> flunk("invalid request was projected") end,
           provider: Provider,
@@ -560,7 +560,7 @@ defmodule OpenDSC.Management.OperationsTest do
   test "request input failures do not bypass anonymous audit unavailability", %{owner: owner} do
     GenServer.stop(owner)
 
-    for operation <- ["not-an-operation", "replaceRoutes", "getLiveness"] do
+    for operation <- ["not-an-operation", "patchConfiguration", "getLiveness"] do
       response =
         Router.request(
           request_conn("{", "invalid"),
@@ -588,7 +588,7 @@ defmodule OpenDSC.Management.OperationsTest do
       response =
         Router.operation(
           connection,
-          "replaceRoutes",
+          "patchConfiguration",
           fn _, _ ->
             send(caller, :controller_effect)
             {:ok, %{version: 6, persisted: false}}
@@ -623,7 +623,7 @@ defmodule OpenDSC.Management.OperationsTest do
     response =
       Router.operation(
         connection,
-        "replaceRoutes",
+        "patchConfiguration",
         fn _, _ -> {:ok, %{data: String.duplicate("x", 100), persisted: false}} end,
         fn {:ok, result}, _ -> result end,
         provider: Provider,
@@ -647,7 +647,7 @@ defmodule OpenDSC.Management.OperationsTest do
     response =
       Router.operation(
         connection,
-        "replaceRoutes",
+        "patchConfiguration",
         fn _, _ -> {:error, {:version_conflict, 6}} end,
         fn _, _ -> flunk("core failure was projected as a success") end,
         provider: Provider
@@ -681,7 +681,7 @@ defmodule OpenDSC.Management.OperationsTest do
       assert_raise ArgumentError, fn ->
         Router.operation(
           Plug.Test.conn(:put, "/v1/routes"),
-          "replaceRoutes",
+          "patchConfiguration",
           fn _, _ -> flunk("invalid server configuration reached an effect") end,
           fn _, _ -> flunk("invalid server configuration reached projection") end,
           options
@@ -768,7 +768,7 @@ defmodule OpenDSC.Management.OperationsTest do
           response =
             Router.operation(
               connection,
-              "replaceRoutes",
+              "patchConfiguration",
               fn _, _ -> {:ok, :changed} end,
               projection,
               provider: Provider

@@ -32,6 +32,28 @@ defmodule OpenDSC.Management.CLICommandsTest do
   end
 
   test "commands preserve fixed methods, paths, body policies and version semantics" do
+    assert CLICommands.resolve(~w(routes migrate-ids)) == {:error, :invalid_arguments}
+    assert CLICommands.resolve(~w(routes replace)) == {:error, :invalid_arguments}
+    assert CLICommands.resolve(~w(routes clear)) == {:error, :invalid_arguments}
+
+    for command <- [
+          ~w(screening show),
+          ~w(screening replace),
+          ~w(screening clear),
+          ~w(partners replace),
+          ~w(partners clear),
+          ~w(roles replace),
+          ~w(roles clear)
+        ] do
+      assert CLICommands.resolve(command) == {:error, :invalid_arguments}
+    end
+
+    assert {:ok, %{method: :patch, body: :stdin, versioned: true}} =
+             CLICommands.resolve(~w(partners update p1))
+
+    assert {:ok, %{method: :patch, body: :stdin, versioned: true}} =
+             CLICommands.resolve(~w(roles update example.net s6a))
+
     for command <- [~w(peers list), ~w(peers configuration)] do
       assert {:ok, %{method: :get, path: "/v1/peers", operation: "getPeerConfigurations"}} =
                CLICommands.resolve(command)
@@ -53,8 +75,8 @@ defmodule OpenDSC.Management.CLICommandsTest do
               versioned: true
             }} = CLICommands.resolve(~w(peers disable out))
 
-    assert {:ok, %{method: :put, path: "/v1/routes", body: :stdin, versioned: true}} =
-             CLICommands.resolve(~w(routes replace))
+    assert {:ok, %{method: :patch, path: "/v1/configuration", body: :stdin, versioned: true}} =
+             CLICommands.resolve(~w(config patch))
 
     assert {:ok,
             %{

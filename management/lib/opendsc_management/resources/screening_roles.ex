@@ -7,27 +7,35 @@ defmodule OpenDSC.Management.Resources.ScreeningRoles do
   Uses trusted router options and endpoint limits; reads no environment.
   """
 
-  alias OpenDSC.Management.{Auth, Core, Input, Router}
+  alias OpenDSC.Management.{Auth, Core, Input, Pagination, Router}
   alias OpenDSC.Management.Resources.Configuration
 
-  @doc "Read the screening role collection."
-  def list(conn, options \\ []),
-    do: Configuration.show(conn, "listScreeningRoles", :roles, options)
+  @doc "Read a bounded version-bound screening role page."
+  def list(conn, options \\ []) do
+    provider = Keyword.get(options, :provider, Core.Erlang)
 
-  @doc "Replace all screening roles without changing partners."
-  def replace(conn, options \\ []),
-    do: Configuration.replace(conn, "replaceScreeningRoles", :roles, options)
+    page =
+      Pagination.parameters(conn.query_string, Map.get(conn.private, :management_settings, []))
 
-  @doc "Clear all screening roles; native screening defaults then apply."
-  def clear(conn, options \\ []),
-    do:
-      Configuration.clear(
-        conn,
-        "clearScreeningRoles",
-        :clear_roles,
-        {:replace, %{"roles" => []}},
-        options
-      )
+    Router.request(
+      conn,
+      "listScreeningRoles",
+      fn _, _, _ ->
+        with {:ok, page} <- page,
+             {:ok, result} <-
+               Core.management_screening_items(
+                 :roles,
+                 page.limit,
+                 Pagination.native_cursor(page.cursor),
+                 provider
+               ) do
+          Pagination.native_page(result, page.limit)
+        end
+      end,
+      fn {:ok, page}, _ -> page end,
+      options
+    )
+  end
 
   @doc "Read one role using a case-insensitive realm and registered name or numeric Application-Id."
   def show(conn, realm, application, options \\ []) do
@@ -52,9 +60,10 @@ defmodule OpenDSC.Management.Resources.ScreeningRoles do
   def add(conn, options \\ []),
     do: mutate(conn, "addScreeningRole", :add_role, nil, nil, options, :json)
 
-  @doc "Replace the role value of an existing realm/Application-Id pair."
+  @doc "Merge-patch the role of an existing realm/Application-Id pair."
   def update(conn, realm, application, options \\ []),
-    do: mutate(conn, "updateScreeningRole", :update_role, realm, application, options, :json)
+    do:
+      mutate(conn, "updateScreeningRole", :update_role, realm, application, options, :merge_patch)
 
   @doc "Remove a role by realm and Application-Id."
   def remove(conn, realm, application, options \\ []),
@@ -77,18 +86,20 @@ defmodule OpenDSC.Management.Resources.ScreeningRoles do
 
         Auth.configuration_command_from_conn(conn, request, provider)
       end,
-      &Configuration.change/2,
-      options |> Keyword.put(:body, body) |> Keyword.put(:native_command, true)
+      if(action == :add_role, do: &created/2, else: &Configuration.change/2),
+      options
+      |> Keyword.put(:body, body)
+      |> Keyword.put(:native_command, true)
+      |> Keyword.put(:status, if(action == :add_role, do: 201, else: 200))
     )
   end
 
   defp command(:add_role, nil, nil, role), do: {:ok, {:add_role, role}}
 
-  defp command(:update_role, realm, application, %{"role" => role} = body)
-       when map_size(body) == 1 and is_binary(role) do
+  defp command(:update_role, realm, application, fields) when is_map(fields) do
     with {:ok, realm} <- Input.peer_identifier(realm),
          {:ok, application} <- Input.peer_identifier(application) do
-      {:ok, {:update_role, realm, application, role}}
+      {:ok, {:patch_role, realm, application, fields}}
     end
   end
 
@@ -100,6 +111,17 @@ defmodule OpenDSC.Management.Resources.ScreeningRoles do
   end
 
   defp command(_, _, _, _), do: {:error, :invalid_request}
+
+  defp created({:ok, %{role_realm: realm, role_application_id: application} = result}, audit_id)
+       when is_binary(realm) and is_integer(application) do
+    location =
+      "/v1/policies/screening/roles/" <>
+        URI.encode(realm, &(URI.char_unreserved?(&1) and &1 != ?.)) <>
+        "/" <> Integer.to_string(application)
+
+    {:created, location, Configuration.change({:ok, result}, audit_id)}
+  end
+
   defp no_query(%{query_string: ""}), do: :ok
   defp no_query(_), do: {:error, :invalid_request}
 end

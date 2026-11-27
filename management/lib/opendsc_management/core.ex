@@ -74,6 +74,27 @@ defmodule OpenDSC.Management.Core do
   def management_role(realm, application, provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.management_role(realm, application)
 
+  @doc "Read a bounded current route page from the configuration authority."
+  def management_routes(limit, cursor, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_routes(limit, cursor)
+
+  @doc "Read one current route by its ID from the configuration authority."
+  def management_route(id, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_route(id)
+
+  @doc "Read a bounded version-bound page of screening partners or roles."
+  def management_screening_items(
+        collection,
+        limit,
+        cursor,
+        provider \\ OpenDSC.Management.Core.Erlang
+      ),
+      do: provider.management_screening_items(collection, limit, cursor)
+
+  @doc "Read one screening partner without exporting unrelated configuration."
+  def management_partner(id, provider \\ OpenDSC.Management.Core.Erlang),
+    do: provider.management_partner(id)
+
   @doc "Require current provisioned authority and synchronized native audit recovery before binding."
   def prepare_management(provider \\ OpenDSC.Management.Core.Erlang),
     do: provider.prepare_management()
@@ -210,6 +231,19 @@ defmodule OpenDSC.Management.Core.Erlang do
 
   @doc "Read one credential-free screening role from the configuration authority."
   def management_role(realm, application), do: :opendsc_config.management_role(realm, application)
+
+  @doc "Preserve the version-bound native route page and explicit errors."
+  def management_routes(limit, cursor), do: :opendsc_config.management_routes(limit, cursor)
+
+  @doc "Preserve the version-bound native route item and explicit errors."
+  def management_route(id), do: :opendsc_config.management_route(id)
+
+  @doc "Delegate bounded screening pages to the configuration authority."
+  def management_screening_items(collection, limit, cursor),
+    do: :opendsc_config.management_screening_items(collection, limit, cursor)
+
+  @doc "Delegate a screening partner read to the configuration authority."
+  def management_partner(id), do: :opendsc_config.management_partner(id)
 
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do

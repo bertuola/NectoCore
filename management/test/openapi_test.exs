@@ -66,8 +66,8 @@ defmodule OpenDSC.Management.OpenAPITest do
 
     assert length(inventory_ids) == length(Enum.uniq(inventory_ids))
     assert length(contract_ids) == length(Enum.uniq(contract_ids))
-    assert length(inventory_ids) == 72
-    assert length(contract_ids) == 73
+    assert length(inventory_ids) == 62
+    assert length(contract_ids) == 63
     assert Enum.sort(Enum.reject(contract_ids, &(&1 == "getMetrics"))) == Enum.sort(inventory_ids)
     assert File.read!(@canonical) == File.read!(@contract)
     assert File.read!(@canonical) == File.read!(@published)
@@ -76,6 +76,9 @@ defmodule OpenDSC.Management.OpenAPITest do
   test "peer updates and default-route removal have explicit validated contracts", %{
     document: document
   } do
+    refute Map.has_key?(document["paths"], "/routes/migrate-ids")
+    refute Map.has_key?(document["paths"]["/routes"], "put")
+    refute Map.has_key?(document["paths"]["/routes"], "delete")
     update = document["paths"]["/peers/{peer_id}"]["patch"]
     assert update["operationId"] == "patchPeerConfiguration"
     assert update["x-required-role"] == "administrator"
@@ -149,13 +152,36 @@ defmodule OpenDSC.Management.OpenAPITest do
            ] == "#/components/schemas/TopologyHidingPolicy"
   end
 
+  test "route schemas reject invalid targets and match expressions" do
+    script = """
+    import json, sys
+    from jsonschema import Draft202012Validator
+    doc = json.load(open(sys.argv[1], encoding="utf-8"))
+    validator = Draft202012Validator({"$ref": "#/components/schemas/Route", "components": doc["components"]})
+    route = {"realm": "example.net", "peer_id": "peer"}
+    match = {"operator": "exists", "path": ["Session-Id"]}
+    cases = [
+        (route, True),
+        ({"realm": "example.net"}, False),
+        ({"realm": "example.net", "peers": []}, False),
+        ({**route, "peers": [{"peer_id": "peer"}]}, False),
+        ({**route, "match": 42}, False),
+        ({**route, "match": match}, False),
+        ({**route, "application_id": 4, "match": match}, True),
+        ({**route, "application_id": 4, "match": {**match, "value": 1}}, False),
+    ]
+    for candidate, expected in cases:
+        assert validator.is_valid(candidate) == expected, candidate
+    """
+
+    assert {_, 0} = System.cmd("python3", ["-c", script, @canonical], stderr_to_stdout: true)
+  end
+
   test "new version-bound resource reads document their ETags", %{document: document} do
     for path <- [
           "/peers/{peer_id}",
           "/routes/{route_id}",
-          "/policies/screening/partners",
           "/policies/screening/partners/{partner_id}",
-          "/policies/screening/roles",
           "/policies/screening/roles/{realm}/{application_id}",
           "/backend-bindings/{backend_id}"
         ] do
@@ -181,6 +207,52 @@ defmodule OpenDSC.Management.OpenAPITest do
       assert document["paths"][path]["get"]["responses"]["404"]["$ref"] ==
                "#/components/responses/Problem"
     end
+  end
+
+  test "screening patches and removal rules have strict request contracts", %{
+    document: document
+  } do
+    refute Map.has_key?(document["paths"], "/policies/screening")
+
+    for path <- ["/policies/screening/partners", "/policies/screening/roles"] do
+      assert Map.keys(document["paths"][path]) |> Enum.sort() == ~w(get post)
+      assert document["paths"][path]["post"]["responses"]["201"]["headers"]["Location"]
+      refute document["paths"][path]["get"]["responses"]["200"]["headers"]
+    end
+
+    for path <- [
+          "/policies/screening/partners/{partner_id}",
+          "/policies/screening/roles/{realm}/{application_id}"
+        ] do
+      assert document["paths"][path]["patch"]["requestBody"]["content"][
+               "application/merge-patch+json"
+             ]
+
+      refute document["paths"][path]["put"]
+    end
+
+    script = """
+    import json, sys
+    from jsonschema import Draft202012Validator
+    doc = json.load(open(sys.argv[1]))
+    def valid(name, value):
+        return Draft202012Validator({"$ref": "#/components/schemas/" + name, "components": doc["components"]}).is_valid(value)
+    assert valid("PartnerPatch", {"on_reject": {"result_code": 5003}, "screening_mode": None})
+    assert valid("PartnerPatch", {"on_reject": {"action": "discard", "result_code": None}})
+    assert not valid("PartnerPatch", {"id": "renamed"})
+    assert not valid("PartnerPatch", {"unknown": True})
+    assert valid("ScreeningRolePatch", {"role": "proxy"})
+    assert valid("ScreeningRolePatch", {"role": None})
+    assert not valid("ScreeningRolePatch", {"realm": "renamed.net"})
+    partner = {"id": "p1", "on_reject": {"action": "discard"}}
+    assert not valid("Partner", {**partner, "remove_avps": [42]})
+    assert not valid("Partner", {**partner, "remove_avps": [{}]})
+    rule = {"application_id": "s6a", "command_code": "ULR", "max_depth": 1, "path": [{"vendor_id": 0, "code": 301}]}
+    assert valid("Partner", {**partner, "remove_avps": [rule]})
+    assert not valid("Partner", {**partner, "remove_avps": [{**rule, "path": [{"vendor_id": 0, "code": 263}]}]})
+    """
+
+    assert {_, 0} = System.cmd("python3", ["-c", script, @canonical], stderr_to_stdout: true)
   end
 
   test "canonical document passes the OpenAPI 3.1 validator and rejects invalid versions", %{
@@ -398,7 +470,7 @@ defmodule OpenDSC.Management.OpenAPITest do
           end
 
         media =
-          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState),
+          if operation["operationId"] in ~w(patchConfiguration patchPeerConfiguration patchGlobalConfiguration setPeerAdministrativeState updateScreeningPartner updateScreeningRole),
             do: "application/merge-patch+json",
             else: "application/json"
 

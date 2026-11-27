@@ -39,7 +39,7 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
       end)
 
     on_exit(fn -> Process.exit(input, :kill) end)
-    argv = ~w(--base-url https://localhost --timeout-ms 100 --format json routes replace)
+    argv = ~w(--base-url https://localhost --timeout-ms 100 --format json config patch)
     assert {1, "", output} = CLI.run(argv, input: input, environment_token: nil)
 
     assert JSON.decode!(IO.iodata_to_binary(output)) ==
@@ -131,7 +131,7 @@ defmodule OpenDSC.Management.CLIArgumentsTest do
           ~w(--base-url https://localhost?x=1 health live),
           ~w(--base-url https://localhost --format yaml health live),
           ~w(--base-url https://localhost --timeout-ms 99 health live),
-          ~w(--base-url https://localhost --expected-version 0 routes replace),
+          ~w(--base-url https://localhost --expected-version 0 config patch),
           ~w(--base-url https://localhost --base-url https://elsewhere health live),
           ~w(--base-url https://localhost health live --limit 2),
           ~w(--base-url https://localhost peers list --limit 101),

@@ -214,20 +214,8 @@ defmodule OpenDSC.Management.Router do
     Routes.show(conn, provider: conn.private.management_provider)
   end
 
-  put "/v1/routes" do
-    Routes.replace(conn, provider: conn.private.management_provider)
-  end
-
-  delete "/v1/routes" do
-    Routes.clear(conn, provider: conn.private.management_provider)
-  end
-
   post "/v1/routes" do
     Routes.add(conn, provider: conn.private.management_provider)
-  end
-
-  post "/v1/routes/migrate-ids" do
-    Routes.migrate_ids(conn, provider: conn.private.management_provider)
   end
 
   get "/v1/routes/:route_id" do
@@ -242,18 +230,6 @@ defmodule OpenDSC.Management.Router do
     Routes.remove(conn, route_id, provider: conn.private.management_provider)
   end
 
-  get "/v1/policies/screening" do
-    Policies.show_screening(conn, provider: conn.private.management_provider)
-  end
-
-  put "/v1/policies/screening" do
-    Policies.replace_screening(conn, provider: conn.private.management_provider)
-  end
-
-  delete "/v1/policies/screening" do
-    Policies.clear_screening(conn, provider: conn.private.management_provider)
-  end
-
   get "/v1/policies/screening/partners" do
     CollectionItems.list(conn, :partners, provider: conn.private.management_provider)
   end
@@ -262,19 +238,11 @@ defmodule OpenDSC.Management.Router do
     CollectionItems.add(conn, :partners, provider: conn.private.management_provider)
   end
 
-  put "/v1/policies/screening/partners" do
-    Policies.replace_partners(conn, provider: conn.private.management_provider)
-  end
-
-  delete "/v1/policies/screening/partners" do
-    Policies.clear_partners(conn, provider: conn.private.management_provider)
-  end
-
   get "/v1/policies/screening/partners/:partner_id" do
     CollectionItems.show(conn, :partners, partner_id, provider: conn.private.management_provider)
   end
 
-  put "/v1/policies/screening/partners/:partner_id" do
+  patch "/v1/policies/screening/partners/:partner_id" do
     CollectionItems.update(conn, :partners, partner_id,
       provider: conn.private.management_provider
     )
@@ -294,19 +262,11 @@ defmodule OpenDSC.Management.Router do
     ScreeningRoles.add(conn, provider: conn.private.management_provider)
   end
 
-  put "/v1/policies/screening/roles" do
-    ScreeningRoles.replace(conn, provider: conn.private.management_provider)
-  end
-
-  delete "/v1/policies/screening/roles" do
-    ScreeningRoles.clear(conn, provider: conn.private.management_provider)
-  end
-
   get "/v1/policies/screening/roles/:realm/:application_id" do
     ScreeningRoles.show(conn, realm, application_id, provider: conn.private.management_provider)
   end
 
-  put "/v1/policies/screening/roles/:realm/:application_id" do
+  patch "/v1/policies/screening/roles/:realm/:application_id" do
     ScreeningRoles.update(conn, realm, application_id, provider: conn.private.management_provider)
   end
 

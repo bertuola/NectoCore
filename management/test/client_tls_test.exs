@@ -147,11 +147,11 @@ defmodule OpenDSC.Management.ClientTLSTest do
   test "CLI dispatch and bounded stdin use the same verified HTTPS path", context do
     config = server(context, :ok)
     {:ok, input} = StringIO.open(~s({"routes":[]}))
-    argv = options(config) ++ ~w(--expected-version 12 routes replace)
+    argv = options(config) ++ ~w(--expected-version 12 config patch)
     assert {0, output, ""} = CLI.run(argv, input: input, environment_token: @token)
     StringIO.close(input)
     assert JSON.decode!(IO.iodata_to_binary(output)) == %{"items" => []}
-    assert_receive {:https_request, "PUT", "/v1/routes", _, ~s({"routes":[]})}
+    assert_receive {:https_request, "PATCH", "/v1/configuration", _, ~s({"routes":[]})}
   end
 
   test "encoded identifiers remain a single unchanged segment on the actual HTTP wire", context do
@@ -201,7 +201,7 @@ defmodule OpenDSC.Management.ClientTLSTest do
 
   test "oversized requests and conflicting credential sources never reach HTTPS", context do
     config = server(context, :ok)
-    {:ok, command} = CLICommands.resolve(~w(routes replace))
+    {:ok, command} = CLICommands.resolve(~w(config patch))
     command = %{command | body: %{"routes" => String.duplicate("s", 1_048_577)}}
 
     assert {:error, %{"code" => "body_too_large", "outcome" => "not_applied"}} =
@@ -295,7 +295,7 @@ defmodule OpenDSC.Management.ClientTLSTest do
       {:ok, input} = StringIO.open(bytes)
 
       assert {1, "", error} =
-               CLI.run(options(config) ++ ~w(routes replace),
+               CLI.run(options(config) ++ ~w(config patch),
                  input: input,
                  environment_token: @token
                )

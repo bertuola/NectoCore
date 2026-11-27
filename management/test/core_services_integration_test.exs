@@ -263,7 +263,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     admin_token: admin_token,
     current_version: version
   } do
-    response = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, version)
+    response = rest(:patch, "/v1/configuration", %{"routes" => []}, admin_token, version)
     assert response.status == 200
 
     assert %{"version" => updated, "operation_id" => operation_id} =
@@ -274,7 +274,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.intent",
                      %{
                        operation_id: ^operation_id,
-                       operation: "replaceRoutes",
+                       operation: "patchConfiguration",
                        actor_id: "admin",
                        actor_role: :administrator,
                        version: ^version,
@@ -290,7 +290,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert_received {:audit_write, "audit.outcome",
                      %{
                        operation_id: ^operation_id,
-                       operation: "replaceRoutes",
+                       operation: "patchConfiguration",
                        version: ^updated,
                        result: :success,
                        sequence: outcome_sequence
@@ -298,8 +298,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     assert outcome_sequence == intent_sequence + 1
     refute inspect({intent, outcome}) =~ admin_token
-    refute_received {:audit_write, "audit.intent", %{operation: "replaceRoutes"}}
-    refute_received {:audit_write, "audit.outcome", %{operation: "replaceRoutes"}}
+    refute_received {:audit_write, "audit.intent", %{operation: "patchConfiguration"}}
+    refute_received {:audit_write, "audit.outcome", %{operation: "patchConfiguration"}}
   end
 
   test "configuration REST mutation fails closed when audit is unavailable", %{
@@ -312,7 +312,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     before_primary = File.read!(primary)
     :ok = GenServer.stop(:opendsc_audit)
 
-    response = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, version)
+    response = rest(:patch, "/v1/configuration", %{"routes" => []}, admin_token, version)
 
     assert response.status == 503
     assert JSON.decode!(response.resp_body)["code"] == "audit_unavailable"
@@ -326,7 +326,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     base_url: base_url,
     ca_file: ca_file
   } do
-    changed = rest(:put, "/v1/routes", %{"routes" => []}, admin_token, version)
+    changed = rest(:patch, "/v1/configuration", %{"routes" => []}, admin_token, version)
     assert changed.status == 200
     changed_version = JSON.decode!(changed.resp_body)["version"]
     assert changed_version > version
@@ -495,7 +495,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         assert {:ok, ^before_change} = :opendsc_config.backup_snapshot()
 
         if interface != :native do
-          assert_versioned_audit("replaceRoutes", id, actor, role, version, version, :denied)
+          assert_versioned_audit("patchConfiguration", id, actor, role, version, version, :denied)
         end
       end
 
@@ -511,7 +511,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       if interface != :native do
         assert_versioned_audit(
-          "replaceRoutes",
+          "patchConfiguration",
           id,
           "admin",
           :administrator,
@@ -524,9 +524,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       assert {:ok, exported} = :opendsc_config.export(changed_version)
       response = rest(:get, "/v1/routes", viewer_token)
       assert response.status == 200
-      assert get_resp_header(response, "etag") == [~s("#{changed_version}")]
+      assert get_resp_header(response, "etag") == []
       body = JSON.decode!(response.resp_body)
-      assert body["routes"] == JSON.decode!(exported)["routes"]
+      assert body["version"] == changed_version
+      assert body["items"] == JSON.decode!(exported)["routes"]
 
       assert {0, ^body} =
                cli_json(cli(~w(routes show), viewer_token, context.base_url, context.ca_file))
@@ -605,7 +606,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       {:get, "/v1/health/ready", ~w(health ready)},
       {:get, "/v1/peers", ~w(peers list)},
       {:get, "/v1/routes", ~w(routes show)},
-      {:get, "/v1/policies/screening", ~w(screening show)},
+      {:get, "/v1/policies/screening/partners", ~w(partners list)},
+      {:get, "/v1/policies/screening/roles", ~w(roles list)},
       {:get, "/v1/policies/topology-hiding", ~w(topology show)},
       {:get, "/v1/backend-bindings", ~w(backends show)},
       {:get, "/v1/configuration/versions", ~w(config versions)},
@@ -667,10 +669,18 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
             assert %{"items" => [], "version" => ^version} = rest_body
 
           ~w(routes show) ->
-            assert rest_body == Map.take(current, ~w(routes default_route))
+            assert rest_body["items"] == current["routes"]
+            assert rest_body["version"] == version
+            assert rest_body["next_cursor"] == nil
+            assert rest_body["default_route"] == current["default_route"]
 
-          ~w(screening show) ->
-            assert rest_body == Map.take(current, ~w(partners roles))
+          ~w(partners list) ->
+            assert rest_body["items"] == current["partners"]
+            assert rest_body["version"] == version
+
+          ~w(roles list) ->
+            assert rest_body["items"] == current["roles"]
+            assert rest_body["version"] == version
 
           ~w(topology show) ->
             assert rest_body == Map.take(current, ~w(topology_hiding))
@@ -1972,15 +1982,15 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       }
 
       fields = %{"partners" => [partner], "roles" => []}
-      path = "/v1/policies/screening"
+      path = "/v1/configuration"
 
       assert {:applied, changed, operation_id} =
                apply_versioned_change(
                  interface,
                  version,
                  {:replace, fields},
-                 {:put, path, fields},
-                 ~w(screening replace),
+                 {:patch, path, fields},
+                 ~w(config patch),
                  fields,
                  context
                )
@@ -2017,7 +2027,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       assert {0, ^presented} =
                cli_json(
                  cli(
-                   ~w(screening show),
+                   ~w(config show),
                    context.operator_token,
                    context.base_url,
                    context.ca_file
@@ -2026,7 +2036,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
       if interface != :native do
         assert_versioned_audit(
-          "replaceScreeningPolicies",
+          "patchConfiguration",
           operation_id,
           "admin",
           :administrator,
@@ -2053,10 +2063,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
              )
 
     screening = %{"partners" => [], "roles" => []}
-    rest_screening = rest(:put, "/v1/policies/screening", screening, admin_token, initial_version)
+    rest_screening = rest(:patch, "/v1/configuration", screening, admin_token, initial_version)
     assert rest_screening.status == 200
     screening_version = JSON.decode!(rest_screening.resp_body)["version"]
-    assert_received {:audit_write, "audit.intent", %{operation: "replaceScreeningPolicies"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchConfiguration"}}
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
 
     {:ok, screening_input} = StringIO.open(JSON.encode!(screening))
@@ -2065,7 +2075,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       try do
         cli_json(
           cli(
-            [~w(screening replace)],
+            [~w(config patch)],
             admin_token,
             base_url,
             ca_file,
@@ -2081,7 +2091,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
              cli_screening
 
     assert cli_version == screening_version + 1
-    assert_received {:audit_write, "audit.intent", %{operation: "replaceScreeningPolicies"}}
+    assert_received {:audit_write, "audit.intent", %{operation: "patchConfiguration"}}
     assert_received {:audit_write, "audit.outcome", %{result: :success}}
 
     assert {:ok, %{version: native_version, persisted: true}} =
@@ -2095,8 +2105,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     stale_rest =
       rest(
-        :put,
-        "/v1/policies/screening",
+        :patch,
+        "/v1/configuration",
         screening,
         admin_token,
         initial_version
@@ -2115,7 +2125,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       try do
         cli_json(
           cli(
-            [~w(screening replace)],
+            [~w(config patch)],
             admin_token,
             base_url,
             ca_file,
@@ -2136,7 +2146,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     for _ <- 1..2 do
       assert_received {:audit_write, "audit.intent",
-                       %{operation: "replaceScreeningPolicies", version: ^initial_version}}
+                       %{operation: "patchConfiguration", version: ^initial_version}}
 
       assert_received {:audit_write, "audit.outcome", %{result: :failed}}
     end
@@ -2148,8 +2158,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     invalid_rest =
       rest(
-        :put,
-        "/v1/policies/screening",
+        :patch,
+        "/v1/configuration",
         invalid_screening,
         admin_token,
         native_version
@@ -2164,7 +2174,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       try do
         cli_json(
           cli(
-            [~w(screening replace)],
+            [~w(config patch)],
             admin_token,
             base_url,
             ca_file,
@@ -2183,17 +2193,20 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     for _ <- 1..2 do
       assert_received {:audit_write, "audit.intent",
-                       %{operation: "replaceScreeningPolicies", version: ^native_version}}
+                       %{operation: "patchConfiguration", version: ^native_version}}
 
       assert_received {:audit_write, "audit.outcome", %{result: :failed}}
     end
 
-    assert JSON.decode!(rest(:get, "/v1/policies/screening", admin_token).resp_body) == screening
+    assert Map.take(
+             JSON.decode!(rest(:get, "/v1/configuration", admin_token).resp_body),
+             ~w(partners roles)
+           ) == screening
 
     assert {0, cli_screening_view} =
-             cli_json(cli([~w(screening show)], admin_token, base_url, ca_file))
+             cli_json(cli([~w(config show)], admin_token, base_url, ca_file))
 
-    assert cli_screening_view == screening
+    assert Map.take(cli_screening_view, ~w(partners roles)) == screening
     assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
     backend = %{
@@ -2255,17 +2268,16 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
           {:viewer, "policy-viewer", viewer},
           {:operator, "operator", operator_token}
         ],
-        {operation, path, command, fields} <- [
-          {"replaceScreeningPolicies", "/v1/policies/screening", ~w(screening replace),
-           screening},
-          {"replaceBackendBindings", "/v1/backend-bindings", ~w(backends replace), backends}
+        {operation, method, path, command, fields} <- [
+          {"patchConfiguration", :patch, "/v1/configuration", ~w(config patch), screening},
+          {"replaceBackendBindings", :put, "/v1/backend-bindings", ~w(backends replace), backends}
         ] do
       assert {:error, :authorization_denied} =
                audited_update(token, native_version, {:replace, fields})
 
       assert {:ok, ^snapshot} = :opendsc_config.backup_snapshot()
 
-      response = rest(:put, path, fields, token, native_version)
+      response = rest(method, path, fields, token, native_version)
 
       assert {:denied, rest_id} =
                versioned_response(response.status, JSON.decode!(response.resp_body))
@@ -2722,7 +2734,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp replace_routes(:rest, token, current, fields, _context) do
-    response = rest(:put, "/v1/routes", fields, token, current)
+    response = rest(:patch, "/v1/configuration", fields, token, current)
     versioned_response(response.status, JSON.decode!(response.resp_body))
   end
 
@@ -2730,7 +2742,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     {:ok, input} = StringIO.open(JSON.encode!(fields))
 
     try do
-      cli(~w(routes replace), token, url, ca, expected_version: current, input: input)
+      cli(~w(config patch), token, url, ca, expected_version: current, input: input)
       |> cli_versioned_response()
     after
       StringIO.close(input)

@@ -41,7 +41,7 @@ defmodule OpenDSC.Management.Operations do
 
   @viewer ~w(
     listPeerStatuses getPeerStatus getPeerConfigurations getPeerConfiguration getConfiguration
-    getLiveness getReadiness getRoutes getRoute getScreeningPolicies
+    getLiveness getReadiness getRoutes getRoute
     listScreeningPartners getScreeningPartner getBackendBinding listScreeningRoles getScreeningRole
     getTopologyHidingPolicies getBackendBindings listConfigurationVersions
     getConfigurationVersion getGlobalConfiguration listActiveAlarms listAlarmHistory listBackups getBackup getMetrics
@@ -50,11 +50,11 @@ defmodule OpenDSC.Management.Operations do
   @administrator ~w(
     setPeerAdministrativeState replaceConfiguration applyConfiguration patchConfiguration
     replaceGlobalConfiguration patchGlobalConfiguration
-    createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
-    addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
-    clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner
-    removeScreeningPartner replaceScreeningPartners clearScreeningPartners
-    addScreeningRole updateScreeningRole removeScreeningRole replaceScreeningRoles clearScreeningRoles
+    createPeerConfiguration patchPeerConfiguration removePeer
+    addRoute updateRoute removeRoute
+    clearBackendBindings addScreeningPartner updateScreeningPartner
+    removeScreeningPartner
+    addScreeningRole updateScreeningRole removeScreeningRole
     addBackendBinding updateBackendBinding removeBackendBinding
     replaceTopologyHidingPolicies replaceBackendBindings createBackup restoreBackup
     createToken revokeToken rotateToken listManagementUsers changeUserRole
@@ -63,11 +63,11 @@ defmodule OpenDSC.Management.Operations do
   @versioned ~w(
     setPeerAdministrativeState replaceConfiguration applyConfiguration patchConfiguration
     replaceGlobalConfiguration patchGlobalConfiguration
-    createPeerConfiguration patchPeerConfiguration removePeer replaceRoutes
-    addRoute updateRoute removeRoute migrateRouteIds clearRoutes replaceScreeningPolicies
-    clearScreeningPolicies clearBackendBindings addScreeningPartner updateScreeningPartner
-    removeScreeningPartner replaceScreeningPartners clearScreeningPartners
-    addScreeningRole updateScreeningRole removeScreeningRole replaceScreeningRoles clearScreeningRoles
+    createPeerConfiguration patchPeerConfiguration removePeer
+    addRoute updateRoute removeRoute
+    clearBackendBindings addScreeningPartner updateScreeningPartner
+    removeScreeningPartner
+    addScreeningRole updateScreeningRole removeScreeningRole
     addBackendBinding updateBackendBinding removeBackendBinding
     replaceTopologyHidingPolicies replaceBackendBindings rollbackConfiguration
     restoreBackup createToken revokeToken rotateToken changeUserRole rotateKey

@@ -196,6 +196,25 @@ defmodule OpenDSC.Management.Problem do
           {:validating, [%{field: :peer, reason: :unknown_peer}]} ->
             {:not_found, fields}
 
+          {:validating, [%{field: :routes, reason: :unknown_route}]} ->
+            {:not_found, fields}
+
+          {:validating, [%{field: :routes, reason: :duplicate_id}]} ->
+            {:conflict, fields}
+
+          {:validating, [%{field: :partners, reason: :unknown_id}]} ->
+            {:not_found, fields}
+
+          {:validating, [%{field: :roles, reason: :unknown_role}]} ->
+            {:not_found, fields}
+
+          {:validating, [%{field: :partners, reason: reason}]}
+          when reason in [:duplicate_id, :duplicate_peer] ->
+            {:conflict, fields}
+
+          {:validating, [%{field: :roles, reason: :duplicate_mapping}]} ->
+            {:conflict, fields}
+
           {:preparing, [%{reason: cold}]}
           when cold in [:cold_backend_change, :cold_identity_change] ->
             {:restart_required, Map.put(fields, :restart_required, true)}

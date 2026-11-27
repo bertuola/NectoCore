@@ -86,6 +86,10 @@ to `opendsc_config_schema:schema/0`.
     authenticate/2,
     management_users/0,
     management_role/2,
+    management_routes/2,
+    management_route/1,
+    management_screening_items/3,
+    management_partner/1,
     management_status/0,
     provision_administrator/2,
     register_audit_permit/2,
@@ -356,6 +360,30 @@ synchronize_doic_registry() ->
 -spec management_role(binary(), binary()) -> {ok, map()} | {error, atom()}.
 management_role(Realm, Application) ->
     manager_call({management_role, Realm, Application}).
+
+-doc "Read a bounded current route page and default route, optionally bound to a source version and offset. Introduced in 0.1.0.".
+-spec management_routes(pos_integer(), undefined | {pos_integer(), pos_integer()}) ->
+    {ok, map()} | {error, term()}.
+management_routes(Limit, Cursor) ->
+    manager_call({management_routes, Limit, Cursor}).
+
+-doc "Read one current route by ID with its source version. Introduced in 0.1.0.".
+-spec management_route(binary()) -> {ok, map()} | {error, term()}.
+management_route(Id) ->
+    manager_call({management_route, Id}).
+
+-doc "Read a bounded version-bound partner or role page without exporting unrelated configuration. Introduced in 0.1.0.".
+-spec management_screening_items(
+    partners | roles, pos_integer(), undefined | {pos_integer(), pos_integer()}
+) ->
+    {ok, map()} | {error, term()}.
+management_screening_items(Collection, Limit, Cursor) ->
+    manager_call({management_screening_items, Collection, Limit, Cursor}).
+
+-doc "Read one screening partner and its configuration version without exporting unrelated configuration. Introduced in 0.1.0.".
+-spec management_partner(binary()) -> {ok, map()} | {error, term()}.
+management_partner(Id) ->
+    manager_call({management_partner, Id}).
 
 -doc """
 Return only validated F17 storage and trace-export settings from the
@@ -847,10 +875,38 @@ handle_manager_call(snapshot, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call(snapshot, _From, #{active_snapshot := Snapshot} = State) ->
     {reply, {ok, public_snapshot(Snapshot)}, State};
+handle_manager_call({management_role, _, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
 handle_manager_call({management_role, _, _}, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call({management_role, Realm, Application}, _From, State) ->
     {reply, management_role_view(Realm, Application, State), State};
+handle_manager_call({management_routes, _, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_routes, _, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_routes, Limit, Cursor}, _From, State) ->
+    {reply, management_routes_view(Limit, Cursor, State), State};
+handle_manager_call({management_route, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_route, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_route, Id}, _From, State) ->
+    {reply, management_route_view(Id, State), State};
+handle_manager_call({management_screening_items, _, _, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call(
+    {management_screening_items, _, _, _}, _From, #{active_snapshot := undefined} = State
+) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_screening_items, Collection, Limit, Cursor}, _From, State) ->
+    {reply, management_screening_view(Collection, Limit, Cursor, State), State};
+handle_manager_call({management_partner, _}, _From, #{confirmed := false} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_partner, _}, _From, #{active_snapshot := undefined} = State) ->
+    {reply, {error, not_ready}, State};
+handle_manager_call({management_partner, Id}, _From, State) ->
+    {reply, management_partner_view(Id, State), State};
 handle_manager_call(observability_settings, _From, #{active_snapshot := undefined} = State) ->
     {reply, {error, not_ready}, State};
 handle_manager_call(observability_settings, _From, #{bootstrap := Bootstrap} = State) ->
@@ -2805,6 +2861,10 @@ command_audit_action(update_partner, {update_item, partners, Id, Item}) when
     is_binary(Id), is_map(Item)
 ->
     {ok, <<"updateScreeningPartner">>};
+command_audit_action(update_partner, {patch_item, partners, Id, Fields}) when
+    is_binary(Id), is_map(Fields)
+->
+    {ok, <<"updateScreeningPartner">>};
 command_audit_action(remove_partner, {remove_item, partners, Id}) when is_binary(Id) ->
     {ok, <<"removeScreeningPartner">>};
 command_audit_action(replace_partners, {replace, #{<<"partners">> := _} = Fields}) when
@@ -2827,6 +2887,10 @@ command_audit_action(add_role, {add_role, Role}) when is_map(Role) ->
     {ok, <<"addScreeningRole">>};
 command_audit_action(update_role, {update_role, Realm, Application, Role}) when
     is_binary(Realm), is_binary(Application), is_binary(Role)
+->
+    {ok, <<"updateScreeningRole">>};
+command_audit_action(update_role, {patch_role, Realm, Application, Fields}) when
+    is_binary(Realm), is_binary(Application), is_map(Fields)
 ->
     {ok, <<"updateScreeningRole">>};
 command_audit_action(remove_role, {remove_role, Realm, Application}) when
@@ -3017,6 +3081,27 @@ management_mutation(Expected, Operation, State) ->
             end
     end.
 
+management_candidate_for({add_role, Role}, Operational, Bootstrap) when is_map(Role) ->
+    case
+        role_key(
+            maps:get(<<"realm">>, Role, undefined),
+            maps:get(<<"application_id">>, Role, undefined),
+            Bootstrap
+        )
+    of
+        {ok, {Realm, ApplicationId}} ->
+            {ok, Document, _} = management_candidate({add_role, Role}, Operational),
+            {ok, Document, #{role_realm => Realm, role_application_id => ApplicationId}};
+        {error, _} ->
+            {error, {collection, roles, invalid_identity}}
+    end;
+management_candidate_for({patch_role, Realm, Application, Fields}, Operational, Bootstrap) when
+    is_map(Fields)
+->
+    case maps:keys(Fields) -- [<<"role">>] of
+        [] -> role_candidate(patch, Realm, Application, Fields, Operational, Bootstrap);
+        _ -> {error, {collection, roles, invalid_fields}}
+    end;
 management_candidate_for({update_role, Realm, Application, Role}, Operational, Bootstrap) ->
     role_candidate(update, Realm, Application, Role, Operational, Bootstrap);
 management_candidate_for({remove_role, Realm, Application}, Operational, Bootstrap) ->
@@ -3089,7 +3174,10 @@ management_candidate({add_route, Route}, Operational) when is_map(Route) ->
     Routes = maps:get(<<"routes">>, Document),
     case maps:get(<<"id">>, Route, undefined) of
         Id when is_binary(Id), byte_size(Id) > 0 ->
-            {ok, Document#{<<"routes">> => Routes ++ [Route]}, #{}};
+            case lists:any(fun(R) -> maps:get(<<"id">>, R, undefined) =:= Id end, Routes) of
+                true -> {error, {route, duplicate_id}};
+                false -> {ok, Document#{<<"routes">> => Routes ++ [Route]}, #{}}
+            end;
         _ ->
             {error, {route, invalid_id}}
     end;
@@ -3146,6 +3234,13 @@ management_candidate({update_item, Collection, Id, Item}, Operational) when
     (Collection =:= partners orelse Collection =:= backends), is_binary(Id), is_map(Item)
 ->
     collection_candidate(update, Collection, Id, Item, Operational);
+management_candidate({patch_item, partners, Id, Fields}, Operational) when
+    is_binary(Id), is_map(Fields)
+->
+    case maps:is_key(<<"id">>, Fields) of
+        true -> {error, {collection, partners, invalid_id}};
+        false -> collection_candidate(patch, partners, Id, Fields, Operational)
+    end;
 management_candidate({remove_item, Collection, Id}, Operational) when
     (Collection =:= partners orelse Collection =:= backends), is_binary(Id)
 ->
@@ -3319,6 +3414,134 @@ merge_patch(Target, Patch) when is_map(Patch) ->
 merge_patch(_Target, Patch) ->
     Patch.
 
+management_routes_view(Limit, Cursor, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) when
+    is_integer(Limit), Limit >= 1, Limit =< 100
+->
+    Version = maps:get(version, Snapshot),
+    Routes = maps:get(routes, maps:get(operational, Snapshot)),
+    case collection_page_offset(Cursor, Version, length(Routes)) of
+        {ok, Offset} ->
+            Selected = lists:sublist(lists:nthtail(Offset, Routes), Limit),
+            Next = Offset + length(Selected),
+            NextOffset =
+                case Next < length(Routes) of
+                    true -> Next;
+                    false -> undefined
+                end,
+            Operational = maps:get(operational, Snapshot),
+            Fields = maps:with([default_route], Operational),
+            case route_public_fields(Selected, Fields, Bootstrap) of
+                {ok, #{<<"routes">> := Presented} = Public} ->
+                    {ok, #{
+                        version => Version,
+                        items => Presented,
+                        next_offset => NextOffset,
+                        fields => maps:remove(<<"routes">>, Public)
+                    }};
+                {error, _} ->
+                    {error, invalid_response}
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+management_routes_view(_, _, _) ->
+    {error, invalid_request}.
+
+collection_page_offset(undefined, _, _) ->
+    {ok, 0};
+collection_page_offset({Version, Offset}, Version, Length) when
+    is_integer(Offset), Offset > 0, Offset < Length
+->
+    {ok, Offset};
+collection_page_offset({Other, Offset}, Version, _) when
+    is_integer(Other), Other > 0, Other =/= Version, is_integer(Offset), Offset > 0
+->
+    {error, {version_conflict, Version}};
+collection_page_offset(_, _, _) ->
+    {error, invalid_request}.
+
+management_route_view(Id, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) when
+    is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 4096
+->
+    Routes = maps:get(routes, maps:get(operational, Snapshot)),
+    case lists:search(fun(Route) -> maps:get(id, Route, undefined) =:= Id end, Routes) of
+        {value, Route} ->
+            case route_public_fields([Route], #{}, Bootstrap) of
+                {ok, #{<<"routes">> := [Presented]}} ->
+                    {ok, #{version => maps:get(version, Snapshot), route => Presented}};
+                {error, _} ->
+                    {error, invalid_response}
+            end;
+        false ->
+            {error, not_found}
+    end;
+management_route_view(_, _) ->
+    {error, invalid_request}.
+
+route_public_fields(Routes, Fields, Bootstrap) ->
+    Json = json:decode(
+        opendsc_config_store:canonical_operational(Fields#{peers => [], routes => Routes})
+    ),
+    opendsc_config_schema:present_names(maps:remove(<<"peers">>, Json), Bootstrap).
+
+management_screening_view(Collection, Limit, Cursor, #{
+    bootstrap := Bootstrap, active_snapshot := Snapshot
+}) when
+    (Collection =:= partners orelse Collection =:= roles),
+    is_integer(Limit),
+    Limit >= 1,
+    Limit =< 100
+->
+    Version = maps:get(version, Snapshot),
+    Items = maps:get(Collection, maps:get(operational, Snapshot)),
+    case collection_page_offset(Cursor, Version, length(Items)) of
+        {ok, Offset} ->
+            Selected = lists:sublist(lists:nthtail(Offset, Items), Limit),
+            Next = Offset + length(Selected),
+            NextOffset =
+                case Next < length(Items) of
+                    true -> Next;
+                    false -> undefined
+                end,
+            case screening_public_items(Collection, Selected, Bootstrap) of
+                {ok, Presented} ->
+                    {ok, #{version => Version, items => Presented, next_offset => NextOffset}};
+                {error, _} ->
+                    {error, invalid_response}
+            end;
+        {error, _} = Error ->
+            Error
+    end;
+management_screening_view(_, _, _, _) ->
+    {error, invalid_request}.
+
+management_partner_view(Id, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) when
+    is_binary(Id), byte_size(Id) > 0, byte_size(Id) =< 4096
+->
+    Partners = maps:get(partners, maps:get(operational, Snapshot)),
+    case lists:search(fun(Partner) -> maps:get(id, Partner) =:= Id end, Partners) of
+        {value, Partner} ->
+            case screening_public_items(partners, [Partner], Bootstrap) of
+                {ok, [Presented]} ->
+                    {ok, #{version => maps:get(version, Snapshot), item => Presented}};
+                {error, _} ->
+                    {error, invalid_response}
+            end;
+        false ->
+            {error, not_found}
+    end;
+management_partner_view(_, _) ->
+    {error, invalid_request}.
+
+screening_public_items(Collection, Items, Bootstrap) ->
+    Json = json:decode(
+        opendsc_config_store:canonical_operational(#{peers => [], routes => [], Collection => Items})
+    ),
+    case opendsc_config_schema:present_names(Json, Bootstrap) of
+        {ok, Presented} -> {ok, maps:get(atom_to_binary(Collection), Presented)};
+        {error, _} = Error -> Error
+    end.
+
 management_role_view(Realm, Application, #{bootstrap := Bootstrap, active_snapshot := Snapshot}) ->
     case role_key(Realm, Application, Bootstrap) of
         {ok, {RealmKey, ApplicationId}} ->
@@ -3363,6 +3586,14 @@ role_candidate(Action, Realm, Application, Role, Operational, Bootstrap) ->
                 true ->
                     Updated =
                         case Action of
+                            patch ->
+                                [
+                                    case Match(R) of
+                                        true -> merge_patch(R, Role);
+                                        false -> R
+                                    end
+                                 || R <- Roles
+                                ];
                             update ->
                                 [
                                     case Match(R) of
@@ -3380,6 +3611,10 @@ role_candidate(Action, Realm, Application, Role, Operational, Bootstrap) ->
             {error, {collection, roles, invalid_identity}}
     end.
 
+role_key(Realm, Application, Bootstrap) when
+    is_integer(Application), Application >= 0, Application =< 16#FFFFFFFF
+->
+    role_key(Realm, integer_to_binary(Application), Bootstrap);
 role_key(Realm, Application, Bootstrap) when is_binary(Realm), is_binary(Application) ->
     Document = #{
         <<"schema_version">> => 1,
@@ -3415,6 +3650,20 @@ collection_candidate(Action, Collection, Id, Item, Operational) ->
                     Updated = [
                         case maps:get(<<"id">>, I) of
                             Id -> Item;
+                            _ -> I
+                        end
+                     || I <- Items
+                    ],
+                    {ok, Document#{Field => Updated}, #{}};
+                false ->
+                    {error, {collection, Collection, unknown_id}}
+            end;
+        {patch, Fields} when is_map(Fields) ->
+            case lists:any(fun(I) -> maps:get(<<"id">>, I) =:= Id end, Items) of
+                true ->
+                    Updated = [
+                        case maps:get(<<"id">>, I) of
+                            Id -> merge_patch(I, Fields);
                             _ -> I
                         end
                      || I <- Items

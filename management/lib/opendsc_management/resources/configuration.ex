@@ -215,6 +215,17 @@ defmodule OpenDSC.Management.Resources.Configuration do
     result |> Map.take([:outcome, :version, :persisted]) |> Map.put(:operation_id, id)
   end
 
+  @doc "Attach a trusted resource location only to a definite creation success."
+  def created_result({:audited, {:ok, result}, audit_id}, location),
+    do: {:audited, {:ok, Map.put(result, :location, location)}, audit_id}
+
+  def created_result({:ok, result}, location), do: {:ok, Map.put(result, :location, location)}
+  def created_result(result, _location), do: result
+
+  @doc "Present a creation location and the shared audited change envelope."
+  def created({:ok, %{location: location} = result}, id),
+    do: {:created, location, change({:ok, Map.delete(result, :location)}, id)}
+
   defp no_query(""), do: :ok
   defp no_query(_), do: {:error, :invalid_request}
 end

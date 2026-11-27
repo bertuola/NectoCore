@@ -43,22 +43,16 @@ before this separator.
 | `config replace` | PUT `/v1/configuration` | administrator |
 | `config apply` | POST `/v1/configuration` | administrator |
 | `config patch` | PATCH `/v1/configuration` | administrator |
-| `routes clear` | DELETE `/v1/routes` | administrator |
-| `screening clear` | DELETE `/v1/policies/screening` | administrator |
 | `backends clear` | DELETE `/v1/backend-bindings` | administrator |
 | `partners list` | GET `/v1/policies/screening/partners` | viewer |
 | `partners add` | POST `/v1/policies/screening/partners` | administrator |
-| `partners replace` | PUT `/v1/policies/screening/partners` | administrator |
-| `partners clear` | DELETE `/v1/policies/screening/partners` | administrator |
 | `partners get PARTNER_ID` | GET `/v1/policies/screening/partners/{partner_id}` | viewer |
-| `partners update PARTNER_ID` | PUT `/v1/policies/screening/partners/{partner_id}` | administrator |
+| `partners update PARTNER_ID` | PATCH `/v1/policies/screening/partners/{partner_id}` | administrator |
 | `partners remove PARTNER_ID` | DELETE `/v1/policies/screening/partners/{partner_id}` | administrator |
 | `roles list` | GET `/v1/policies/screening/roles` | viewer |
 | `roles add` | POST `/v1/policies/screening/roles` | administrator |
-| `roles replace` | PUT `/v1/policies/screening/roles` | administrator |
-| `roles clear` | DELETE `/v1/policies/screening/roles` | administrator |
 | `roles get REALM APPLICATION_ID` | GET `/v1/policies/screening/roles/{realm}/{application_id}` | viewer |
-| `roles update REALM APPLICATION_ID` | PUT `/v1/policies/screening/roles/{realm}/{application_id}` | administrator |
+| `roles update REALM APPLICATION_ID` | PATCH `/v1/policies/screening/roles/{realm}/{application_id}` | administrator |
 | `roles remove REALM APPLICATION_ID` | DELETE `/v1/policies/screening/roles/{realm}/{application_id}` | administrator |
 | `backends get BACKEND_ID` | GET `/v1/backend-bindings/{backend_id}` | viewer |
 | `backends add` | POST `/v1/backend-bindings` | administrator |
@@ -68,15 +62,11 @@ before this separator.
 | `routes add` | POST `/v1/routes` | administrator |
 | `routes update ROUTE_ID` | PUT `/v1/routes/{route_id}` | administrator |
 | `routes remove ROUTE_ID` | DELETE `/v1/routes/{route_id}` | administrator |
-| `routes migrate-ids` | POST `/v1/routes/migrate-ids` | administrator |
 | `peers remove PEER_ID` | DELETE `/v1/peers/{peer_id}` | administrator |
 | `peers update PEER_ID` | PATCH `/v1/peers/{peer_id}` | administrator |
 | `peers enable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
 | `peers disable PEER_ID` | PATCH `/v1/peers/{peer_id}/status` | administrator |
 | `routes show` | GET `/v1/routes` | viewer |
-| `routes replace` | PUT `/v1/routes` | administrator |
-| `screening show` | GET `/v1/policies/screening` | viewer |
-| `screening replace` | PUT `/v1/policies/screening` | administrator |
 | `topology show` | GET `/v1/policies/topology-hiding` | viewer |
 | `topology replace` | PUT `/v1/policies/topology-hiding` | administrator; reads the complete `topology_hiding` policy object from bounded JSON stdin |
 | `backends show` | GET `/v1/backend-bindings` | viewer |
@@ -124,6 +114,19 @@ the existing configuration-version REST operation. F12 defines name
 presentation for its fields; the CLI does not rewrite durable numeric
 identities or add a separate configuration writer.
 
+`partners update PARTNER_ID` and `roles update REALM APPLICATION_ID` read an
+RFC 7396 merge patch from JSON stdin and send `application/merge-patch+json`.
+Identity fields are not writable. Omitted fields remain unchanged, objects
+merge, arrays replace and null removes a member subject to native validation.
+`partners list` and `roles list` support `--limit`/`--cursor` and return
+`version`, `items`, `next_cursor`; use the returned version with
+`--expected-version`. Mutations are administrator-only and audited.
+Creation returns 201; duplicates return 409 and missing items 404.
+Aggregate screening commands and collection replace/clear commands are removed;
+use `config patch` for explicit atomic bulk changes. Clearing partners can
+activate topology-derived inference, otherwise missing policies deny; clearing
+roles restores relay defaults.
+
 Capture routes likewise return an explicit unavailable result while F17's
 provider is absent; the CLI does not claim capture success or provide capture
 engine behavior. These unavailable outcomes satisfy F15; future provider
@@ -153,6 +156,8 @@ starting the core.
 |---|---|
 | `peers remove`, `peers enable`, `peers disable` | `PEER_ID` |
 | `peers create`, `peers replace-one`, `peers patch-one`, `peers update` | `PEER_ID` |
+| `partners get`, `partners update`, `partners remove` | `PARTNER_ID` |
+| `roles get`, `roles update`, `roles remove` | `REALM APPLICATION_ID` |
 | `config view`, `config rollback` | Positive `VERSION` |
 | `alarms acknowledge` | `ALARM_ID` |
 | `backup view`, `backup restore` | `BACKUP_ID` |
@@ -167,11 +172,15 @@ Alarm history requires `--from` and `--until` as Unix timestamps in
 microseconds; `until` is exclusive and must be greater than `from`. Optional
 `--limit` and `--cursor` continue a bounded history page.
 `peers create/replace-one/patch-one/update`,
-`routes replace`, `screening replace` and `backends replace`
+`config patch`, `partners add/update`, `roles add/update` and `backends replace`
 consume one JSON object from stdin matching the corresponding OpenAPI request
 schema. Input is limited to 1 MiB, depth 32 and the selected timeout; duplicate
 object keys are rejected. No credential, payload or configuration JSON belongs
 in command-line arguments.
+
+`routes show` accepts `--limit` and `--cursor` and returns an ordered page,
+configuration version, continuation and configured default route. A stale
+cursor requires restarting the listing.
 
 `peers update` is an alias for `peers patch-one`, accepting `PeerMergePatch`.
 The peer ID is immutable. Set `administrative_state` to `enabled` or `disabled`;
@@ -180,7 +189,7 @@ The obsolete public `enabled` boolean is rejected. `null` removes an optional
 field and lets F10 apply its default or bootstrap inheritance. `peers create`
 requires a matching body ID and fails if the peer exists; `peers replace-one`
 requires an existing peer and a complete definition. The peer collection is
-GET-only; mutations require an explicit peer ID. For `routes replace`,
+GET-only; mutations require an explicit peer ID. For `config patch`,
 omitting `default_route` preserves it, while `"default_route": null` removes it.
 
 `peers create` defaults omitted `administrative_state` to `disabled`; explicitly enabled creation is rejected.

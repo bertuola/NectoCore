@@ -55,30 +55,20 @@ the complete TLS/RBAC/durable-audit foundation is validated.
 | createPeerConfiguration | POST `/peers` | `peers create` | administrator | Create from body ID; absent peer required, state defaults to disabled | yes | yes |
 | patchPeerConfiguration | PATCH `/peers/{peer_id}` | `peers patch-one PEER_ID`, `peers update PEER_ID` | administrator | Native RFC 7396 patch; peer must be disabled | yes | yes |
 | removePeer | DELETE `/peers/{peer_id}` | `peers remove` | administrator | Manager-atomic version and disabled-state checks before removal | yes | yes |
-| getRoutes | GET `/routes` | `routes show` | viewer | `opendsc_config:history/0`, `export/1` | no | no |
-| replaceRoutes | PUT `/routes` | `routes replace` | administrator | `opendsc_config:update/3`; `default_route: null` uses the manager-owned removal operation | yes | yes |
-| clearRoutes | DELETE `/routes` | `routes clear` | administrator | Clear routes and remove the default route | yes | yes |
+| getRoutes | GET `/routes` | `routes show` | viewer | Version-bound ordered route page and default route | no | no |
 | addRoute | POST `/routes` | `routes add` | administrator | Manager-owned identified route append | yes | yes |
 | getRoute | GET `/routes/{route_id}` | `routes get` | viewer | Exact-version route view | no | no |
 | updateRoute | PUT `/routes/{route_id}` | `routes update` | administrator | Manager-owned in-place route replacement | yes | yes |
 | removeRoute | DELETE `/routes/{route_id}` | `routes remove` | administrator | Manager-owned route removal | yes | yes |
-| migrateRouteIds | POST `/routes/migrate-ids` | `routes migrate-ids` | administrator | Assign IDs in an audited configuration version | yes | yes |
-| getScreeningPolicies | GET `/policies/screening` | `screening show` | viewer | `opendsc_config:history/0`, `export/1`, F12 fields | no | no |
-| replaceScreeningPolicies | PUT `/policies/screening` | `screening replace` | administrator | `opendsc_config:update/3`, replace F12 partners/roles | yes | yes |
-| clearScreeningPolicies | DELETE `/policies/screening` | `screening clear` | administrator | Clear partner/role policies; native defaults apply | yes | yes |
-| listScreeningPartners | GET `/policies/screening/partners` | `partners list` | viewer | Version-bound partner collection | no | no |
-| addScreeningPartner | POST `/policies/screening/partners` | `partners add` | administrator | Append a partner through the native command | yes | yes |
-| replaceScreeningPartners | PUT `/policies/screening/partners` | `partners replace` | administrator | Replace partners without changing roles | yes | yes |
-| clearScreeningPartners | DELETE `/policies/screening/partners` | `partners clear` | administrator | Clear partners; native defaults apply | yes | yes |
+| listScreeningPartners | GET `/policies/screening/partners` | `partners list` | viewer | Bounded native version-bound partner page | no | no |
+| addScreeningPartner | POST `/policies/screening/partners` | `partners add` | administrator | Create partner; 201 and encoded Location | yes | yes |
 | getScreeningPartner | GET `/policies/screening/partners/{partner_id}` | `partners get` | viewer | Version-bound partner view | no | no |
-| updateScreeningPartner | PUT `/policies/screening/partners/{partner_id}` | `partners update` | administrator | Replace one partner by ID | yes | yes |
+| updateScreeningPartner | PATCH `/policies/screening/partners/{partner_id}` | `partners update` | administrator | Manager-atomic RFC 7396 patch; immutable ID | yes | yes |
 | removeScreeningPartner | DELETE `/policies/screening/partners/{partner_id}` | `partners remove` | administrator | Remove one partner by ID | yes | yes |
-| listScreeningRoles | GET `/policies/screening/roles` | `roles list` | viewer | Version-bound role collection | no | no |
-| addScreeningRole | POST `/policies/screening/roles` | `roles add` | administrator | Append a role through native validation | yes | yes |
-| replaceScreeningRoles | PUT `/policies/screening/roles` | `roles replace` | administrator | Replace roles without changing partners | yes | yes |
-| clearScreeningRoles | DELETE `/policies/screening/roles` | `roles clear` | administrator | Clear roles; native defaults apply | yes | yes |
+| listScreeningRoles | GET `/policies/screening/roles` | `roles list` | viewer | Bounded native version-bound role page | no | no |
+| addScreeningRole | POST `/policies/screening/roles` | `roles add` | administrator | Create role; 201 and canonical numeric-Application-Id Location | yes | yes |
 | getScreeningRole | GET `/policies/screening/roles/{realm}/{application_id}` | `roles get` | viewer | Read by realm and numeric or named Application-Id | no | no |
-| updateScreeningRole | PUT `/policies/screening/roles/{realm}/{application_id}` | `roles update` | administrator | Update the role for a composite identity | yes | yes |
+| updateScreeningRole | PATCH `/policies/screening/roles/{realm}/{application_id}` | `roles update` | administrator | Manager-atomic RFC 7396 patch; immutable realm/Application-Id | yes | yes |
 | removeScreeningRole | DELETE `/policies/screening/roles/{realm}/{application_id}` | `roles remove` | administrator | Remove by composite identity | yes | yes |
 | getTopologyHidingPolicies | GET `/policies/topology-hiding` | `topology show` | viewer | Version-bound `topology_hiding` view from F10 history/export | no | no |
 | replaceTopologyHidingPolicies | PUT `/policies/topology-hiding` | `topology replace` | administrator | Replace the F14 schema-5 policy through F10 validation and atomic publication | yes | yes |
@@ -117,6 +107,27 @@ preconditions produce 400; stale versions produce 412. A validated cold
 candidate returns a 409 `restart_required` problem without claiming an active
 new version. Existing core applied results preserve their `persisted` flag:
 `false` is not rewritten as durable success.
+
+Screening exposes only partner/role GET/POST collections and GET/PATCH/DELETE
+items. Collection pages contain `version`, `items`, `next_cursor`, not an ETag;
+the cursor is version-bound and stale continuations return 412. Native reads
+select only the requested page/item, not a complete configuration export.
+Item reads return the strong global configuration-version ETag. Every write
+uses the quoted global version, including changes invalidated by unrelated
+configuration updates, with administrator authorization and synchronized audit.
+
+Screening PATCH uses RFC 7396 and `application/merge-patch+json`: omission
+preserves, nested objects merge, arrays replace, null removes. Partner ID and
+role realm/Application-Id are immutable; required-field removal is rejected
+with 422. POST returns 201 with an encoded Location; role links normalize the
+realm and decimal Application-Id while accepting aliases on input. Duplicate
+identities return 409; missing item reads, patches and deletes return 404.
+The aggregate and collection replacement/clear operations are removed;
+`PATCH /configuration` remains the explicit atomic bulk-update path.
+Clearing partners can activate topology-derived inference, otherwise missing
+policies deny; clearing roles restores relay defaults. `allow_all` bypasses
+application/command allowlists only. Proxy support and DRMP removal constraints
+remain native-owned and are documented in OpenAPI.
 
 The inventory covers management-plane operations, not `opendsc:request/5`,
 internal lifecycle start/stop, raw validator/store functions, Diameter

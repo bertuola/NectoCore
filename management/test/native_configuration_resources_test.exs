@@ -17,6 +17,10 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     defdelegate configuration_command(token, request, source), to: Core.Erlang
     defdelegate management_users(), to: Core.Erlang
     defdelegate management_role(realm, application), to: Core.Erlang
+    defdelegate management_routes(limit, cursor), to: Core.Erlang
+    defdelegate management_route(id), to: Core.Erlang
+    defdelegate management_screening_items(collection, limit, cursor), to: Core.Erlang
+    defdelegate management_partner(id), to: Core.Erlang
     defdelegate rollback_configuration(version, target, actor), to: Core.Erlang
     defdelegate status(), to: Core.Erlang
     defdelegate emit_event(name, fields), to: Core.Erlang
@@ -1116,26 +1120,97 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   @tag :disabled_peer
-  test "legacy route IDs migrate through an audited versioned change and single routes mutate", %{
+  test "route creation, errors and version-bound pages", %{token: token, version: version} do
+    first = %{"id" => "route one", "realm" => "one.example.net", "peer_id" => "out"}
+    second = %{"id" => "route/two", "realm" => "two.example.net", "peer_id" => "out"}
+
+    created = request(:post, "/v1/routes", token, first, version)
+    assert created.status == 201
+    assert get_resp_header(created, "location") == ["/v1/routes/route%20one"]
+    assert_received {:audit_observed, "audit.intent", "addRoute", _}
+    assert_received {:audit_observed, "audit.outcome", "addRoute", _}
+    item = request(:get, "/v1/routes/route%20one", token)
+    assert item.status == 200
+    assert JSON.decode!(item.resp_body)["id"] == "route one"
+    assert get_resp_header(item, "etag") == [~s("#{version + 1}")]
+    assert request(:post, "/v1/routes", token, first, version + 1).status == 409
+
+    for invalid <- [
+          %{"id" => "invalid", "realm" => "invalid.example.net"},
+          %{"id" => "invalid", "realm" => "invalid.example.net", "peers" => []},
+          first |> Map.put("id", "invalid") |> Map.put("peers", [%{"peer_id" => "out"}]),
+          first
+          |> Map.put("id", "invalid")
+          |> Map.put("match", %{"operator" => "exists", "path" => ["Session-Id"]})
+        ] do
+      assert request(:post, "/v1/routes", token, invalid, version + 1).status == 422
+    end
+
+    second_created = request(:post, "/v1/routes", token, second, version + 1)
+    assert second_created.status == 201
+    assert get_resp_header(second_created, "location") == ["/v1/routes/route%2Ftwo"]
+    assert request(:get, "/v1/routes/route%2Ftwo", token).status == 200
+
+    assert request(
+             :put,
+             "/v1/routes/missing",
+             token,
+             Map.put(first, "id", "missing"),
+             version + 2
+           ).status == 404
+
+    assert request(:delete, "/v1/routes/missing", token, nil, version + 2).status == 404
+
+    page = request(:get, "/v1/routes?limit=1", token)
+    assert page.status == 200
+    assert request(:get, "/v1/routes?limit=0", token).status == 400
+    assert request(:get, "/v1/routes?cursor=invalid", token).status == 400
+
+    assert %{"version" => current, "items" => [%{"id" => "route one"}], "next_cursor" => cursor} =
+             JSON.decode!(page.resp_body)
+
+    assert current == version + 2
+    assert get_resp_header(page, "etag") == []
+
+    next = request(:get, "/v1/routes?limit=1&cursor=" <> cursor, token)
+
+    assert %{"items" => [%{"id" => "route/two"}], "next_cursor" => nil} =
+             JSON.decode!(next.resp_body)
+
+    assert request(:delete, "/v1/routes/route%2Ftwo", token, nil, current).status == 200
+    assert request(:get, "/v1/routes?limit=1&cursor=" <> cursor, token).status == 412
+  end
+
+  @tag :disabled_peer
+  test "legacy routes can be assigned IDs by replacement and single routes mutate", %{
     token: token,
     version: version
   } do
     route = %{"realm" => "other.example.net", "peer_id" => "out"}
-    assert request(:put, "/v1/routes", token, %{"routes" => [route]}, version).status == 200
+    assert {:ok, initial} = :opendsc_config.backup_snapshot()
+    assert request(:put, "/v1/routes", token, %{"routes" => [route]}, version).status == 404
+    assert {:ok, ^initial} = :opendsc_config.backup_snapshot()
+
+    assert request(:patch, "/v1/configuration", token, %{"routes" => [route]}, version).status ==
+             200
 
     previous =
       request(:get, "/v1/configuration/versions/#{version + 1}", token)
       |> Map.fetch!(:resp_body)
       |> JSON.decode!()
 
-    assert request(:post, "/v1/routes/migrate-ids", token, nil, version + 1).status == 200
-    assert_received {:audit_observed, "audit.intent", "migrateRouteIds", _}
-    assert_received {:audit_observed, "audit.outcome", "migrateRouteIds", _}
-    assert request(:post, "/v1/routes/migrate-ids", token, nil, version + 1).status == 412
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+    assert request(:post, "/v1/routes/migrate-ids", token, nil, version + 1).status == 404
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
+
+    identified = Map.put(route, "id", "legacy-route")
+
+    assert request(:patch, "/v1/configuration", token, %{"routes" => [identified]}, version + 1).status ==
+             200
 
     routes = request(:get, "/v1/routes", token) |> Map.fetch!(:resp_body) |> JSON.decode!()
-    assert [%{"id" => id} = migrated] = routes["routes"]
-    assert is_binary(id)
+    assert [%{"id" => "legacy-route"} = migrated] = routes["items"]
+    id = "legacy-route"
 
     assert JSON.decode!(
              request(:get, "/v1/configuration/versions/#{version + 1}", token).resp_body
@@ -1159,10 +1234,12 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
   end
 
   test "collection clears use distinct audited commands", %{token: token, version: version} do
+    assert {:ok, initial} = :opendsc_config.backup_snapshot()
+    assert request(:delete, "/v1/routes", token, nil, version).status == 404
+    assert {:ok, ^initial} = :opendsc_config.backup_snapshot()
+
     for {path, operation, expected} <- [
-          {"/v1/routes", "clearRoutes", version},
-          {"/v1/policies/screening", "clearScreeningPolicies", version + 1},
-          {"/v1/backend-bindings", "clearBackendBindings", version + 2}
+          {"/v1/backend-bindings", "clearBackendBindings", version}
         ] do
       assert request(:delete, path, token, nil, expected).status == 200
       assert_received {:audit_observed, "audit.intent", ^operation, _}
@@ -1171,24 +1248,43 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     end
   end
 
-  test "identified screening partners can be added, read, replaced and removed", %{
+  test "identified screening partners can be added, read, patched and removed", %{
     token: token,
     version: version
   } do
     partner = %{"id" => "p1", "on_reject" => %{"action" => "discard"}}
     path = "/v1/policies/screening/partners"
-    assert request(:post, path, token, partner, version).status == 200
+    created = request(:post, path, token, partner, version)
+    assert created.status == 201
+    assert get_resp_header(created, "location") == [path <> "/p1"]
     assert_received {:audit_observed, "audit.intent", "addScreeningPartner", _}
     assert request(:get, path <> "/p1", token).status == 200
-    assert JSON.decode!(request(:get, path, token).resp_body)["partners"] != []
-    updated = Map.put(partner, "screening_mode", "enforce")
-    assert request(:put, path <> "/p1", token, updated, version + 1).status == 200
+    assert JSON.decode!(request(:get, path, token).resp_body)["items"] != []
+
+    assert request(:patch, path <> "/p1", token, %{"screening_mode" => "enforce"}, version + 1).status ==
+             200
+
     assert request(:delete, path <> "/p1", token, nil, version + 2).status == 200
     assert request(:get, path <> "/p1", token).status == 404
-    assert request(:put, path, token, %{"partners" => [partner]}, version + 3).status == 200
-    assert_received {:audit_observed, "audit.intent", "replaceScreeningPartners", _}
-    assert request(:delete, path, token, nil, version + 4).status == 200
-    assert_received {:audit_observed, "audit.intent", "clearScreeningPartners", _}
+  end
+
+  test "screening partner locations encode identities and audit failure blocks patches",
+       %{token: token, version: version} do
+    id = "../partner?x#y"
+    partner = %{"id" => id, "on_reject" => %{"action" => "discard"}}
+    created = request(:post, "/v1/policies/screening/partners", token, partner, version)
+    assert created.status == 201
+
+    assert [location] = get_resp_header(created, "location")
+    assert location == "/v1/policies/screening/partners/%2E%2E%2Fpartner%3Fx%23y"
+    assert JSON.decode!(request(:get, location, token).resp_body)["id"] == id
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+
+    stop_supervised!(:opendsc_audit)
+    failed = request(:patch, location, token, %{"screening_mode" => "enforce"}, version + 1)
+    assert failed.status == 503
+    assert JSON.decode!(failed.resp_body)["code"] == "audit_unavailable"
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
   end
 
   test "screening roles use a case-insensitive realm and named or numeric application ID",
@@ -1198,7 +1294,9 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
        } = context do
     path = "/v1/policies/screening/roles"
     role = %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
-    assert request(:post, path, token, role, version).status == 200
+    created = request(:post, path, token, role, version)
+    assert created.status == 201
+    assert get_resp_header(created, "location") == [path <> "/example%2Enet/16777251"]
     read = request(:get, path <> "/EXAMPLE.NET/16777251", token)
     assert read.status == 200
     assert JSON.decode!(read.resp_body)["application_id"] == "s6a"
@@ -1212,21 +1310,232 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert JSON.decode!(IO.iodata_to_binary(output))["application_id"] == "s6a"
     assert request(:get, path <> "/example.net/no-such-app", token).status == 400
 
-    assert request(:put, path <> "/example.net/s6a", token, %{"role" => "invalid"}, version + 1).status ==
+    assert request(:patch, path <> "/example.net/s6a", token, %{"role" => "invalid"}, version + 1).status ==
              422
 
-    assert request(:put, path <> "/example.net/s6a", token, %{"role" => "proxy"}, version).status ==
+    assert request(:patch, path <> "/example.net/s6a", token, %{"role" => "proxy"}, version).status ==
              412
 
-    update = request(:put, path <> "/example.net/S6D", token, %{"role" => "proxy"}, version + 1)
+    update = request(:patch, path <> "/example.net/S6D", token, %{"role" => "proxy"}, version + 1)
     assert update.status == 200
     assert_received {:audit_observed, "audit.intent", "updateScreeningRole", _}
     assert request(:delete, path <> "/example.net/s6a", token, nil, version + 2).status == 200
     assert request(:get, path <> "/example.net/s6a", token).status == 404
-    assert request(:put, path, token, %{"roles" => [role]}, version + 3).status == 200
-    assert_received {:audit_observed, "audit.intent", "replaceScreeningRoles", _}
-    assert request(:delete, path, token, nil, version + 4).status == 200
-    assert_received {:audit_observed, "audit.intent", "clearScreeningRoles", _}
+  end
+
+  test "screening patches merge nested objects, replace arrays and remove optional fields atomically",
+       %{token: token, version: version} do
+    path = "/v1/policies/screening/partners/p1"
+
+    partner = %{
+      "id" => "p1",
+      "applications" => ["s6a"],
+      "screening_mode" => "enforce",
+      "on_reject" => %{"action" => "answer", "result_code" => 3003}
+    }
+
+    assert request(:post, "/v1/policies/screening/partners", token, partner, version).status ==
+             201
+
+    patch = %{
+      "applications" => [],
+      "screening_mode" => nil,
+      "on_reject" => %{"result_code" => 5003}
+    }
+
+    assert request(:patch, path, token, patch, version + 1).status == 200
+    read = request(:get, path, token)
+    result = JSON.decode!(read.resp_body)
+    assert result["id"] == "p1"
+    assert result["applications"] == []
+    refute Map.has_key?(result, "screening_mode")
+    assert result["on_reject"] == %{"action" => "answer", "result_code" => 5003}
+    assert get_resp_header(read, "etag") == [~s("#{version + 2}")]
+    assert_received {:audit_observed, "audit.intent", "updateScreeningPartner", _}
+
+    assert request(
+             :patch,
+             path,
+             token,
+             %{"on_reject" => %{"action" => "discard", "result_code" => nil}},
+             version + 2
+           ).status == 200
+
+    assert JSON.decode!(request(:get, path, token).resp_body)["on_reject"] == %{
+             "action" => "discard"
+           }
+
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+
+    for invalid <- [%{"id" => "other"}, %{"unknown" => true}, %{"on_reject" => nil}] do
+      assert request(:patch, path, token, invalid, version + 3).status == 422
+      assert {:ok, ^before} = :opendsc_config.backup_snapshot()
+    end
+
+    assert request(:patch, path, token, %{}, version + 1).status == 412
+
+    wrong_media =
+      conn(:patch, "https://localhost" <> path, "{}")
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> put_req_header("if-match", ~s("#{version + 3}"))
+      |> put_req_header("content-type", "application/json")
+      |> Router.call(Router.init(provider: Provider))
+
+    assert wrong_media.status == 415
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
+  end
+
+  @tag :disabled_peer
+  test "screening duplicate identities and missing items have consistent errors",
+       %{token: token, version: version} do
+    partners = "/v1/policies/screening/partners"
+    roles = "/v1/policies/screening/roles"
+    partner = %{"id" => "p1", "peer_ids" => ["out"], "on_reject" => %{"action" => "discard"}}
+    role = %{"realm" => "EXAMPLE.NET", "application_id" => "s6d", "role" => "relay"}
+    assert request(:post, partners, token, partner, version).status == 201
+    assert request(:post, partners, token, partner, version + 1).status == 409
+
+    assert request(:post, partners, token, Map.put(partner, "id", "p2"), version + 1).status ==
+             409
+
+    assert request(:post, roles, token, role, version + 1).status == 201
+
+    assert request(
+             :post,
+             roles,
+             token,
+             Map.merge(role, %{"realm" => "example.net", "application_id" => 16_777_251}),
+             version + 2
+           ).status == 409
+
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+
+    for path <- [partners <> "/missing", roles <> "/missing.net/s6a"],
+        method <- [:get, :patch, :delete] do
+      body = if method == :patch, do: %{}, else: nil
+      assert request(method, path, token, body, version + 2).status == 404
+    end
+
+    for patch <- [%{"realm" => "other.net"}, %{"application_id" => "s13"}, %{"role" => nil}] do
+      assert request(:patch, roles <> "/example.net/s6a", token, patch, version + 2).status == 422
+    end
+
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
+  end
+
+  test "screening collections paginate at one version and reject stale continuations",
+       %{token: token, version: version} do
+    for {collection, items} <- [
+          {"partners",
+           for(id <- ~w(a b c), do: %{"id" => id, "on_reject" => %{"action" => "discard"}})},
+          {"roles",
+           for(
+             realm <- ~w(a.net b.net c.net),
+             do: %{"realm" => realm, "application_id" => "s6a", "role" => "relay"}
+           )}
+        ] do
+      assert {:ok, %{version: current}} = :opendsc_config.management_status()
+
+      assert request(:patch, "/v1/configuration", token, %{collection => items}, current).status ==
+               200
+
+      path = "/v1/policies/screening/" <> collection
+      response = request(:get, path <> "?limit=2", token)
+      assert response.status == 200
+      assert get_resp_header(response, "etag") == []
+      first = JSON.decode!(response.resp_body)
+      assert length(first["items"]) == 2
+      assert first["version"] > version
+      next = request(:get, path <> "?limit=2&cursor=" <> first["next_cursor"], token)
+      assert next.status == 200
+
+      assert %{"items" => [_], "next_cursor" => nil, "version" => page_version} =
+               JSON.decode!(next.resp_body)
+
+      assert page_version == first["version"]
+
+      assert request(:patch, "/v1/configuration", token, %{collection => []}, page_version).status ==
+               200
+
+      assert request(:get, path <> "?cursor=" <> first["next_cursor"], token).status == 412
+      assert request(:get, path <> "?cursor=invalid", token).status == 400
+    end
+  end
+
+  test "HTTPS CLI screening patches preserve fields and aliases with the same audited native outcomes",
+       %{token: token, version: version} = context do
+    partner = %{"id" => "p1", "on_reject" => %{"action" => "answer", "result_code" => 3003}}
+    role = %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
+
+    assert request(:post, "/v1/policies/screening/partners", token, partner, version).status ==
+             201
+
+    assert request(:post, "/v1/policies/screening/roles", token, role, version + 1).status ==
+             201
+
+    options = https(context)
+
+    for {command, patch, expected, operation} <- [
+          {~w(partners update p1), %{"on_reject" => %{"result_code" => 5003}}, version + 2,
+           "updateScreeningPartner"},
+          {~w(roles update EXAMPLE.NET s6d), %{"role" => "proxy"}, version + 3,
+           "updateScreeningRole"}
+        ] do
+      {:ok, input} = StringIO.open(JSON.encode!(patch))
+
+      try do
+        assert {0, output, ""} =
+                 OpenDSC.Management.CLI.run(
+                   options ++ ["--expected-version", to_string(expected)] ++ command,
+                   environment_token: token,
+                   input: input
+                 )
+
+        assert JSON.decode!(IO.iodata_to_binary(output))["version"] == expected + 1
+      after
+        StringIO.close(input)
+      end
+
+      assert_received {:audit_observed, "audit.intent", ^operation, _}
+      assert_received {:audit_observed, "audit.outcome", ^operation, _}
+    end
+
+    assert JSON.decode!(request(:get, "/v1/policies/screening/partners/p1", token).resp_body)[
+             "on_reject"
+           ] ==
+             %{"action" => "answer", "result_code" => 5003}
+
+    assert JSON.decode!(
+             request(:get, "/v1/policies/screening/roles/example.net/16777251", token).resp_body
+           )["role"] == "proxy"
+
+    assert {0, output, ""} =
+             OpenDSC.Management.CLI.run(options ++ ~w(partners list --limit 1),
+               environment_token: token
+             )
+
+    assert %{"items" => [_], "version" => current, "next_cursor" => nil} =
+             JSON.decode!(IO.iodata_to_binary(output))
+
+    assert current == version + 4
+  end
+
+  test "removed screening aggregate, collection mutations and item PUT cannot change configuration",
+       %{token: token} do
+    assert {:ok, before} = :opendsc_config.backup_snapshot()
+
+    for {path, methods} <- [
+          {"/v1/policies/screening", [:get, :put, :patch, :delete]},
+          {"/v1/policies/screening/partners", [:put, :patch, :delete]},
+          {"/v1/policies/screening/roles", [:put, :patch, :delete]},
+          {"/v1/policies/screening/partners/p1", [:put]},
+          {"/v1/policies/screening/roles/example.net/s6a", [:put]}
+        ],
+        method <- methods do
+      assert request(method, path, token).status == 404
+    end
+
+    assert {:ok, ^before} = :opendsc_config.backup_snapshot()
   end
 
   test "invalid peer-local endpoints are rejected without effects", %{
@@ -1263,23 +1572,25 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
        %{token: token, version: version, primary: primary} do
     read = request(:get, "/v1/routes", token)
     assert read.status == 200
-    assert get_resp_header(read, "etag") == [~s("#{version}")]
-    assert JSON.decode!(read.resp_body)["routes"] == []
+    assert get_resp_header(read, "etag") == []
 
-    reply = request(:put, "/v1/routes", token, %{"routes" => []}, version)
+    assert %{"items" => [], "version" => ^version, "next_cursor" => nil} =
+             JSON.decode!(read.resp_body)
+
+    reply = request(:patch, "/v1/configuration", token, %{"routes" => []}, version)
     assert reply.status == 200
     assert %{"version" => next, "persisted" => true} = JSON.decode!(reply.resp_body)
     assert next > version
     assert JSON.decode!(File.read!(primary))["version"] == next
     assert {:ok, _} = :opendsc_config.authenticate(token)
-    assert_received {:journal, "audit.intent", %{operation: "replaceRoutes"}}
+    assert_received {:journal, "audit.intent", %{operation: "patchConfiguration"}}
     assert_received {:journal, "audit.outcome", %{result: :success}}
 
-    stale = request(:put, "/v1/routes", token, %{"routes" => []}, version)
+    stale = request(:patch, "/v1/configuration", token, %{"routes" => []}, version)
     assert stale.status == 412
     assert JSON.decode!(stale.resp_body)["current_version"] == next
 
-    invalid = request(:put, "/v1/routes", token, %{"routes" => false}, next)
+    invalid = request(:patch, "/v1/configuration", token, %{"routes" => false}, next)
     assert invalid.status == 422
     assert JSON.decode!(invalid.resp_body)["current_version"] == next
     assert {:ok, %{versions: versions}} = :opendsc_config.history()
@@ -1521,8 +1832,8 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     installed =
       request(
-        :put,
-        "/v1/routes",
+        :patch,
+        "/v1/configuration",
         token,
         %{"routes" => [], "default_route" => default_route},
         version
@@ -1535,10 +1846,13 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert %{"peers" => [%{"peer_id" => "out"}]} =
              JSON.decode!(installed_bytes)["default_route"]
 
+    assert %{"default_route" => %{"peers" => [%{"peer_id" => "out"}]}} =
+             JSON.decode!(request(:get, "/v1/routes", token).resp_body)
+
     preserved =
       request(
-        :put,
-        "/v1/routes",
+        :patch,
+        "/v1/configuration",
         token,
         %{"routes" => []},
         installed_result["version"]
@@ -1553,8 +1867,8 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     rest_removed =
       request(
-        :put,
-        "/v1/routes",
+        :patch,
+        "/v1/configuration",
         token,
         %{"routes" => [], "default_route" => nil},
         preserved_result["version"]
@@ -1574,7 +1888,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
                  OpenDSC.Management.CLI.run(
                    cli_options ++
                      ["--expected-version", Integer.to_string(rest_removed_result["version"])] ++
-                     ~w(routes replace),
+                     ~w(config patch),
                    environment_token: token,
                    input: install_input
                  )
@@ -1598,7 +1912,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
                  OpenDSC.Management.CLI.run(
                    cli_options ++
                      ["--expected-version", Integer.to_string(cli_installed["version"])] ++
-                     ~w(routes replace),
+                     ~w(config patch),
                    environment_token: token,
                    input: input
                  )
@@ -1611,12 +1925,14 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert removed["version"] > cli_installed["version"]
     assert {:ok, removed_bytes} = :opendsc_config.export(removed["version"])
     refute Map.has_key?(JSON.decode!(removed_bytes), "default_route")
-    assert JSON.decode!(request(:get, "/v1/routes", token).resp_body) == %{"routes" => []}
+
+    assert %{"items" => [], "next_cursor" => nil} =
+             JSON.decode!(request(:get, "/v1/routes", token).resp_body)
 
     stale =
       request(
-        :put,
-        "/v1/routes",
+        :patch,
+        "/v1/configuration",
         token,
         %{"routes" => [], "default_route" => nil},
         cli_installed["version"]
@@ -1625,8 +1941,10 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert stale.status == 412
 
     for _ <- 1..5 do
-      assert_received {:journal, "audit.intent", %{operation: "replaceRoutes"}}
-      assert_received {:journal, "audit.outcome", %{operation: "replaceRoutes", result: :success}}
+      assert_received {:journal, "audit.intent", %{operation: "patchConfiguration"}}
+
+      assert_received {:journal, "audit.outcome",
+                       %{operation: "patchConfiguration", result: :success}}
     end
 
     assert {:ok, current_bytes} = :opendsc_config.export(removed["version"])
@@ -1694,13 +2012,13 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     version: version
   } do
     requests = [
-      {"/v1/routes", %{"routes" => []}},
-      {"/v1/policies/screening", %{"partners" => [], "roles" => []}}
+      {:patch, "/v1/configuration", %{"routes" => []}},
+      {:patch, "/v1/configuration", %{"partners" => [], "roles" => []}}
     ]
 
     replies =
-      Task.async_stream(requests, fn {path, body} ->
-        request(:put, path, token, body, version).status
+      Task.async_stream(requests, fn {method, path, body} ->
+        request(method, path, token, body, version).status
       end)
       |> Enum.map(fn {:ok, status} -> status end)
 
@@ -1957,7 +2275,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
       :authorization_denied
     )
 
-    changed = request(:put, "/v1/routes", admin, %{"routes" => []}, current)
+    changed = request(:patch, "/v1/configuration", admin, %{"routes" => []}, current)
     changed_version = JSON.decode!(changed.resp_body)["version"]
 
     assert {:ok, %{version: rolled_version}} =
@@ -2045,7 +2363,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
     issued = JSON.decode!(created.resp_body)
     target = issued["version"]
-    changed = request(:put, "/v1/routes", admin, %{"routes" => []}, target)
+    changed = request(:patch, "/v1/configuration", admin, %{"routes" => []}, target)
     current = JSON.decode!(changed.resp_body)["version"]
 
     denied =

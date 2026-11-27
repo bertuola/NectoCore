@@ -32,7 +32,12 @@
         "operationId": "getLiveness",
         "summary": "Read node liveness",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Liveness state",
@@ -89,7 +94,12 @@
         "operationId": "getReadiness",
         "summary": "Read node readiness",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Readiness and bounded core reason codes",
@@ -146,7 +156,12 @@
         "operationId": "listConfigurationVersions",
         "summary": "List retained configuration versions",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Version metadata",
@@ -222,7 +237,12 @@
         "operationId": "getConfigurationVersion",
         "summary": "View a retained configuration version",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Version contents with secrets redacted",
@@ -364,7 +384,12 @@
         "operationId": "getConfiguration",
         "summary": "Read current public operational configuration",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -1176,29 +1201,56 @@
         "summary": "List peer configuration and live status",
         "x-required-role": "viewer",
         "x-cli-available": false,
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "parameters": [
-          {"$ref": "#/components/parameters/Limit"},
-          {"$ref": "#/components/parameters/Cursor"}
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
         ],
         "responses": {
           "200": {
             "description": "Paginated peer configuration and live status",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/PeerPage"}
+                "schema": {
+                  "$ref": "#/components/schemas/PeerPage"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/Problem"},
-          "401": {"$ref": "#/components/responses/Problem"},
-          "403": {"$ref": "#/components/responses/Problem"},
-          "409": {"$ref": "#/components/responses/Problem"},
-          "412": {"$ref": "#/components/responses/Problem"},
-          "503": {"$ref": "#/components/responses/Problem"},
-          "504": {"$ref": "#/components/responses/Problem"},
-          "default": {"$ref": "#/components/responses/Problem"}
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
         },
         "description": "Paginated configured peer definitions and administrative/live states; negotiated Application-Ids are included when connected. Configuration and live rows must share the source version. Pagination is bound to the configuration version, not changing live state; no configuration-version ETag is returned. This literal path takes precedence over GET /peers/{peer_id} for the peer ID status; use GET /peers to read that peer's configuration."
       }
@@ -1342,24 +1394,36 @@
     "/routes": {
       "get": {
         "operationId": "getRoutes",
-        "summary": "Read routing configuration",
+        "summary": "Read a page of routing configuration",
+        "description": "Routes are returned in precedence order, with the default route when configured. Cursors are bound to the configuration version; a stale cursor returns 412. Use the response version as a quoted If-Match for writes. No ETag is returned for pages.",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Routing configuration",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            },
+            "description": "Version-bound routing page",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Routing"
+                  "$ref": "#/components/schemas/RoutePage"
                 }
               }
             }
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -1400,71 +1464,10 @@
         },
         "x-audit-required": false
       },
-      "put": {
-        "operationId": "replaceRoutes",
-        "summary": "Replace routing configuration through the configuration manager",
-        "x-required-role": "administrator",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "$ref": "#/components/requestBodies/Routing"
-        },
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "400": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "409": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "413": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "422": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "x-audit-required": true
-      },
       "post": {
         "operationId": "addRoute",
         "summary": "Append an identified route",
+        "description": "Appends at the end of the routing table. The ID must be unique; a duplicate returns 409. Peer targets must exist. Route order affects matching precedence.",
         "x-required-role": "administrator",
         "x-audit-required": true,
         "parameters": [
@@ -1476,8 +1479,17 @@
           "$ref": "#/components/requestBodies/IdentifiedRoute"
         },
         "responses": {
-          "200": {
-            "description": "Configuration change result",
+          "201": {
+            "description": "Route created and configuration version advanced",
+            "headers": {
+              "Location": {
+                "description": "URI of the created route.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1486,83 +1498,32 @@
               }
             }
           },
-          "401": {
+          "400": {
             "$ref": "#/components/responses/Problem"
           },
-          "403": {
+          "408": {
             "$ref": "#/components/responses/Problem"
           },
-          "default": {
+          "409": {
             "$ref": "#/components/responses/Problem"
           },
-          "412": {
+          "413": {
             "$ref": "#/components/responses/Problem"
           },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      },
-      "delete": {
-        "operationId": "clearRoutes",
-        "summary": "Clear all routes and remove the default route",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
+          "415": {
             "$ref": "#/components/responses/Problem"
           },
-          "403": {
+          "422": {
             "$ref": "#/components/responses/Problem"
           },
-          "default": {
+          "502": {
             "$ref": "#/components/responses/Problem"
           },
-          "412": {
+          "503": {
             "$ref": "#/components/responses/Problem"
           },
-          "428": {
+          "504": {
             "$ref": "#/components/responses/Problem"
-          }
-        }
-      }
-    },
-    "/routes/migrate-ids": {
-      "post": {
-        "operationId": "migrateRouteIds",
-        "summary": "Assign stable IDs to legacy routes",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
           },
           "401": {
             "$ref": "#/components/responses/Problem"
@@ -1601,7 +1562,12 @@
         "operationId": "getRoute",
         "summary": "Read one identified route",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -1609,7 +1575,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Route"
+                  "$ref": "#/components/schemas/IdentifiedRoute"
                 }
               }
             },
@@ -1630,12 +1596,16 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
           }
         }
       },
       "put": {
         "operationId": "updateRoute",
         "summary": "Replace one identified route without reordering it",
+        "description": "The body id must equal route_id. A missing route returns 404. The route retains its precedence position.",
         "x-required-role": "administrator",
         "x-audit-required": true,
         "parameters": [
@@ -1657,6 +1627,36 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "408": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
           "401": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1677,6 +1677,7 @@
       "delete": {
         "operationId": "removeRoute",
         "summary": "Remove one identified route",
+        "description": "Removes the identified route without changing the default route. A missing route returns 404.",
         "x-required-role": "administrator",
         "x-audit-required": true,
         "parameters": [
@@ -1694,6 +1695,27 @@
                 }
               }
             }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
           },
           "401": {
             "$ref": "#/components/responses/Problem"
@@ -1713,24 +1735,25 @@
         }
       }
     },
-    "/policies/screening": {
+    "/policies/screening/partners": {
       "get": {
-        "operationId": "getScreeningPolicies",
-        "summary": "Read screening policies",
+        "operationId": "listScreeningPartners",
+        "summary": "Read screening partners",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
         "responses": {
           "200": {
-            "description": "Screening policy configuration",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            },
+            "description": "Resource",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Screening"
+                  "$ref": "#/components/schemas/ScreeningPartnerPage"
                 }
               }
             }
@@ -1747,7 +1770,72 @@
           "403": {
             "$ref": "#/components/responses/Problem"
           },
-          "404": {
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "description": "Read a bounded page in stored configuration order. The version binds the page and continuation to one configuration generation. Quote version in If-Match for writes; a stale cursor returns 412. This is configured policy, not effective runtime status."
+      },
+      "post": {
+        "operationId": "addScreeningPartner",
+        "summary": "Add a screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "201": {
+            "description": "Created screening item and audited configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Encoded canonical URI of the created item.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
             "$ref": "#/components/responses/Problem"
           },
           "409": {
@@ -1759,33 +1847,106 @@
           "413": {
             "$ref": "#/components/responses/Problem"
           },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
           "422": {
             "$ref": "#/components/responses/Problem"
           },
           "428": {
             "$ref": "#/components/responses/Problem"
-          },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
-            "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": false
-      },
-      "put": {
-        "operationId": "replaceScreeningPolicies",
-        "summary": "Replace screening policies through the configuration manager",
-        "x-required-role": "administrator",
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
         "requestBody": {
-          "$ref": "#/components/requestBodies/Screening"
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Partner"
+              }
+            }
+          }
         },
+        "description": "Create only; an existing normalized identity returns 409. Requires the quoted global configuration version in If-Match and synchronized audit-before-effect. Partner ids are exact, nonempty UTF-8 values of at most 4096 bytes without NUL."
+      }
+    },
+    "/policies/screening/partners/{partner_id}": {
+      "parameters": [
+        {
+          "name": "partner_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getScreeningPartner",
+        "summary": "Read one screening partner",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Partner"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Read one configured item with a strong global configuration-version ETag."
+      },
+      "patch": {
+        "operationId": "updateScreeningPartner",
+        "summary": "Merge-patch one screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
         "responses": {
           "200": {
             "description": "Configuration change result",
@@ -1812,6 +1973,15 @@
           "404": {
             "$ref": "#/components/responses/Problem"
           },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
           "409": {
             "$ref": "#/components/responses/Problem"
           },
@@ -1827,26 +1997,32 @@
           "428": {
             "$ref": "#/components/responses/Problem"
           },
-          "503": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "504": {
+          "415": {
             "$ref": "#/components/responses/Problem"
           }
         },
-        "x-audit-required": true
-      },
-      "delete": {
-        "operationId": "clearScreeningPolicies",
-        "summary": "Clear partner and role policies",
-        "description": "After removal, native screening defaults apply and may permit traffic previously denied. Review the resulting policy before clearing.",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
         "parameters": [
           {
             "$ref": "#/components/parameters/IfMatch"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerPatch"
+              }
+            }
+          }
+        },
+        "description": "RFC 7396 JSON Merge Patch. Omitted fields are preserved, objects merge recursively, arrays replace in full, and null removes a member. Identity fields are not writable. The complete candidate is validated and published atomically by F10 after synchronized audit admission. Removing a required field is rejected with 422. If-Match requires the quoted global configuration version; unrelated configuration changes invalidate it. Partner id is immutable. Changes may permit previously denied traffic. allow_all bypasses application/command allowlists, not realm checks. Omitted screening_mode infers allow_all only for equal nonempty realm scopes."
+      },
+      "delete": {
+        "operationId": "removeScreeningPartner",
+        "summary": "Remove one screening partner",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
         "responses": {
           "200": {
             "description": "Configuration change result",
@@ -1858,22 +2034,411 @@
               }
             }
           },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
           "401": {
             "$ref": "#/components/responses/Problem"
           },
           "403": {
             "$ref": "#/components/responses/Problem"
           },
-          "default": {
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
             "$ref": "#/components/responses/Problem"
           },
           "412": {
             "$ref": "#/components/responses/Problem"
           },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
           "428": {
             "$ref": "#/components/responses/Problem"
           }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Remove one existing item; a missing item returns 404. Requires the quoted global configuration version and synchronized audit-before-effect. Removing the last partner can activate topology-derived default inference; it does not unconditionally allow all traffic. Otherwise missing policies deny."
+      }
+    },
+    "/policies/screening/roles": {
+      "get": {
+        "operationId": "listScreeningRoles",
+        "summary": "Read screening roles",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningRolePage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "description": "Read a bounded page in stored configuration order. The version binds the page and continuation to one configuration generation. Quote version in If-Match for writes; a stale cursor returns 412. This is configured policy, not effective runtime status."
+      },
+      "post": {
+        "operationId": "addScreeningRole",
+        "summary": "Add a screening role",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "201": {
+            "description": "Created screening item and audited configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Encoded canonical URI of the created item.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationRole"
+              }
+            }
+          }
+        },
+        "description": "Create only; an existing normalized identity returns 409. Requires the quoted global configuration version in If-Match and synchronized audit-before-effect. Location uses the normalized realm and decimal Application-Id. Registered aliases such as s6a and s6d identify the same mapping."
+      }
+    },
+    "/policies/screening/roles/{realm}/{application_id}": {
+      "parameters": [
+        {
+          "name": "realm",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": "Case-insensitive Diameter realm."
+        },
+        {
+          "name": "application_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "description": "Decimal Application-Id or case-insensitive registered alias."
         }
+      ],
+      "get": {
+        "operationId": "getScreeningRole",
+        "summary": "Read one screening role",
+        "x-required-role": "viewer",
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
+        "x-audit-required": false,
+        "responses": {
+          "200": {
+            "description": "Resource",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationRole"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ConfigurationVersion"
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "description": "Read one configured item with a strong global configuration-version ETag. Realm matching is case-insensitive; Application-Id accepts decimal values or registered aliases. These spellings identify the same mapping; canonical links use the normalized realm and decimal Application-Id."
+      },
+      "patch": {
+        "operationId": "updateScreeningRole",
+        "summary": "Merge-patch one screening role",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/merge-patch+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningRolePatch"
+              }
+            }
+          }
+        },
+        "description": "RFC 7396 JSON Merge Patch. Omitted fields are preserved, objects merge recursively, arrays replace in full, and null removes a member. Identity fields are not writable. The complete candidate is validated and published atomically by F10 after synchronized audit admission. Removing a required field is rejected with 422. If-Match requires the quoted global configuration version; unrelated configuration changes invalidate it. Realm and Application-Id are immutable; only role is writable. proxy is supported for Cx, Sh, S6a/S6d, S13/S13' and SLg only."
+      },
+      "delete": {
+        "operationId": "removeScreeningRole",
+        "summary": "Remove one screening role",
+        "x-required-role": "administrator",
+        "x-audit-required": true,
+        "responses": {
+          "200": {
+            "description": "Configuration change result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "502": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "504": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "description": "Remove one existing item; a missing item returns 404. Requires the quoted global configuration version and synchronized audit-before-effect. Removing a mapping restores the default relay role."
       }
     },
     "/policies/topology-hiding": {
@@ -1881,7 +2446,12 @@
         "operationId": "getTopologyHidingPolicies",
         "summary": "Read topology-hiding policies",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Topology-hiding policy configuration",
@@ -2005,7 +2575,12 @@
         "operationId": "getBackendBindings",
         "summary": "Read backend bindings",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Backend bindings",
@@ -2218,7 +2793,12 @@
         "operationId": "listActiveAlarms",
         "summary": "List active alarms",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Active alarm state",
@@ -2283,7 +2863,12 @@
         "operationId": "listAlarmHistory",
         "summary": "List alarm history",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Alarm history",
@@ -2424,7 +3009,12 @@
         "operationId": "listBackups",
         "summary": "List backup metadata",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Backup metadata",
@@ -2595,7 +3185,12 @@
         "operationId": "getBackup",
         "summary": "View backup metadata",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "responses": {
           "200": {
             "description": "Backup metadata, without key material",
@@ -2790,7 +3385,7 @@
           }
         },
         "x-audit-required": true,
-        "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000\u2013300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1\u2013300,000 ms."
+        "description": "The authenticated actor supplies the owner identity; clients may select only a configured peer, masking mode and bounded duration. Unmasked capture is administrator-only, requires an explicit 1,000–300,000 ms duration and remains subject to audit admission. A masked duration is optional and, when supplied, must be 1–300,000 ms."
       }
     },
     "/captures/{capture_id}": {
@@ -2873,7 +3468,12 @@
         "operationId": "getMetrics",
         "summary": "Scrape Prometheus metrics",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "x-cli-available": false,
         "responses": {
@@ -3480,312 +4080,6 @@
         "x-audit-required": true
       }
     },
-    "/policies/screening/partners": {
-      "get": {
-        "operationId": "listScreeningPartners",
-        "summary": "Read screening partners",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Resource",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScreeningPartners"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      },
-      "post": {
-        "operationId": "addScreeningPartner",
-        "summary": "Add a screening partner",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Partner"
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "replaceScreeningPartners",
-        "summary": "Replace screening partners",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScreeningPartners"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "clearScreeningPartners",
-        "summary": "Clear screening partners",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "description": "Native screening defaults apply and may permit traffic previously denied."
-      }
-    },
-    "/policies/screening/partners/{partner_id}": {
-      "parameters": [
-        {
-          "name": "partner_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 4096
-          }
-        }
-      ],
-      "get": {
-        "operationId": "getScreeningPartner",
-        "summary": "Read one screening partner",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Resource",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Partner"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      },
-      "put": {
-        "operationId": "updateScreeningPartner",
-        "summary": "Replace one screening partner",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Partner"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "removeScreeningPartner",
-        "summary": "Remove one screening partner",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ]
-      }
-    },
     "/backend-bindings/{backend_id}": {
       "parameters": [
         {
@@ -3801,7 +4095,12 @@
         "operationId": "getBackendBinding",
         "summary": "Read one backend binding",
         "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
+        "security": [
+          {
+            "BearerToken": []
+          },
+          {}
+        ],
         "x-audit-required": false,
         "responses": {
           "200": {
@@ -3921,324 +4220,6 @@
         ],
         "description": "Native validation and cold-change rejection remain in force."
       }
-    },
-    "/policies/screening/roles": {
-      "get": {
-        "operationId": "listScreeningRoles",
-        "summary": "Read screening roles",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Resource",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ScreeningRoles"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      },
-      "post": {
-        "operationId": "addScreeningRole",
-        "summary": "Add a screening role",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApplicationRole"
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "operationId": "replaceScreeningRoles",
-        "summary": "Replace screening roles",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScreeningRoles"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "clearScreeningRoles",
-        "summary": "Clear screening roles",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "description": "Native screening defaults apply and may permit traffic previously denied."
-      }
-    },
-    "/policies/screening/roles/{realm}/{application_id}": {
-      "parameters": [
-        {
-          "name": "realm",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 255
-          },
-          "description": "Case-insensitive Diameter realm."
-        },
-        {
-          "name": "application_id",
-          "in": "path",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 1024
-          },
-          "description": "Decimal Application-Id or case-insensitive registered alias."
-        }
-      ],
-      "get": {
-        "operationId": "getScreeningRole",
-        "summary": "Read one screening role",
-        "x-required-role": "viewer",
-        "security": [{"BearerToken": []}, {}],
-        "x-audit-required": false,
-        "responses": {
-          "200": {
-            "description": "Resource",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApplicationRole"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ConfigurationVersion"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "404": {
-            "$ref": "#/components/responses/Problem"
-          }
-        }
-      },
-      "put": {
-        "operationId": "updateScreeningRole",
-        "summary": "Update the role for one realm and Application-Id",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScreeningRoleUpdate"
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "removeScreeningRole",
-        "summary": "Remove one screening role",
-        "x-required-role": "administrator",
-        "x-audit-required": true,
-        "responses": {
-          "200": {
-            "description": "Configuration change result",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeResult"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "403": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "412": {
-            "$ref": "#/components/responses/Problem"
-          },
-          "428": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IfMatch"
-          }
-        ]
-      }
     }
   },
   "components": {
@@ -4328,16 +4309,7 @@
         "content": {
           "application/json": {
             "schema": {
-              "allOf": [
-                {
-                  "$ref": "#/components/schemas/Route"
-                },
-                {
-                  "required": [
-                    "id"
-                  ]
-                }
-              ]
+              "$ref": "#/components/schemas/IdentifiedRoute"
             }
           }
         }
@@ -4377,16 +4349,6 @@
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/Routing"
-            }
-          }
-        }
-      },
-      "Screening": {
-        "required": true,
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Screening"
             }
           }
         }
@@ -4760,7 +4722,8 @@
           "application_id",
           "role"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Immutable normalized realm/Application-Id identity. Role defaults to relay when no mapping exists. proxy is supported only for Cx (16777216), Sh (16777217), S6a/S6d (16777251), S13/S13' (16777252) and SLg (16777255)."
       },
       "AuditEvent": {
         "type": "object",
@@ -5044,7 +5007,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 300000,
-            "description": "Required for unmasked capture; valid range 1000\u2013300000 ms. Optional for masked capture."
+            "description": "Required for unmasked capture; valid range 1000–300000 ms. Optional for masked capture."
           }
         },
         "required": [
@@ -5338,7 +5301,8 @@
                 "peer_id"
               ],
               "additionalProperties": false
-            }
+            },
+            "minItems": 1
           },
           "timeout_ms": {
             "type": "integer",
@@ -5358,7 +5322,8 @@
                   "minimum": 3000,
                   "maximum": 5999
                 },
-                "maxItems": 3000
+                "maxItems": 3000,
+                "uniqueItems": true
               }
             },
             "required": [],
@@ -5366,7 +5331,19 @@
           }
         },
         "required": [],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "peer_id"
+            ]
+          },
+          {
+            "required": [
+              "peers"
+            ]
+          }
+        ]
       },
       "DiameterGlobalMergePatch": {
         "type": "object",
@@ -5593,14 +5570,16 @@
           "id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 1048576
+            "maxLength": 4096,
+            "pattern": "^[^\\u0000]+$",
+            "description": "Exact UTF-8 identity, at most 4096 bytes without NUL; immutable after creation."
           },
           "peer_ids": {
             "type": "array",
             "items": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 1048576
+              "maxLength": 4096
             }
           },
           "inbound_origin_realms": {
@@ -5685,7 +5664,7 @@
           "remove_avps": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/JsonValue"
+              "$ref": "#/components/schemas/ScreeningRemovalRule"
             }
           },
           "origin_node_types": {
@@ -5742,7 +5721,8 @@
             "outbound_destination_realms"
           ]
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Screening policy associated with configured peer ids. Each peer may belong to at most one partner; ids and associations must be unique. References, normalized realm uniqueness and application/command scopes are validated by F10. Empty arrays are valid explicit configuration, not a promise of permissive policy."
       },
       "Peer": {
         "type": "object",
@@ -6123,8 +6103,8 @@
                   "maxLength": 1048576
                 },
                 "minItems": 1,
-                  "uniqueItems": true,
-                  "maxItems": 2
+                "uniqueItems": true,
+                "maxItems": 2
               },
               {
                 "type": "null"
@@ -6141,8 +6121,8 @@
                   "maxLength": 1048576
                 },
                 "minItems": 1,
-                  "uniqueItems": true,
-                  "maxItems": 2
+                "uniqueItems": true,
+                "maxItems": 2
               },
               {
                 "type": "null"
@@ -6556,7 +6536,9 @@
             "type": "array",
             "description": "Distinct enabled peer IDs in the current or candidate configuration when a global change is rejected. Subject to the total response byte limit; oversized diagnostics return an explicit failure, not a truncated list.",
             "uniqueItems": true,
-            "items": {"type": "string"}
+            "items": {
+              "type": "string"
+            }
           },
           "reasons": {
             "type": "array",
@@ -6622,6 +6604,7 @@
       },
       "Route": {
         "type": "object",
+        "description": "Routes are evaluated in order. Within a realm and Application-Id, an unconditional route must follow matched routes. Peer targets must be configured and unique.",
         "properties": {
           "id": {
             "type": "string",
@@ -6675,6 +6658,7 @@
               ],
               "additionalProperties": false
             },
+            "minItems": 1,
             "maxItems": 4
           },
           "timeout_ms": {
@@ -6695,20 +6679,348 @@
                   "minimum": 3000,
                   "maximum": 5999
                 },
-                "maxItems": 3000
+                "maxItems": 3000,
+                "uniqueItems": true
               }
             },
             "required": [],
             "additionalProperties": false
           },
           "match": {
-            "$ref": "#/components/schemas/JsonValue"
+            "$ref": "#/components/schemas/RouteMatch"
           }
         },
         "required": [
           "realm"
         ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "peer_id"
+            ]
+          },
+          {
+            "required": [
+              "peers"
+            ]
+          }
+        ],
+        "dependentRequired": {
+          "match": [
+            "application_id"
+          ]
+        }
+      },
+      "IdentifiedRoute": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Route"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ]
+          }
+        ]
+      },
+      "RoutePage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "maxItems": 100
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          },
+          "default_route": {
+            "$ref": "#/components/schemas/DefaultRoute"
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "next_cursor"
+        ],
         "additionalProperties": false
+      },
+      "RouteMatch": {
+        "description": "A recursive all/any group or predicate. The core enforces at most 32 nodes, depth 8, valid regular expressions and operator-specific values.",
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "all": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RouteMatch"
+                }
+              }
+            },
+            "required": [
+              "all"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "any": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/components/schemas/RouteMatch"
+                }
+              }
+            },
+            "required": [
+              "any"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "$ref": "#/components/schemas/RoutePredicate"
+          }
+        ]
+      },
+      "RoutePredicate": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "vendor_id": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "code": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "vendor_id",
+                    "code"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "operator": {
+            "enum": [
+              "equals",
+              "in",
+              "range",
+              "prefix",
+              "suffix",
+              "regex",
+              "exists",
+              "absent"
+            ]
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "ignore_case": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "operator"
+        ],
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "enum": [
+                    "exists",
+                    "absent"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "value"
+                ]
+              },
+              "properties": {
+                "ignore_case": {
+                  "const": false
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "value"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "const": "equals"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number",
+                    "boolean",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "const": "in"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": [
+                      "string",
+                      "number",
+                      "boolean",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "const": "range"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "ignore_case": {
+                  "const": false
+                },
+                "value": {
+                  "oneOf": [
+                    {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "number"
+                        }
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "enum": [
+                    "prefix",
+                    "suffix",
+                    "regex"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operator": {
+                  "const": "regex"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "maxLength": 256,
+                  "x-max-bytes": 256
+                }
+              }
+            }
+          }
+        ]
       },
       "Routing": {
         "type": "object",
@@ -6734,28 +7046,6 @@
         },
         "required": [
           "routes"
-        ],
-        "additionalProperties": false
-      },
-      "Screening": {
-        "type": "object",
-        "properties": {
-          "partners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Partner"
-            }
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationRole"
-            }
-          }
-        },
-        "required": [
-          "partners",
-          "roles"
         ],
         "additionalProperties": false
       },
@@ -6857,51 +7147,6 @@
             "type": "boolean"
           }
         },
-        "additionalProperties": false
-      },
-      "ScreeningPartners": {
-        "type": "object",
-        "properties": {
-          "partners": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Partner"
-            }
-          }
-        },
-        "required": [
-          "partners"
-        ],
-        "additionalProperties": false
-      },
-      "ScreeningRoleUpdate": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "enum": [
-              "relay",
-              "proxy"
-            ]
-          }
-        },
-        "required": [
-          "role"
-        ],
-        "additionalProperties": false
-      },
-      "ScreeningRoles": {
-        "type": "object",
-        "properties": {
-          "roles": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ApplicationRole"
-            }
-          }
-        },
-        "required": [
-          "roles"
-        ],
         "additionalProperties": false
       },
       "User": {
@@ -7027,6 +7272,318 @@
         "required": [
           "items",
           "active_version",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ScreeningRemovalRule": {
+        "type": "object",
+        "properties": {
+          "application_id": {
+            "$ref": "#/components/schemas/ApplicationId"
+          },
+          "command_code": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 16777215
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            ]
+          },
+          "max_depth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "path": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "vendor_id": {
+                  "type": "integer",
+                  "const": 0
+                },
+                "code": {
+                  "type": "integer",
+                  "const": 301
+                }
+              },
+              "required": [
+                "vendor_id",
+                "code"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "application_id",
+          "command_code",
+          "max_depth",
+          "path"
+        ],
+        "additionalProperties": false,
+        "description": "Only root DRMP (vendor 0, code 301) removal for supported S6a/S6d requests is implemented. Application and command must also be in the partner allowlists. The dictionary must prove DRMP optional; unsupported scopes are rejected by F10."
+      },
+      "PartnerPatch": {
+        "type": "object",
+        "properties": {
+          "peer_ids": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inbound_origin_realms": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outbound_destination_realms": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "applications": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ApplicationId"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "commands": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CommandPermission"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screening_mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "enforce",
+                  "allow_all"
+                ],
+                "description": "Omission infers allow-all only for equal nonempty realm scopes. Explicit enforce checks all allowlists; allow_all bypasses only application and command lists."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "on_reject": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "discard",
+                      "answer",
+                      null
+                    ]
+                  },
+                  "result_code": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 3000,
+                        "maximum": 3999
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 5000,
+                        "maximum": 5999
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remove_avps": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ScreeningRemovalRule"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "origin_node_types": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "origin_host": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "node_type": {
+                      "enum": [
+                        "mme",
+                        "sgsn",
+                        "combined"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "origin_host",
+                    "node_type"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "RFC 7396 partial partner object. Identity is not writable; native validation applies to the merged result."
+      },
+      "ScreeningRolePatch": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "relay",
+                  "proxy"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "description": "RFC 7396 partial role object. Empty object preserves the mapping; null removes the required role and is rejected by native validation."
+      },
+      "ScreeningPartnerPage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/Partner"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "version",
+          "items",
+          "next_cursor"
+        ],
+        "additionalProperties": false
+      },
+      "ScreeningRolePage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ApplicationRole"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "version",
+          "items",
           "next_cursor"
         ],
         "additionalProperties": false

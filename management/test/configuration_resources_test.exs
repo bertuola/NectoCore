@@ -95,6 +95,33 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       end)
     end
 
+    def management_screening_items(collection, limit, cursor) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, {:screening_page, collection})
+        items = state.document[Atom.to_string(collection)]
+        offset = if cursor == :undefined, do: 0, else: elem(cursor, 1)
+        selected = Enum.slice(items, offset, limit)
+
+        next =
+          if offset + length(selected) < length(items),
+            do: offset + length(selected),
+            else: :undefined
+
+        {:ok, %{version: state.version, items: selected, next_offset: next}}
+      end)
+    end
+
+    def management_partner(id) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, :partner_item)
+
+        case Enum.find(state.document["partners"], &(&1["id"] == id)) do
+          nil -> {:error, :not_found}
+          item -> {:ok, %{version: state.version, item: item}}
+        end
+      end)
+    end
+
     def execute_audit(context, effect, timeout),
       do: :opendsc_audit.execute(context, effect, timeout)
 
@@ -111,6 +138,37 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
         reply = Map.get(state, :export, {:ok, JSON.encode!(state.document)})
         next = if state[:advance], do: %{state | version: state.version + 1}, else: state
         {reply, next}
+      end)
+    end
+
+    def management_routes(limit, cursor) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, :route_page)
+        routes = state.document["routes"]
+        offset = if cursor == :undefined, do: 0, else: elem(cursor, 1)
+        items = Enum.slice(routes, offset, limit)
+
+        next =
+          if offset + length(items) < length(routes), do: offset + length(items), else: :undefined
+
+        {:ok,
+         %{
+           version: state.version,
+           items: items,
+           next_offset: next,
+           fields: Map.take(state.document, ["default_route"])
+         }}
+      end)
+    end
+
+    def management_route(id) do
+      Agent.get(__MODULE__, fn state ->
+        send(state.observer, :route_item)
+
+        case Enum.find(state.document["routes"], &(&1["id"] == id)) do
+          nil -> {:error, :not_found}
+          route -> {:ok, %{version: state.version, route: route}}
+        end
       end)
     end
 
@@ -994,8 +1052,6 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
 
   test "registered configuration reads expose only their fields and a strong version ETag" do
     for {path, fields} <- [
-          {"/v1/routes", ~w(routes default_route)},
-          {"/v1/policies/screening", ~w(partners roles)},
           {"/v1/backend-bindings", ~w(backends)}
         ] do
       reply = peer_request(:get, path)
@@ -1010,11 +1066,61 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     refute_received {:update, _, _, _}
   end
 
+  test "route reads do not depend on complete configuration exports" do
+    route = %{"id" => "example", "realm" => "example.net", "peer_id" => "existing"}
+
+    Agent.update(Provider, fn state ->
+      state
+      |> Map.put(:export, {:error, :response_too_large})
+      |> put_in([:document, "routes"], [route])
+    end)
+
+    reply = peer_request(:get, "/v1/routes")
+    assert reply.status == 200
+
+    assert %{"items" => [^route], "version" => 5, "default_route" => _} =
+             JSON.decode!(reply.resp_body)
+
+    item = peer_request(:get, "/v1/routes/example")
+    assert item.status == 200
+    assert JSON.decode!(item.resp_body) == route
+    assert_received :route_page
+    assert_received :route_item
+    refute_received {:export, _}
+  end
+
+  test "screening collection and partner reads do not export unrelated configuration" do
+    partner = %{"id" => "p1", "on_reject" => %{"action" => "discard"}}
+    role = %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
+
+    Agent.update(Provider, fn state ->
+      state
+      |> Map.put(:export, {:error, :response_too_large})
+      |> put_in([:document, "partners"], [partner])
+      |> put_in([:document, "roles"], [role])
+    end)
+
+    for {collection, item} <- [{"partners", partner}, {"roles", role}] do
+      response = peer_request(:get, "/v1/policies/screening/" <> collection)
+      assert response.status == 200
+
+      assert JSON.decode!(response.resp_body) == %{
+               "items" => [item],
+               "version" => 5,
+               "next_cursor" => nil
+             }
+    end
+
+    response = peer_request(:get, "/v1/policies/screening/partners/p1")
+    assert response.status == 200
+    assert JSON.decode!(response.resp_body) == partner
+    assert get_resp_header(response, "etag") == [~s("5")]
+    refute_received {:export, _}
+    refute_received :history
+  end
+
   test "registered configuration replacements enforce roles, envelopes and F10 versions" do
     for {path, operation, fields} <- [
-          {"/v1/routes", "replaceRoutes", %{"routes" => []}},
-          {"/v1/policies/screening", "replaceScreeningPolicies",
-           %{"partners" => [], "roles" => []}},
           {"/v1/backend-bindings", "replaceBackendBindings", %{"backends" => []}}
         ] do
       Agent.update(Provider, &%{&1 | version: 5})
@@ -1123,8 +1229,8 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   defp response(resource, token, body, precondition \\ [{"if-match", ~s("5")}]) do
     operation =
       %{
-        routes: "replaceRoutes",
-        screening: "replaceScreeningPolicies",
+        routes: "patchConfiguration",
+        screening: "patchConfiguration",
         backends: "replaceBackendBindings",
         topology: "replaceTopologyHidingPolicies"
       }[resource]

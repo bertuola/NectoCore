@@ -29,7 +29,7 @@ defmodule OpenDSC.Management.Pagination do
 
       cursor =
         if next < length(items),
-          do: Base.url_encode64(JSON.encode!(%{version: version, offset: next}), padding: false),
+          do: cursor(version, next),
           else: nil
 
       {:ok, %{version: version, items: selected, next_cursor: cursor}}
@@ -38,6 +38,29 @@ defmodule OpenDSC.Management.Pagination do
       {:error, _} = failure -> failure
     end
   end
+
+  @doc "Encode a source version and positive offset as an opaque continuation."
+  def cursor(version, offset)
+      when is_integer(version) and version > 0 and is_integer(offset) and offset > 0,
+      do: Base.url_encode64(JSON.encode!(%{version: version, offset: offset}), padding: false)
+
+  @doc "Translate a validated continuation to the native manager's version/offset pair."
+  def native_cursor(nil), do: :undefined
+  def native_cursor(%{"version" => version, "offset" => offset}), do: {version, offset}
+
+  @doc "Validate and present a bounded native page without inventing missing results."
+  def native_page(%{version: version, items: items, next_offset: next}, limit)
+      when is_integer(version) and version > 0 and is_list(items) and length(items) <= limit do
+    if Enum.all?(items, &is_map/1) and
+         (next in [nil, :undefined] or (is_integer(next) and next > 0)) do
+      cursor = if is_integer(next), do: cursor(version, next), else: nil
+      {:ok, %{version: version, items: items, next_cursor: cursor}}
+    else
+      {:error, :invalid_response}
+    end
+  end
+
+  def native_page(_, _), do: {:error, :invalid_response}
 
   defp offset(nil, _), do: {:ok, 0}
   defp offset(%{"version" => version, "offset" => offset}, version), do: {:ok, offset}

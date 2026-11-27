@@ -142,6 +142,50 @@ defmodule OpenDSC.Management.ParityTest do
       )
     end
 
+    def management_routes(limit, cursor) do
+      state_result({:management_routes, limit, cursor}, fn state ->
+        {:ok,
+         %{
+           version: state.version,
+           items: state.configuration["routes"],
+           next_offset: :undefined,
+           fields: Map.take(state.configuration, ["default_route"])
+         }}
+        |> then(&{&1, state})
+      end)
+    end
+
+    def management_route(id) do
+      state_result({:management_route, id}, fn state ->
+        reply =
+          case Enum.find(state.configuration["routes"], &(&1["id"] == id)) do
+            nil -> {:error, :not_found}
+            route -> {:ok, %{version: state.version, route: route}}
+          end
+
+        {reply, state}
+      end)
+    end
+
+    def management_screening_items(collection, limit, cursor) do
+      state_result({:management_screening_items, collection, limit, cursor}, fn state ->
+        items = state.configuration[Atom.to_string(collection)]
+        {{:ok, %{version: state.version, items: items, next_offset: :undefined}}, state}
+      end)
+    end
+
+    def management_partner(id) do
+      state_result({:management_partner, id}, fn state ->
+        reply =
+          case Enum.find(state.configuration["partners"], &(&1["id"] == id)) do
+            nil -> {:error, :not_found}
+            item -> {:ok, %{version: state.version, item: item}}
+          end
+
+        {reply, state}
+      end)
+    end
+
     def update_configuration(version, operation, actor) do
       state_result({:update_configuration, version, operation, actor}, fn state ->
         if match?({:replace, %{"backends" => [_ | _]}}, operation) do
@@ -170,6 +214,12 @@ defmodule OpenDSC.Management.ParityTest do
 
               {:rotate_token, _token_id} ->
                 issued(version, "matrix-user", "matrix-rotated-token")
+
+              {:add_role, role} ->
+                {:ok, result} = applied(version)
+
+                {:ok,
+                 Map.merge(result, %{role_realm: role["realm"], role_application_id: 16_777_251})}
 
               _ ->
                 applied(version)
@@ -597,7 +647,6 @@ defmodule OpenDSC.Management.ParityTest do
        do: %{"schema_version" => 1, "peers" => [@peer]}
 
   defp request_body("patchConfiguration", :stdin), do: %{"roles" => []}
-  defp request_body("replaceRoutes", :stdin), do: %{"routes" => []}
 
   defp request_body(operation, :stdin) when operation in ~w(addRoute updateRoute),
     do: %{"id" => "matrix-route", "realm" => "example.net", "peers" => ["matrix-peer"]}
@@ -606,14 +655,10 @@ defmodule OpenDSC.Management.ParityTest do
        when operation in ~w(addScreeningPartner updateScreeningPartner),
        do: %{"id" => "matrix-partner", "origin_host" => "peer.example.net"}
 
-  defp request_body("replaceScreeningPartners", :stdin), do: %{"partners" => []}
-  defp request_body("replaceScreeningRoles", :stdin), do: %{"roles" => []}
-
   defp request_body("addScreeningRole", :stdin),
     do: %{"realm" => "example.net", "application_id" => "s6a", "role" => "relay"}
 
   defp request_body("updateScreeningRole", :stdin), do: %{"role" => "relay"}
-  defp request_body("replaceScreeningPolicies", :stdin), do: %{"partners" => [], "roles" => []}
 
   defp request_body("replaceBackendBindings", :stdin) do
     %{
