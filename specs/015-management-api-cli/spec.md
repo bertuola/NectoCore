@@ -41,6 +41,18 @@ semantics. All writes retain `If-Match`, manager-owned whole-candidate validatio
 administrator authorization and synchronized audit, preserving credential
 authority and excluding bootstrap settings.
 
+**API reference refinement**: The public read-only `/redoc` reference uses a
+pinned, integrity-checked ReDoc CE renderer with responsive three-panel
+navigation, synchronized menu navigation and scrolling, native light/dark
+controls and CSS-variable theming. The initial color mode follows the system
+preference unless the reader has selected a mode. Every OpenAPI operation
+belongs to exactly one documented tag, and every tag appears exactly once in
+the high-level `x-tagGroups` sidebar; no operation is hidden or duplicated.
+Renderer telemetry is disabled. Authentication and API behavior are unchanged;
+Swagger retains its existing renderer configuration. Upgrade class: management
+restart after rebuilding the embedded documentation; no core state or
+persisted-format migration.
+
 **Input**: User description: "Add a management interface for operators: a REST API and a command-line tool covering peers (list with live status, add, remove), the routing table, screening and topology-hiding policies, backend bindings, configuration versions (list, view, roll back), alarms (list active, view history, acknowledge), backup and restore, and liveness and readiness. All changes go through the core's configuration manager, so validation, rollback, persistence and logging behave exactly as in F10. Cold changes are reported as requiring a restart. Access requires authentication with a per-user token over TLS and is authorized by role: viewer (read only), operator (acknowledge alarms, start packet captures, roll back to a previous configuration) and administrator (all changes, unmasked captures, key operations). Every change and every privileged action is written to an audit log (who, what, when, configuration version, result). The API is described by an OpenAPI document and returns errors as problem details. Log events: management request (user, role, operation, result), authorization denied. Alarm: none new. Acceptance: every operation available through the core's Erlang API is available through REST and the CLI with the same results; each role can perform exactly its permitted operations; every change appears in the audit log."
 
 ## Clarifications

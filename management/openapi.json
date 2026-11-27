@@ -26,9 +26,131 @@
       "BearerToken": []
     }
   ],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "Read node liveness and management readiness."
+    },
+    {
+      "name": "Metrics",
+      "description": "Read the node's Prometheus metrics."
+    },
+    {
+      "name": "Alarms",
+      "description": "Inspect active alarms and alarm history, and acknowledge alarms."
+    },
+    {
+      "name": "Captures",
+      "description": "Start and stop bounded packet captures when the capture provider is available."
+    },
+    {
+      "name": "Peer configuration",
+      "description": "Create, inspect, patch and remove configured Diameter peers."
+    },
+    {
+      "name": "Peer status",
+      "description": "Inspect live peer status and change peer administrative state."
+    },
+    {
+      "name": "Routes",
+      "description": "Manage realm and application routing entries."
+    },
+    {
+      "name": "Screening partners",
+      "description": "Manage partner screening allowlists and removal rules."
+    },
+    {
+      "name": "Screening roles",
+      "description": "Manage relay and proxy roles by realm and application."
+    },
+    {
+      "name": "Topology hiding",
+      "description": "Manage global topology-hiding settings and per-peer policies."
+    },
+    {
+      "name": "Backend bindings",
+      "description": "Manage application-to-backend bindings."
+    },
+    {
+      "name": "Configuration",
+      "description": "Read, replace, apply or merge-patch the current operational configuration."
+    },
+    {
+      "name": "Global settings",
+      "description": "Read and update global Diameter identity, vendor and timer settings."
+    },
+    {
+      "name": "Configuration history",
+      "description": "Inspect configuration versions and roll back to a previous version."
+    },
+    {
+      "name": "Backups",
+      "description": "List, create, inspect and restore configuration backups."
+    },
+    {
+      "name": "Users",
+      "description": "List management users and change their roles."
+    },
+    {
+      "name": "Tokens",
+      "description": "Issue, rotate and revoke management bearer tokens."
+    },
+    {
+      "name": "Keys",
+      "description": "Inspect key metadata and request key rotation when the provider is available."
+    },
+    {
+      "name": "Audit",
+      "description": "Read bounded management audit history."
+    }
+  ],
+  "x-tagGroups": [
+    {
+      "name": "Operations",
+      "tags": [
+        "Health",
+        "Metrics",
+        "Alarms",
+        "Captures"
+      ]
+    },
+    {
+      "name": "Diameter configuration",
+      "tags": [
+        "Peer configuration",
+        "Peer status",
+        "Routes",
+        "Screening partners",
+        "Screening roles",
+        "Topology hiding",
+        "Backend bindings"
+      ]
+    },
+    {
+      "name": "Configuration and recovery",
+      "tags": [
+        "Configuration",
+        "Global settings",
+        "Configuration history",
+        "Backups"
+      ]
+    },
+    {
+      "name": "Security and audit",
+      "tags": [
+        "Users",
+        "Tokens",
+        "Keys",
+        "Audit"
+      ]
+    }
+  ],
   "paths": {
     "/health/live": {
       "get": {
+        "tags": [
+          "Health"
+        ],
         "operationId": "getLiveness",
         "summary": "Read node liveness",
         "x-required-role": "viewer",
@@ -91,6 +213,9 @@
     },
     "/health/ready": {
       "get": {
+        "tags": [
+          "Health"
+        ],
         "operationId": "getReadiness",
         "summary": "Read node readiness",
         "x-required-role": "viewer",
@@ -153,6 +278,9 @@
     },
     "/configuration/versions": {
       "get": {
+        "tags": [
+          "Configuration history"
+        ],
         "operationId": "listConfigurationVersions",
         "summary": "List retained configuration versions",
         "x-required-role": "viewer",
@@ -234,6 +362,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Configuration history"
+        ],
         "operationId": "getConfigurationVersion",
         "summary": "View a retained configuration version",
         "x-required-role": "viewer",
@@ -296,6 +427,9 @@
     },
     "/configuration/rollback": {
       "post": {
+        "tags": [
+          "Configuration history"
+        ],
         "operationId": "rollbackConfiguration",
         "summary": "Roll back through the configuration manager as a new configuration version",
         "x-required-role": "operator",
@@ -381,6 +515,9 @@
     },
     "/configuration": {
       "get": {
+        "tags": [
+          "Configuration"
+        ],
         "operationId": "getConfiguration",
         "summary": "Read current public operational configuration",
         "x-required-role": "viewer",
@@ -440,6 +577,9 @@
         }
       },
       "put": {
+        "tags": [
+          "Configuration"
+        ],
         "operationId": "replaceConfiguration",
         "summary": "Replace public operational configuration",
         "x-required-role": "administrator",
@@ -510,6 +650,9 @@
         "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
       },
       "post": {
+        "tags": [
+          "Configuration"
+        ],
         "operationId": "applyConfiguration",
         "summary": "Apply complete public operational configuration as a new version",
         "x-required-role": "administrator",
@@ -580,6 +723,9 @@
         "description": "Administrator-only, audited and atomic against If-Match. Existing credential authority is preserved; bootstrap, management_users and publication metadata are not writable. Native validation, warm compensation and cold restart-required rejection apply to the complete candidate. Changes to screening may permit previously denied traffic."
       },
       "patch": {
+        "tags": [
+          "Configuration"
+        ],
         "operationId": "patchConfiguration",
         "summary": "Merge-patch current public operational configuration",
         "x-required-role": "administrator",
@@ -655,6 +801,9 @@
     },
     "/configuration/global": {
       "get": {
+        "tags": [
+          "Global settings"
+        ],
         "operationId": "getGlobalConfiguration",
         "summary": "Read Diameter global configuration",
         "x-required-role": "viewer",
@@ -715,6 +864,9 @@
         "x-cli-available": false
       },
       "put": {
+        "tags": [
+          "Global settings"
+        ],
         "operationId": "replaceGlobalConfiguration",
         "summary": "Replace Diameter global configuration",
         "x-required-role": "administrator",
@@ -786,6 +938,9 @@
         "x-cli-available": false
       },
       "patch": {
+        "tags": [
+          "Global settings"
+        ],
         "operationId": "patchGlobalConfiguration",
         "summary": "Merge patch Diameter global configuration",
         "x-required-role": "administrator",
@@ -862,6 +1017,9 @@
     },
     "/peers": {
       "get": {
+        "tags": [
+          "Peer configuration"
+        ],
         "operationId": "getPeerConfigurations",
         "summary": "List peer configurations",
         "x-required-role": "viewer",
@@ -925,6 +1083,9 @@
         ]
       },
       "post": {
+        "tags": [
+          "Peer configuration"
+        ],
         "operationId": "createPeerConfiguration",
         "summary": "Create one disabled peer configuration",
         "x-required-role": "administrator",
@@ -1008,6 +1169,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Peer configuration"
+        ],
         "operationId": "getPeerConfiguration",
         "summary": "Read one complete peer configuration",
         "x-required-role": "viewer",
@@ -1067,6 +1231,9 @@
         }
       },
       "patch": {
+        "tags": [
+          "Peer configuration"
+        ],
         "operationId": "patchPeerConfiguration",
         "summary": "Merge-patch one existing peer configuration",
         "x-required-role": "administrator",
@@ -1134,6 +1301,9 @@
         "description": "RFC 7396 merge patch of an existing disabled peer configuration. Identity is immutable. Administrative state is changed only through PATCH /peers/{peer_id}/status. Null removes optional configuration fields."
       },
       "delete": {
+        "tags": [
+          "Peer configuration"
+        ],
         "operationId": "removePeer",
         "summary": "Remove a peer through the configuration manager",
         "x-required-role": "administrator",
@@ -1197,6 +1367,9 @@
     },
     "/peers/status": {
       "get": {
+        "tags": [
+          "Peer status"
+        ],
         "operationId": "listPeerStatuses",
         "summary": "List peer configuration and live status",
         "x-required-role": "viewer",
@@ -1262,6 +1435,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Peer status"
+        ],
         "operationId": "getPeerStatus",
         "summary": "Read peer administrative and live status",
         "x-required-role": "viewer",
@@ -1317,6 +1493,9 @@
         "description": "Current administrative and live state. Live state can change independently of configuration; no configuration-version ETag is returned. Read the peer configuration to obtain an If-Match version."
       },
       "patch": {
+        "tags": [
+          "Peer status"
+        ],
         "operationId": "setPeerAdministrativeState",
         "summary": "Enable or disable a peer",
         "x-required-role": "administrator",
@@ -1393,6 +1572,9 @@
     },
     "/routes": {
       "get": {
+        "tags": [
+          "Routes"
+        ],
         "operationId": "getRoutes",
         "summary": "Read a page of routing configuration",
         "description": "Routes are returned in precedence order, with the default route when configured. Cursors are bound to the configuration version; a stale cursor returns 412. Use the response version as a quoted If-Match for writes. No ETag is returned for pages.",
@@ -1465,6 +1647,9 @@
         "x-audit-required": false
       },
       "post": {
+        "tags": [
+          "Routes"
+        ],
         "operationId": "addRoute",
         "summary": "Append an identified route",
         "description": "Appends at the end of the routing table. The ID must be unique; a duplicate returns 409. Peer targets must exist. Route order affects matching precedence.",
@@ -1559,6 +1744,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Routes"
+        ],
         "operationId": "getRoute",
         "summary": "Read one identified route",
         "x-required-role": "viewer",
@@ -1603,6 +1791,9 @@
         }
       },
       "put": {
+        "tags": [
+          "Routes"
+        ],
         "operationId": "updateRoute",
         "summary": "Replace one identified route without reordering it",
         "description": "The body id must equal route_id. A missing route returns 404. The route retains its precedence position.",
@@ -1675,6 +1866,9 @@
         }
       },
       "delete": {
+        "tags": [
+          "Routes"
+        ],
         "operationId": "removeRoute",
         "summary": "Remove one identified route",
         "description": "Removes the identified route without changing the default route. A missing route returns 404.",
@@ -1737,6 +1931,9 @@
     },
     "/policies/screening/partners": {
       "get": {
+        "tags": [
+          "Screening partners"
+        ],
         "operationId": "listScreeningPartners",
         "summary": "Read screening partners",
         "x-required-role": "viewer",
@@ -1794,6 +1991,9 @@
         "description": "Read a bounded page in stored configuration order. The version binds the page and continuation to one configuration generation. Quote version in If-Match for writes; a stale cursor returns 412. This is configured policy, not effective runtime status."
       },
       "post": {
+        "tags": [
+          "Screening partners"
+        ],
         "operationId": "addScreeningPartner",
         "summary": "Add a screening partner",
         "x-required-role": "administrator",
@@ -1889,6 +2089,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Screening partners"
+        ],
         "operationId": "getScreeningPartner",
         "summary": "Read one screening partner",
         "x-required-role": "viewer",
@@ -1943,6 +2146,9 @@
         "description": "Read one configured item with a strong global configuration-version ETag."
       },
       "patch": {
+        "tags": [
+          "Screening partners"
+        ],
         "operationId": "updateScreeningPartner",
         "summary": "Merge-patch one screening partner",
         "x-required-role": "administrator",
@@ -2019,6 +2225,9 @@
         "description": "RFC 7396 JSON Merge Patch. Omitted fields are preserved, objects merge recursively, arrays replace in full, and null removes a member. Identity fields are not writable. The complete candidate is validated and published atomically by F10 after synchronized audit admission. Removing a required field is rejected with 422. If-Match requires the quoted global configuration version; unrelated configuration changes invalidate it. Partner id is immutable. Changes may permit previously denied traffic. allow_all bypasses application/command allowlists, not realm checks. Omitted screening_mode infers allow_all only for equal nonempty realm scopes."
       },
       "delete": {
+        "tags": [
+          "Screening partners"
+        ],
         "operationId": "removeScreeningPartner",
         "summary": "Remove one screening partner",
         "x-required-role": "administrator",
@@ -2084,6 +2293,9 @@
     },
     "/policies/screening/roles": {
       "get": {
+        "tags": [
+          "Screening roles"
+        ],
         "operationId": "listScreeningRoles",
         "summary": "Read screening roles",
         "x-required-role": "viewer",
@@ -2141,6 +2353,9 @@
         "description": "Read a bounded page in stored configuration order. The version binds the page and continuation to one configuration generation. Quote version in If-Match for writes; a stale cursor returns 412. This is configured policy, not effective runtime status."
       },
       "post": {
+        "tags": [
+          "Screening roles"
+        ],
         "operationId": "addScreeningRole",
         "summary": "Add a screening role",
         "x-required-role": "administrator",
@@ -2248,6 +2463,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Screening roles"
+        ],
         "operationId": "getScreeningRole",
         "summary": "Read one screening role",
         "x-required-role": "viewer",
@@ -2302,6 +2520,9 @@
         "description": "Read one configured item with a strong global configuration-version ETag. Realm matching is case-insensitive; Application-Id accepts decimal values or registered aliases. These spellings identify the same mapping; canonical links use the normalized realm and decimal Application-Id."
       },
       "patch": {
+        "tags": [
+          "Screening roles"
+        ],
         "operationId": "updateScreeningRole",
         "summary": "Merge-patch one screening role",
         "x-required-role": "administrator",
@@ -2378,6 +2599,9 @@
         "description": "RFC 7396 JSON Merge Patch. Omitted fields are preserved, objects merge recursively, arrays replace in full, and null removes a member. Identity fields are not writable. The complete candidate is validated and published atomically by F10 after synchronized audit admission. Removing a required field is rejected with 422. If-Match requires the quoted global configuration version; unrelated configuration changes invalidate it. Realm and Application-Id are immutable; only role is writable. proxy is supported for Cx, Sh, S6a/S6d, S13/S13' and SLg only."
       },
       "delete": {
+        "tags": [
+          "Screening roles"
+        ],
         "operationId": "removeScreeningRole",
         "summary": "Remove one screening role",
         "x-required-role": "administrator",
@@ -2443,6 +2667,9 @@
     },
     "/policies/topology-hiding": {
       "get": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "getTopologyHidingPolicies",
         "summary": "Read global topology-hiding settings",
         "x-required-role": "viewer",
@@ -2494,6 +2721,9 @@
         "description": "Retention and resolution-alarm settings only; peer policies have separate resources. The ETag is the strong global configuration version."
       },
       "patch": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "patchTopologyHidingSettings",
         "summary": "Merge-patch global topology-hiding settings",
         "x-required-role": "administrator",
@@ -2569,6 +2799,9 @@
     },
     "/policies/topology-hiding/peers": {
       "get": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "listTopologyHidingPeers",
         "summary": "List topology-hiding peer policies",
         "x-required-role": "viewer",
@@ -2626,6 +2859,9 @@
         "description": "Bounded page in canonical peer-ID order. Cursors are bound to the global configuration version; stale cursors return 412. These are configured policies, not effective runtime status."
       },
       "post": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "addTopologyHidingPeer",
         "summary": "Create a topology-hiding peer policy",
         "x-required-role": "administrator",
@@ -2709,6 +2945,9 @@
     },
     "/policies/topology-hiding/peers/{peer_id}": {
       "get": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "getTopologyHidingPeer",
         "summary": "Read one topology-hiding peer policy",
         "x-required-role": "viewer",
@@ -2768,6 +3007,9 @@
         ]
       },
       "patch": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "patchTopologyHidingPeer",
         "summary": "Merge-patch a topology-hiding peer policy",
         "x-required-role": "administrator",
@@ -2847,6 +3089,9 @@
         "description": "RFC 7396 patch with immutable peer_id. Application aliases normalize before merging: s6a, s6d and 16777251 address one application; duplicate normalized keys are rejected. Arrays replace; null removes optional fields. Removing required fields fails validation. Provider/key-ring absence prevents activation (503); active command selectors remain unsupported (503/unsupported_capability)."
       },
       "delete": {
+        "tags": [
+          "Topology hiding"
+        ],
         "operationId": "removeTopologyHidingPeer",
         "summary": "Delete one topology-hiding peer policy",
         "x-required-role": "administrator",
@@ -2915,6 +3160,9 @@
     },
     "/backend-bindings": {
       "get": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "getBackendBindings",
         "summary": "Read backend bindings",
         "x-required-role": "viewer",
@@ -2980,6 +3228,9 @@
         "x-audit-required": false
       },
       "put": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "replaceBackendBindings",
         "summary": "Replace backend bindings through the configuration manager",
         "x-required-role": "administrator",
@@ -3043,6 +3294,9 @@
         "description": "Native validation and cold-change rejection remain in force."
       },
       "delete": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "clearBackendBindings",
         "summary": "Clear backend bindings",
         "description": "Native validation and cold-change rejection remain in force.",
@@ -3082,6 +3336,9 @@
         }
       },
       "post": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "addBackendBinding",
         "summary": "Add a backend binding",
         "x-required-role": "administrator",
@@ -3133,6 +3390,9 @@
     },
     "/alarms/active": {
       "get": {
+        "tags": [
+          "Alarms"
+        ],
         "operationId": "listActiveAlarms",
         "summary": "List active alarms",
         "x-required-role": "viewer",
@@ -3203,6 +3463,9 @@
     },
     "/alarms/history": {
       "get": {
+        "tags": [
+          "Alarms"
+        ],
         "operationId": "listAlarmHistory",
         "summary": "List alarm history",
         "x-required-role": "viewer",
@@ -3293,6 +3556,9 @@
         }
       ],
       "post": {
+        "tags": [
+          "Alarms"
+        ],
         "operationId": "acknowledgeAlarm",
         "summary": "Acknowledge an eligible alarm",
         "x-required-role": "operator",
@@ -3349,6 +3615,9 @@
     },
     "/backups": {
       "get": {
+        "tags": [
+          "Backups"
+        ],
         "operationId": "listBackups",
         "summary": "List backup metadata",
         "x-required-role": "viewer",
@@ -3417,6 +3686,9 @@
         ]
       },
       "post": {
+        "tags": [
+          "Backups"
+        ],
         "operationId": "createBackup",
         "summary": "Create a backup through the backup service",
         "x-required-role": "administrator",
@@ -3525,6 +3797,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Backups"
+        ],
         "operationId": "getBackup",
         "summary": "View backup metadata",
         "x-required-role": "viewer",
@@ -3601,6 +3876,9 @@
         }
       ],
       "post": {
+        "tags": [
+          "Backups"
+        ],
         "operationId": "restoreBackup",
         "summary": "Restore a backup through the backup service",
         "x-required-role": "administrator",
@@ -3662,6 +3940,9 @@
     },
     "/captures": {
       "post": {
+        "tags": [
+          "Captures"
+        ],
         "operationId": "startCapture",
         "summary": "Start a packet capture",
         "x-required-role": "operator",
@@ -3747,6 +4028,9 @@
         }
       ],
       "delete": {
+        "tags": [
+          "Captures"
+        ],
         "operationId": "stopCapture",
         "summary": "Stop an authorized packet capture",
         "x-required-role": "operator",
@@ -3808,6 +4092,9 @@
     },
     "/metrics": {
       "get": {
+        "tags": [
+          "Metrics"
+        ],
         "operationId": "getMetrics",
         "summary": "Scrape Prometheus metrics",
         "x-required-role": "viewer",
@@ -3848,6 +4135,9 @@
     },
     "/tokens": {
       "post": {
+        "tags": [
+          "Tokens"
+        ],
         "operationId": "createToken",
         "summary": "Create a user token; raw value is returned once",
         "x-required-role": "administrator",
@@ -3959,6 +4249,9 @@
         }
       ],
       "delete": {
+        "tags": [
+          "Tokens"
+        ],
         "operationId": "revokeToken",
         "summary": "Revoke a token through the configuration manager",
         "x-required-role": "administrator",
@@ -4032,6 +4325,9 @@
         }
       ],
       "post": {
+        "tags": [
+          "Tokens"
+        ],
         "operationId": "rotateToken",
         "summary": "Rotate a token through the configuration manager; raw value is returned once",
         "x-required-role": "administrator",
@@ -4100,6 +4396,9 @@
     },
     "/users": {
       "get": {
+        "tags": [
+          "Users"
+        ],
         "operationId": "listManagementUsers",
         "summary": "List users and assigned roles without token material",
         "x-required-role": "administrator",
@@ -4176,6 +4475,9 @@
         }
       ],
       "put": {
+        "tags": [
+          "Users"
+        ],
         "operationId": "changeUserRole",
         "summary": "Change a user's role through the configuration manager",
         "x-required-role": "administrator",
@@ -4260,6 +4562,9 @@
     },
     "/keys": {
       "get": {
+        "tags": [
+          "Keys"
+        ],
         "operationId": "listKeyMetadata",
         "summary": "List supported key metadata without returning key material",
         "x-required-role": "administrator",
@@ -4308,6 +4613,9 @@
     },
     "/keys/rotate": {
       "post": {
+        "tags": [
+          "Keys"
+        ],
         "operationId": "rotateKey",
         "summary": "Invoke a supported key-rotation operation",
         "x-required-role": "administrator",
@@ -4361,6 +4669,9 @@
     },
     "/audit": {
       "get": {
+        "tags": [
+          "Audit"
+        ],
         "operationId": "listAuditHistory",
         "summary": "Read the dedicated audit stream",
         "x-required-role": "administrator",
@@ -4435,6 +4746,9 @@
         }
       ],
       "get": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "getBackendBinding",
         "summary": "Read one backend binding",
         "x-required-role": "viewer",
@@ -4476,6 +4790,9 @@
         }
       },
       "put": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "updateBackendBinding",
         "summary": "Replace one backend binding",
         "x-required-role": "administrator",
@@ -4525,6 +4842,9 @@
         "description": "Native validation and cold-change rejection remain in force."
       },
       "delete": {
+        "tags": [
+          "Backend bindings"
+        ],
         "operationId": "removeBackendBinding",
         "summary": "Remove one backend binding",
         "x-required-role": "administrator",

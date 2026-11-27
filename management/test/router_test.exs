@@ -64,7 +64,10 @@ defmodule OpenDSC.Management.RouterTest do
       assert get_resp_header(response, "x-content-type-options") == ["nosniff"]
       assert get_resp_header(response, "referrer-policy") == ["no-referrer"]
       assert response.resp_body =~ ~s(spec-url="/openapi.json")
-      assert response.resp_body =~ "redoc@2.5.0/bundles/redoc.standalone.js"
+      assert response.resp_body =~ ~s(layout="three-panel")
+      assert response.resp_body =~ ~s(disable-telemetry="true")
+      assert response.resp_body =~ ~s(<script type="module")
+      assert response.resp_body =~ "redoc@3.2.0/bundles/redoc.standalone.js"
     end
   end
 

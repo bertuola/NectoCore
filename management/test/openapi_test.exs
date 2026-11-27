@@ -18,6 +18,28 @@ defmodule OpenDSC.Management.OpenAPITest do
     {:ok, document: @canonical |> File.read!() |> JSON.decode!()}
   end
 
+  test "every operation appears exactly once in the grouped API reference", %{document: document} do
+    tags = Map.fetch!(document, "tags")
+    tag_names = Enum.map(tags, & &1["name"])
+    groups = Map.fetch!(document, "x-tagGroups")
+    grouped_tags = Enum.flat_map(groups, & &1["tags"])
+
+    assert tags != []
+    assert Enum.all?(tags, &(is_binary(&1["description"]) and &1["description"] != ""))
+    assert Enum.all?(groups, &(is_binary(&1["name"]) and &1["tags"] != []))
+    assert length(tag_names) == length(Enum.uniq(tag_names))
+    assert Enum.sort(grouped_tags) == Enum.sort(tag_names)
+
+    used_tags =
+      for operation <- operations(document) do
+        assert [tag] = operation["tags"]
+        assert tag in grouped_tags
+        tag
+      end
+
+    assert Enum.sort(Enum.uniq(used_tags)) == Enum.sort(tag_names)
+  end
+
   test "peer schema describes the peer-local port rather than a listener reference", %{
     document: document
   } do
