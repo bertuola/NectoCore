@@ -179,6 +179,14 @@ metadata already say `0.1.0`; this does not mean that `v0.1.0` has been tagged
 or published. The first release is `v0.1.0`, covering the accepted F1 and F2
 revision on protected `main`.
 
+During Build, a tag may initiate release verification but remains an unverified
+candidate, not an accepted release. The verification job, dependency
+inventories, and CycloneDX SBOM must succeed for that exact tag and commit
+before the publication job creates a draft or publishes artifacts. The
+publication job's own checks also apply; failed, incomplete, or unavailable
+checks block publication. Pushing a tag starts the existing workflow and may
+publish a release automatically after verification.
+
 The tag workflow verifies that the exact tag revision is reachable from
 `origin/main`, that tag, application, and relx versions agree, and that the
 strict pinned toolchain and required validation succeed. It builds on pinned

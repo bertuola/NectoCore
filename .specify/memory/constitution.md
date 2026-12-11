@@ -334,6 +334,15 @@ Blocking: fails the fast tier and prevents merging. Nightly report: runs in the 
 tier; failures are reviewed but do not block. At release tag: runs in the release tier and
 blocks the tag.
 
+At release publication (Build only): a tag may be created and pushed to initiate release
+verification, but the tag is an unverified candidate, not an accepted release. The existing
+release workflow's verification job and the required dependency inventories and CycloneDX
+SBOM must succeed for the exact tag and commit before the workflow's publication job
+creates a release draft or publishes artifacts. The publication job's own verification
+checks also apply. A failed, incomplete or unavailable check blocks publication.
+Tags must not be moved or overwritten; a correction uses a new revision and appropriate
+new tag. This Build-only rule does not relax gates marked at release tag in later phases.
+
 | Gate | Build | Harden | Operate |
 |---|---|---|---|
 | fmt, compile with warnings as errors, xref | blocking | blocking | blocking |
@@ -346,8 +355,8 @@ blocks the tag.
 | Log-event and alarm catalogue staleness | nightly report | blocking | blocking |
 | README and roadmap consistency check | nightly report | nightly report | blocking |
 | Dependency audits (OSV, Hex) | nightly report | blocking | blocking |
-| Dependency inventories and CycloneDX SBOM | at release tag | at release tag | blocking |
-| Release verification workflow | at release tag | at release tag | at release tag |
+| Dependency inventories and CycloneDX SBOM | at release publication | at release tag | blocking |
+| Release verification workflow | at release publication | at release tag | at release tag |
 | Hot-upgrade test, N to N+1 and back under synthetic traffic | not required | at release tag | blocking |
 | Pull requests and protected main | optional | required | required, with review |
 | Threat-model update when the attack surface changes | at phase exit | per feature | per feature |
@@ -407,4 +416,10 @@ and audit sequence continuity, requires authentication and audit before output w
 and does not activate output, infer legacy values or provision administrators. This
 changes the prior migration prohibition without loosening the Build-phase gates.
 
-**Version**: 8.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-11-25
+Amendment rationale (2026-12-11): in Build, the release workflow requires an existing
+remote tag to verify the exact revision, so making that workflow block tag creation is
+circular. Move the Build-phase tag-creation gate to release publication while keeping
+verification, inventory and SBOM failures blocking publication; a tag alone is not
+release acceptance. Harden and Operate gate timing is unchanged.
+
+**Version**: 9.0.0 | **Ratified**: 2026-11-01 | **Last Amended**: 2026-12-11
