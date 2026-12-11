@@ -26,7 +26,7 @@ Constitution Part B decides which checks block a merge in the active phase (Buil
 |---|---|---|---|
 | Fast | every push and pull request (`.github/workflows/fast.yml`) | yes | fmt, compile with warnings as errors, xref, product EUnit and Common Test suites, management format, compile and tests |
 | Nightly | schedule and on demand (`.github/workflows/ci.yml`) | no, report only | the full ordered sequence below: Dialyzer, coverage, fuzz suites, dependency checks and audits, catalogues, README check, documentation build |
-| Release | tags (`.github/workflows/release.yml`) | yes, for the tag | release verification, inventories, SBOM |
+| Release | tags (`.github/workflows/release.yml`) | yes, for publication in Build | release verification, inventories, SBOM |
 
 Local equivalent of the fast tier:
 
