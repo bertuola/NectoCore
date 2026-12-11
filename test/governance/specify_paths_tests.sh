@@ -35,4 +35,20 @@ assert os.path.isabs(data["TASKS_TEMPLATE"])
 assert "research.md" in data["AVAILABLE_DOCS"]
 assert data["TASKS_TEMPLATE_CONTENT"]
 '
+
+work=$(mktemp -d)
+feature="$work/feature directory;\$#"
+trap 'rm -f -- "$feature/plan.md"; rmdir -- "$feature" "$work"' EXIT
+mkdir -- "$feature"
+touch "$feature/plan.md"
+export SPECIFY_FEATURE_DIRECTORY="$feature"
+json=$(bash .specify/scripts/bash/setup-plan.sh --json)
+printf '%s' "$json" | python3 -c '
+import json, os, sys
+data = json.load(sys.stdin)
+expected = os.environ["SPECIFY_FEATURE_DIRECTORY"]
+assert data["FEATURE_DIR"] == expected
+assert data["FEATURE_SPEC"] == expected + "/spec.md"
+assert data["IMPL_PLAN"] == expected + "/plan.md"
+'
 echo "Spec Kit path resolution tests passed"

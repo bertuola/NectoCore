@@ -1,6 +1,6 @@
 {application, opendsc, [
     {description, "OpenDSC Diameter peer connectivity"},
-    {vsn, "0.1.0"},
+    {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
     {registered, [
         opendsc_sup,

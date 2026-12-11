@@ -484,6 +484,7 @@ The Phase column is the phase in which each is expected to land.
 | --- | --- | --- | --- | --- | --- |
 | G1 | Phase model and constitution 4.0.0: CI tiers, phase-build preset, Part B gates, upgrade classes, audit principle | — | F2 | Build | In progress |
 | G2 | Upgrade-safe review of existing modules: versioned state and ETS records, code_change/3, no stored functions, MFA callbacks | — | G1 | Build | Not started |
+| P0 | Platform parity baseline: Common Test/coverage evidence, v1.0.0 source baseline, and platform-boundary ADR | — | G1 | Build | Not started |
 | P1 | Multi-application layout (apps/opendsc), no behaviour change | — | G1 | Build | Not started |
 | P2 | Extract plat_log: JSON formatter, event allowlist, masking, catalogue behaviour | RFC 3339 | P1 | Build | Not started |
 | P3 | Extract plat_alarm: X.733 model, SASL adapter, history, alarm-definition behaviour | ITU-T X.733, TS 32.111 | P2 | Build | Not started |
