@@ -2220,11 +2220,11 @@ management_peer_views(Config) ->
             after
                 gen_tcp:close(ReconnectedSocket)
             end,
-            Registry = whereis(opendsc_registry),
+            Service = whereis(opendsc_service),
             Parent = self(),
             Permit = make_ref(),
             Gate = fun
-                (armed, {in, {'$gen_call', {Caller, _}, {peer_snapshot, _, _, _}}}, _) ->
+                (armed, {in, {'$gen_call', {Caller, _}, peer_connections}}, _) ->
                     Parent ! {peer_query_ready, self(), Caller},
                     receive
                         {continue_peer_query, Permit} -> done
@@ -2233,13 +2233,13 @@ management_peer_views(Config) ->
                 (State, _, _) ->
                     State
             end,
-            ok = sys:install(Registry, {Gate, armed}),
+            ok = sys:install(Service, {Gate, armed}),
             {Query, Monitor} = spawn_monitor(fun() ->
                 Parent ! {peer_query, self(), opendsc:peers()}
             end),
             try
                 receive
-                    {peer_query_ready, Registry, Query} -> ok
+                    {peer_query_ready, Service, Query} -> ok
                 after 2000 -> ct:fail(peer_query_not_observed)
                 end,
                 ?assertMatch(
@@ -2257,7 +2257,7 @@ management_peer_views(Config) ->
                             }}}
                     )
                 ),
-                Registry ! {continue_peer_query, Permit},
+                Service ! {continue_peer_query, Permit},
                 receive
                     {peer_query, Query, Result} ->
                         ?assertEqual({error, configuration_changed}, Result)
@@ -2268,8 +2268,8 @@ management_peer_views(Config) ->
                 after 1000 -> ct:fail(peer_query_did_not_stop)
                 end
             after
-                Registry ! {continue_peer_query, Permit},
-                ok = sys:remove(Registry, Gate),
+                Service ! {continue_peer_query, Permit},
+                ok = sys:remove(Service, Gate),
                 demonitor(Monitor, [flush]),
                 exit(Query, kill)
             end,
