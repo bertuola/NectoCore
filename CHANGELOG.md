@@ -10,6 +10,9 @@ acceptance and the existing release gates remain open.
 
 ### Added
 
+- Platform parity baseline tooling and ADR 0023 establish the revision-bound
+  `v1.0.0` evidence format and the platform/Diameter dependency boundary.
+  The local parity report does not establish release readiness.
 - Application and relx release metadata aligned to `1.0.0` for the requested
   parity baseline; this does not establish release readiness. Upgrade class:
   rolling restart.

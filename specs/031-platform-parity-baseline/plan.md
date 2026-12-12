@@ -11,8 +11,9 @@ Establish P0 as a reproducible source baseline for the platform split. Generate
 Common Test, and `rebar3 cover` with fresh exports, while counting declared CT
 suites and cases by configured directory. Record the measured tag/revision,
 per-module combined line coverage, and explicit interop evidence or an
-unavailable reason. Add ADR 0023 with directory ownership and the nine current
-couplings. The application version metadata change in `src/opendsc.app.src`
+unavailable reason. Add ADR 0023 with directory ownership and all 19 current
+platform-to-Diameter dependency pairs. The application version metadata change
+in `src/opendsc.app.src`
 is explicitly authorized; do not modify product logic. Document existing
 platform-to-Diameter dependencies as violations/debt without refactoring them.
 
@@ -59,7 +60,7 @@ EUnit and CT exports must come from the same fresh `REBAR_BASE_DIR`.
 
 **Scale/Scope**: One versioned baseline, all configured CT directories,
 all handwritten application modules not excluded by the current coverage
-configuration, and exactly nine verified boundary coupling entries.
+configuration, and all 19 verified platform-to-Diameter dependency pairs.
 
 ## Constitution Check
 
@@ -137,7 +138,10 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
    The external generator's provisional and finalization invocations and
    explicit CLI inputs are defined in [quickstart.md](quickstart.md).
 3. Inventory the `ct_opts` directories and `*_SUITE.erl` modules without
-   modifying test source files. Count
+   changing suite/case declarations or the measured case inventory. If an
+   existing test harness defect prevents collection, a test-only correction
+   may be included in the measured candidate only when the declared inventory
+   remains unchanged and the candidate SHA records that correction. Count
    declared case references reachable from `all/0` through nested groups,
    counting repeated case and group references per occurrence and excluding
    unreachable groups; runtime repetition does not multiply the count. Report CT
@@ -164,9 +168,10 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
    provisional evidence and atomically finalize `docs/baseline/v1.0.0.json`
    with `baseline.release_verification` set to `not_established`. This is a
    parity report, not release evidence; it does not wait for release checks.
-6. Research current directory ownership and trace the nine existing
+6. Research current directory ownership and trace all 19 platform-to-Diameter
    dependencies. A coupling is a directed source-module/target-module pair,
-   grouping all compile-time or runtime references for that pair. Write ADR
+   grouping compile-time remote type references and runtime calls for that
+   pair while excluding comments and documentation-only mentions. Write ADR
    0023 with one row per pair, the immediate platform-to-Diameter prohibition,
    and any contrary references as debt. Stop on a count discrepancy.
 7. Register ADR 0023 in ExDoc extras and the documentation inventory, add the

@@ -1,0 +1,8 @@
+{
+  "all": [{"group": "missing"}],
+  "groups": {},
+  "cases": [],
+  "expected": {
+    "declared_case_count": 0
+  }
+}

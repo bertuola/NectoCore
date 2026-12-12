@@ -129,10 +129,12 @@
 
 ### Boundary and documentation artifacts
 
-- **Decision**: ADR 0023 records the existing directory ownership map and nine
-  coupling entries. Each coupling is a distinct directed source-module/target-
-  module pair with compile-time and runtime references grouped as evidence;
-  a different observed count is reported and reconciled, not forced to nine.
+- **Decision**: ADR 0023 records the existing directory ownership map and all
+  19 current platform-to-Diameter coupling entries. Each coupling is a distinct
+  directed source-module/target-module pair with compile-time remote type
+  references and runtime calls grouped as evidence; comments and
+  documentation-only mentions are excluded. A different source-audit count is
+  reported and reconciled, not forced.
   The immediate platform-to-Diameter rule is stated as policy; any observed
   contrary dependency is listed as debt, not silently reclassified or changed.
 - **Rationale**: The maintainer clarified that the prohibition applies now,
@@ -150,6 +152,10 @@
   not-run status and exit code for each test/coverage command. If the
   diagnostic cannot be written, report that failure and available outcomes
   on standard error; never replace a valid report with partial evidence.
+- **Decision**: A test or coverage command that completed with a nonzero exit
+  status is still reportable evidence when required inventory and coverage
+  artifacts validate. Preserve its failed outcome and exit status; do not
+  call the test run successful or discard its measurements as incomplete.
 - **Rationale**: Recording failures and retaining a valid baseline are both
   required; separate artifacts avoid conflating them.
 
@@ -159,5 +165,5 @@ Pinned-toolchain candidate validation and release inventory/audit evidence
 remain outstanding. Candidate tag creation and parity-only finalization may
 proceed after a clean candidate and complete test evidence; release
 publication remains separately blocked until its own required checks succeed.
-The nine coupling endpoints and exact directory classifications remain
-repository facts to verify while preparing ADR 0023.
+The 19 coupling endpoints and exact directory classifications are documented
+in ADR 0023; the ADR review must verify those references against the candidate.

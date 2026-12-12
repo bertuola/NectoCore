@@ -10,6 +10,21 @@
 
 ## Clarifications
 
+### Session 2026-12-11 - Coupling inventory correction
+
+- The initially stated count of nine does not match the agreed directory
+  ownership and source dependency inventory. The user authorized correcting
+  the inventory to 17 platform-to-Diameter module pairs. A subsequent source
+  audit found two additional executable dependencies omitted from that
+  inventory: `opendsc_sup` to `opendsc_pseudonym_keys`, and
+  `opendsc_runtime_sup` to `opendsc_service`. The corrected complete inventory
+  is therefore 19 pairs. The root `opendsc` facade and `src/routing/` are
+  platform; only `src/diameter/` is Diameter. Count compile-time remote type
+  references and runtime module calls, group repeated references by
+  source/target pair, and exclude comments and documentation-only mentions.
+  The documentation-only service reference in `opendsc_registry` is not a
+  dependency.
+
 ### Session 2026-12-11
 
 - Q: Should the platform-to-Diameter prohibition apply immediately to existing code, or only after the platform split? → A: Adopt the rule immediately; record any existing reverse dependencies as violations/debt, with no source refactoring in this baseline.
@@ -39,11 +54,11 @@ As a maintainer splitting the platform from Diameter responsibilities, I need on
 
 **Why this priority**: The split needs an agreed map of existing ownership and dependencies before code is moved.
 
-**Independent Test**: Review ADR 0023 and verify it classifies the relevant directories, lists exactly nine observed cross-boundary couplings with their direction and endpoints, and states the platform-to-Diameter prohibition.
+**Independent Test**: Review ADR 0023 and verify it classifies the relevant directories, lists all 19 observed platform-to-Diameter pairs with their endpoints and evidence, and states the platform-to-Diameter prohibition.
 
 **Acceptance Scenarios**:
 
-1. **Given** the current source layout, **When** ADR 0023 is reviewed, **Then** platform and Diameter directories are explicitly distinguished and all nine current couplings are individually traceable to their source and target.
+1. **Given** the current source layout, **When** ADR 0023 is reviewed, **Then** platform and Diameter directories are explicitly distinguished and all 19 current platform-to-Diameter pairs are individually traceable to their source and target.
 2. **Given** the stated boundary rule, **When** a dependency is classified, **Then** the prohibition applies immediately; any pre-existing platform-to-Diameter dependency is explicitly identified as a violation/debt, not presented as compliant or temporarily permitted.
 
 ### User Story 3 - Freeze the Baseline Revision (Priority: P3)
@@ -63,8 +78,9 @@ As a maintainer, I need the baseline to be associated with a clean `main` revisi
 
 - If an existing `v1.0.0` tag points to a different revision, stop and report the conflict; do not force-update or replace it.
 - If tests or coverage collection cannot complete, preserve their outcomes and causes in a separate incomplete-run diagnostic; never replace an existing valid baseline with incomplete evidence.
+- A completed test command that exits nonzero is measured evidence, not a collection-incomplete condition, when required inventory and coverage artifacts are valid. Record its `failed` outcome and exit status; never convert it to `passed`.
 - If interop evidence is unavailable or cannot be verified against its workflow run, record it as unavailable with the reason; never claim an unverified result.
-- If there are fewer or more than nine current couplings, report the discrepancy and reconcile the inventory before publishing ADR 0023.
+- If the source inventory differs from 19 platform-to-Diameter module pairs under the clarified ownership and dependency rule, report the discrepancy and reconcile it before publishing ADR 0023.
 - If pending work cannot be safely committed or shelved, preserve it and do not claim that `main` is clean or the baseline is frozen.
 - Constitution 9.0.0 was adopted in PR #14. An unverified local tag is a candidate, not an accepted release; a remote tag push still requires separate authorization.
 - If the measured checkout's HEAD or measurement inputs do not match the selected revision before or after collection, reject the run rather than attributing its results to that revision.
@@ -81,14 +97,14 @@ As a maintainer, I need the baseline to be associated with a clean `main` revisi
 - **FR-004**: The baseline record MUST report line coverage for each measured module and identify the coverage run used to produce those values.
 - **FR-005**: The baseline record MUST report the interop workflow result verified against authoritative workflow-run metadata, its run reference, and the revision tested; an unavailable, unverifiable, or failed run MUST be reported as such with its reason.
 - **FR-006**: ADR 0023 MUST classify the directories belonging to the platform boundary and those belonging to Diameter responsibilities.
-- **FR-007**: ADR 0023 MUST list exactly nine current cross-boundary couplings, each defined as one distinct directed source-module/target-module dependency pair, with all supporting references and enough source, target, and direction information to verify it against the codebase. If the measured inventory differs, report and reconcile the discrepancy rather than choosing nine arbitrarily.
+- **FR-007**: ADR 0023 MUST list all 19 current platform-to-Diameter module dependency pairs under the stated directory ownership. Each pair is one directed source-module/target-module dependency, grouping repeated compile-time remote type references and runtime calls; comments and documentation-only mentions are excluded. Include supporting references and enough source, target, and direction information to verify every pair. If a source audit differs from 19, report and reconcile the discrepancy rather than choosing entries arbitrarily.
 - **FR-008**: ADR 0023 MUST adopt the rule that platform code MUST NOT call or otherwise depend on Diameter code as effective immediately, and MUST identify any existing platform-to-Diameter dependency as a violation/debt rather than an exception.
 - **FR-009**: The freeze MUST preserve all existing uncommitted work by committing or shelving it; it MUST NOT silently discard user work.
 - **FR-010**: The freeze MUST leave `main` clean and associate `v1.0.0` with the declared baseline revision. An existing tag MUST NOT be moved or overwritten.
 - **FR-011**: The baseline record, ADR, and generator MUST be committed without changing `src/` except the authorized application version metadata; existing boundary violations are documented, not refactored in this baseline.
 - **FR-012**: A new repository script MUST run EUnit and Common Test with coverage in the same build directory, run the coverage report, and write suite/case counts and combined per-module line coverage to `docs/baseline/v1.0.0.json`.
 - **FR-013**: The baseline record MUST preserve the EUnit, Common Test, and coverage command outcomes and exit statuses independently.
-- **FR-014**: An incomplete run MUST write a separate diagnostic recording each command as passed, failed, or not run, its exit status when run, and the cause of failure; it MUST exit nonzero and MUST NOT replace a valid baseline. If the diagnostic cannot be written, it MUST report the write failure and available outcomes to standard error.
+- **FR-014**: A collection is incomplete if a required command was not run, candidate identity/input verification fails, or suite inventory or coverage data cannot be validated. An incomplete collection MUST write a separate diagnostic recording each command as passed, failed, or not run, its exit status when run, and the cause; it MUST exit nonzero and MUST NOT replace a valid baseline. A completed EUnit, Common Test, compile, or coverage command that exits nonzero MUST remain recorded as `failed` with its exit status when the required inventory and coverage data are otherwise valid; it MUST NOT be relabeled as passed. If the diagnostic cannot be written, the generator MUST report the write failure and available outcomes to standard error.
 - **FR-015**: The generator MUST verify before and after collection that the measured checkout's HEAD equals the requested revision and its source, test, build and configuration inputs match that revision. It MUST reject modified or additional inputs that could affect the measurement unless generated and verified from that revision as part of the run. It MUST report identity or input verification failures explicitly and publish no successful report.
 
 ### Configuration, Events, Alarms, Security and Privacy
@@ -110,7 +126,7 @@ As a maintainer, I need the baseline to be associated with a clean `main` revisi
 
 - **SC-001**: `docs/baseline/v1.0.0.json` contains counts for every configured Common Test directory and its discovered suites/cases, plus line-coverage values for 100% of modules included in the coverage report.
 - **SC-002**: The baseline record includes one explicit interop outcome (success, failure, or unavailable); verified runs include a reference and the exact tested revision, while unavailable results include a reason without inventing a tested revision.
-- **SC-003**: ADR 0023 classifies every in-scope source directory, accounts for exactly nine individually traceable current couplings, states the immediate platform-to-Diameter prohibition, and identifies any existing violations as debt.
+- **SC-003**: ADR 0023 classifies every in-scope source directory, accounts for all 19 individually traceable platform-to-Diameter pairs, states the immediate prohibition, and identifies every current pair as debt.
 - **SC-004**: The final baseline revision is identifiable by commit and `v1.0.0`; `main` has no uncommitted changes after the freeze.
 - **SC-005**: No protocol or product logic changes; `src/opendsc.app.src` changes only in its authorized application version metadata.
 

@@ -11,6 +11,7 @@ application state. No schema is persisted by the Erlang application.
 | `generated_at` | UTC timestamp | Required; identifies report generation, not test start. |
 | `baseline` | object | Required source identity and status (`provisional` or `final`). A final parity report requires the local `v1.0.0` tag to resolve to the measured commit; a provisional report may exist only at an explicit non-final path. Required `release_verification` is exactly `not_established`: this report does not verify or assert release acceptance. |
 | `toolchain` | object | Required OTP and rebar3 versions; values must match repository pins. |
+| `compile` | object | Required outcome and exit status for the application compile prerequisite. |
 | `eunit` | object | Required command outcome and exit status; used in combined coverage. |
 | `common_test` | object | Required command outcome plus a directory list derived from the configured CT directories. |
 | `inventory_environment` | object | Required recorded non-secret settings affecting suite discovery; `OPENDSC_RUN_NETNS` is explicitly unset for both inventory and CT execution. |
@@ -28,9 +29,14 @@ with no discovered suites.
 | `suite_count` | nonnegative integer | Count of discovered `*_SUITE.erl` modules. |
 | `declared_case_count` | nonnegative integer | Count each case reference reachable from `all/0` through group definitions; repeated case or group references count again, unreachable groups are excluded, and runtime repetition does not multiply the count. |
 
-`eunit.outcome`, `common_test.outcome`, and `coverage.outcome` record their
-individual command states and exit statuses. Inventory counts do not imply
-that every declared case passed. The runner must preserve diagnostics.
+`compile.outcome`, `eunit.outcome`, `common_test.outcome`, and
+`coverage.outcome` record their individual command states and exit statuses.
+The application compile runs first because the test-profile build hooks depend
+on the compiled `opendsc_backend` behaviour. Inventory counts do not imply
+that every declared case passed. A command that completes with a nonzero exit
+status remains `failed` in the report when inventory and coverage evidence
+are valid; this does not imply a passing test gate. The runner must preserve
+diagnostics.
 
 ## Module coverage
 
@@ -71,22 +77,27 @@ revision, an overall `incomplete` outcome, a reason, and one entry for each of
 EUnit, Common Test, and coverage. Each entry is `passed`, `failed`, or
 `not_run`; exit status is null only when not run. It excludes secrets and
 payloads, and cannot replace a valid baseline report. The generator exits
-nonzero on an incomplete run. If it cannot write the diagnostic, it prints
-the write error and available outcomes to standard error and exits nonzero.
+nonzero on an incomplete run. Completed nonzero command outcomes with
+otherwise valid evidence belong in the baseline report rather than being
+discarded as an incomplete collection. If it cannot write the diagnostic, it
+prints the write error and available outcomes to standard error and exits
+nonzero.
 
 ## Boundary coupling entry in ADR 0023
 
 Each coupling is one distinct directed source-module/target-module dependency
 pair, whether compile-time or runtime; multiple references to the same pair
-are evidence for one entry. Each of the nine ADR entries records:
+are evidence for one entry. Comments and documentation-only mentions are
+excluded. ADR 0023 records all 19 platform-to-Diameter pairs. Each entry
+records:
 
 | Attribute | Meaning |
 |---|---|
 | `source` | Calling or depending module and its source directory. |
 | `target` | Referenced module and its source directory. |
-| `direction` | Platform-to-Diameter or Diameter-to-platform. |
+| `direction` | Platform-to-Diameter; all counted pairs are current violations/debt. |
 | `evidence` | Verifiable call/dependency reference in the repository. |
-| `rule_status` | Compliant dependency or existing platform-to-Diameter violation/debt. |
+| `rule_status` | Existing platform-to-Diameter violation/debt. |
 
 Directory ownership is stated separately from individual couplings so
 unclassified or shared top-level modules cannot disappear from the inventory.

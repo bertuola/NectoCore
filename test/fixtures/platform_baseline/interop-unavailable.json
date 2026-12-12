@@ -1,0 +1,14 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "all": [{"case": "x"}],
+  "groups": {},
+  "cases": ["x"],
+  "interop": {
+    "status": "unavailable",
+    "reason": "No verified workflow result was available."
+  },
+  "expected": {
+    "declared_case_count": 1,
+    "interop_status": "unavailable"
+  }
+}
