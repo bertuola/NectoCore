@@ -224,6 +224,8 @@ points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`, not the measured
 candidate SHA. No final `docs/baseline/v1.0.0.json` was written, and the tag
 was not moved. The test-only candidate correction remains distinct from the
 tagged source; remote publication and release verification are not implied.
+Decision recorded 2026-12-12: keep `v1.0.0` immutable and leave this report
+provisional; do not finalize it under the mismatched tag.
 
 ## Run the baseline generator
 

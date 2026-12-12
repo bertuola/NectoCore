@@ -83,9 +83,9 @@ description: "Tasks for the platform parity baseline"
 
 ### Implementation for User Story 3
 
-- [ ] T022 BLOCKED — Complete provisional coverage evidence now exists, but it measures `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` while the existing immutable local `v1.0.0` tag points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`. Do not move or overwrite the tag; finalization to `docs/baseline/v1.0.0.json` remains blocked until a separately authorized matching-tag strategy is resolved. Preserve the failed test and unavailable interop outcomes, and keep remote publication separately gated.
-- [ ] T023 [US3] Commit the reviewed generator, fixture data, ADR, documentation registrations, changelog, generated report, and feature evidence on `main` as a follow-up to the tagged measurement commit, preserving unrelated work and using the required DCO sign-off and Copilot co-author trailer.
-- [ ] T024 [US3] Verify `git status --short --branch` reports clean `main`, all pre-existing work remains committed or shelved, and `git diff` between the measured tag and final commit shows no changes under `src/`; record verification without introducing a new uncommitted edit.
+- [ ] T022 BLOCKED — The user chose to keep the existing local `v1.0.0` tag immutable and leave the corrected-candidate report provisional. The report measures `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`, while `v1.0.0` points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`; do not move or overwrite the tag or write `docs/baseline/v1.0.0.json`. Preserve the failed test and unavailable interop outcomes, and keep remote publication separately gated.
+- [ ] T023 BLOCKED [US3] — The user chose not to finalize a report under the mismatched immutable tag. The generator, fixtures, ADR, documentation registrations, changelog and feature notes are preserved in commit `3d8245ef4d1a69f0642c4991dd3376df1e84b71c`; no final generated report can be added without a matching baseline identity.
+- [ ] T024 BLOCKED [US3] — T023 is intentionally not finalized. The current `main` is clean and the unrelated generated lockfile is shelved; do not treat this interim verification as completion of the final-baseline commit check.
 
 **Checkpoint**: `v1.0.0` remains on the measured source revision; the evidence is in a later commit, avoiding a self-referential commit hash.
 
@@ -96,7 +96,7 @@ description: "Tasks for the platform parity baseline"
 - [X] T025 [P] Add a concise P0 entry to `CHANGELOG.md` covering baseline evidence tooling and ADR 0023 without altering F1–F26 README status or claiming production/interoperability acceptance.
 - [X] T026 Validate `docs/adr/0023-platform-boundary.md` registration and `specs/031-platform-parity-baseline/quickstart.md` external-generator invocation, provisional evidence, interop provenance and explicit tag-gate blocker, including annotated documentation examples where required; record any unavailable check explicitly.
 - [X] T027 Record the available fast-tier evidence and latest pinned candidate run in `quickstart.md`: formatter, compile, xref, management format and compile passed; management tests were 599/600 because the locked OpenAPI validator could not be installed without `python3-venv`. The candidate run completed CT with 13 failures and 3 skips and produced combined coverage; EUnit and CT exited 1. Do not treat unavailable tools or failing checks as passes.
-- [ ] T028 BLOCKED — After T022 is resolved, verify `docs/baseline/v1.0.0.json`, `docs/adr/0023-platform-boundary.md`, `scripts/gen_platform_baseline.escript`, `rebar.config`, `test/fixtures/documentation-inventory.config`, and `CHANGELOG.md` are the intended changes; confirm no dependency pin or unauthorized `src/` changes and no release-gate weakening, and complete T026–T027 before T023.
+- [ ] T028 BLOCKED — The user chose to keep `v1.0.0` immutable and leave the corrected-candidate report provisional, so `docs/baseline/v1.0.0.json` is intentionally absent. Do not claim finalization or release acceptance; no dependency pin or `src/` changes were made in the evidence commit.
 
 ## Dependencies & Execution Order
 
