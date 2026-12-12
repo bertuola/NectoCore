@@ -35,7 +35,11 @@
 
 ### Session 2026-12-12 - Existing tag conflict
 
-- The existing local `v1.0.0` tag points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`, while the corrected measurement candidate is `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`. The user chose to keep the existing tag immutable and retain the candidate report as provisional. Do not write `docs/baseline/v1.0.0.json` or claim that the baseline is frozen for this candidate.
+- Initially, local `v1.0.0` pointed to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`, while the corrected measurement candidate was `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`. The report was kept provisional pending a decision.
+
+### Session 2026-12-12 - Local tag retarget authorization
+
+- After the mismatch and consequences were explained, the user explicitly authorized moving the **local** `v1.0.0` tag to `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` and finalizing the report. This authorization does not include pushing or changing any remote tag. Failed test outcomes and unavailable interop remain recorded; finalization does not establish release verification.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -65,23 +69,23 @@ As a maintainer splitting the platform from Diameter responsibilities, I need on
 1. **Given** the current source layout, **When** ADR 0023 is reviewed, **Then** platform and Diameter directories are explicitly distinguished and all 19 current platform-to-Diameter pairs are individually traceable to their source and target.
 2. **Given** the stated boundary rule, **When** a dependency is classified, **Then** the prohibition applies immediately; any pre-existing platform-to-Diameter dependency is explicitly identified as a violation/debt, not presented as compliant or temporarily permitted.
 
-### User Story 3 - Preserve the Baseline Candidate (Priority: P3)
+### User Story 3 - Freeze the Baseline Revision (Priority: P3)
 
-As a maintainer, I need pending work preserved and `main` clean; when an existing tag conflicts with the selected candidate, I need candidate evidence retained provisionally rather than rewriting the tag.
+As a maintainer, I need pending work preserved and `main` clean; if an existing tag conflicts with the selected candidate, the conflict must be reported and any local retarget requires my explicit authorization.
 
 **Why this priority**: A stable reference makes the captured results usable by future platform work.
 
-**Independent Test**: Verify that `main` has no uncommitted changes, existing work was committed or shelved, and either the final report's revision matches the unchanged `v1.0.0` tag or a tag conflict is reported with the report left provisional.
+**Independent Test**: Verify that `main` has no uncommitted changes, existing work was committed or shelved, and the final report's revision matches the local `v1.0.0` tag. If the tag initially conflicts, verify that it remains provisional unless explicit local-retarget authorization is given.
 
 **Acceptance Scenarios**:
 
 1. **Given** pending work on the working tree, **When** the baseline is frozen, **Then** that work is preserved and `main` is clean; no work is silently discarded.
-2. **Given** the requested `v1.0.0` tag already points to the selected revision, **When** finalization completes, **Then** the report and tag identify that revision and the tag is unchanged.
-3. **Given** the existing `v1.0.0` tag points elsewhere, **When** collection completes, **Then** the candidate report remains at a candidate-specific provisional path, the canonical report is not written, and no freeze is claimed.
+2. **Given** the requested `v1.0.0` tag already points to the selected revision, **When** finalization completes, **Then** the report and tag identify that revision.
+3. **Given** the existing `v1.0.0` tag points elsewhere, **When** the conflict is reported, **Then** the candidate report remains provisional unless the user explicitly authorizes retargeting the local tag; after authorization, finalization may publish the canonical report for the matching revision.
 
 ### Edge Cases
 
-- If an existing `v1.0.0` tag points to a different revision, report the conflict; do not force-update or replace it. Keep complete candidate evidence provisional and do not write the canonical report.
+- If an existing `v1.0.0` tag points to a different revision, report the conflict and keep evidence provisional unless the user explicitly authorizes retargeting the local tag. A local retarget does not authorize a remote push.
 - If tests or coverage collection cannot complete, preserve their outcomes and causes in a separate incomplete-run diagnostic; never replace an existing valid baseline with incomplete evidence.
 - A completed test command that exits nonzero is measured evidence, not a collection-incomplete condition, when required inventory and coverage artifacts are valid. Record its `failed` outcome and exit status; never convert it to `passed`.
 - If interop evidence is unavailable or cannot be verified against its workflow run, record it as unavailable with the reason; never claim an unverified result.
@@ -105,9 +109,9 @@ As a maintainer, I need pending work preserved and `main` clean; when an existin
 - **FR-007**: ADR 0023 MUST list all 19 current platform-to-Diameter module dependency pairs under the stated directory ownership. Each pair is one directed source-module/target-module dependency, grouping repeated compile-time remote type references and runtime calls; comments and documentation-only mentions are excluded. Include supporting references and enough source, target, and direction information to verify every pair. If a source audit differs from 19, report and reconcile the discrepancy rather than choosing entries arbitrarily.
 - **FR-008**: ADR 0023 MUST adopt the rule that platform code MUST NOT call or otherwise depend on Diameter code as effective immediately, and MUST identify any existing platform-to-Diameter dependency as a violation/debt rather than an exception.
 - **FR-009**: The freeze MUST preserve all existing uncommitted work by committing or shelving it; it MUST NOT silently discard user work.
-- **FR-010**: The freeze MUST leave `main` clean and may associate `v1.0.0` with the declared baseline revision only when the existing tag already resolves to that revision. An existing tag MUST NOT be moved or overwritten. If the tag differs, the conflict MUST be explicit, candidate evidence MUST remain provisional, and the canonical report MUST NOT be written.
+- **FR-010**: The freeze MUST leave `main` clean and may associate `v1.0.0` with the declared baseline revision when the local tag already resolves to that revision or after explicit user authorization to retarget the local tag. Without that authorization, a mismatch MUST be reported, evidence MUST remain provisional, and the canonical report MUST NOT be written. Local retarget authorization does not authorize a remote tag push.
 - **FR-011**: The baseline record, ADR, and generator MUST be committed without changing `src/` except the authorized application version metadata; existing boundary violations are documented, not refactored in this baseline.
-- **FR-012**: A new repository script MUST run EUnit and Common Test with coverage in the same build directory and run the coverage report. It MUST write complete candidate evidence to an explicit non-final path; it may write `docs/baseline/v1.0.0.json` only after verifying that the unchanged local tag identifies the measured revision.
+- **FR-012**: A new repository script MUST run EUnit and Common Test with coverage in the same build directory and run the coverage report. It MUST write complete candidate evidence to an explicit non-final path; it may write `docs/baseline/v1.0.0.json` only after verifying that the local tag identifies the measured revision, whether unchanged or retargeted with explicit user authorization.
 - **FR-013**: The baseline record MUST preserve the EUnit, Common Test, and coverage command outcomes and exit statuses independently.
 - **FR-014**: A collection is incomplete if a required command was not run, candidate identity/input verification fails, or suite inventory or coverage data cannot be validated. An incomplete collection MUST write a separate diagnostic recording each command as passed, failed, or not run, its exit status when run, and the cause; it MUST exit nonzero and MUST NOT replace a valid baseline. A completed EUnit, Common Test, compile, or coverage command that exits nonzero MUST remain recorded as `failed` with its exit status when the required inventory and coverage data are otherwise valid; it MUST NOT be relabeled as passed. If the diagnostic cannot be written, the generator MUST report the write failure and available outcomes to standard error.
 - **FR-015**: The generator MUST verify before and after collection that the measured checkout's HEAD equals the requested revision and its source, test, build and configuration inputs match that revision. It MUST reject modified or additional inputs that could affect the measurement unless generated and verified from that revision as part of the run. It MUST report identity or input verification failures explicitly and publish no successful report.
@@ -132,17 +136,17 @@ As a maintainer, I need pending work preserved and `main` clean; when an existin
 - **SC-001**: Complete candidate evidence contains counts for every configured Common Test directory and its discovered suites/cases, plus line-coverage values for 100% of modules included in the coverage report. The canonical `docs/baseline/v1.0.0.json` is written only when the existing tag matches the measured revision.
 - **SC-002**: The baseline record includes one explicit interop outcome (success, failure, or unavailable); verified runs include a reference and the exact tested revision, while unavailable results include a reason without inventing a tested revision.
 - **SC-003**: ADR 0023 classifies every in-scope source directory, accounts for all 19 individually traceable platform-to-Diameter pairs, states the immediate prohibition, and identifies every current pair as debt.
-- **SC-004**: A final baseline is identifiable by commit and the unchanged `v1.0.0` tag, with `main` clean. If that tag conflicts with the candidate, the conflict is explicit, `main` remains clean, and no final freeze is claimed.
+- **SC-004**: A final baseline is identifiable by commit and the local `v1.0.0` tag, with `main` clean. If that tag initially conflicts with the candidate, it remains provisional unless explicitly authorized for local retargeting; no remote push is implied.
 - **SC-005**: No protocol or product logic changes; `src/opendsc.app.src` changes only in its authorized application version metadata.
 
 ## Assumptions
 
-- A finalized report will live at `docs/baseline/v1.0.0.json` only if the existing tag already matches the measured revision. Otherwise complete evidence remains at a candidate-specific provisional path, as chosen for this run. ADR 0023 lives at `docs/adr/0023-platform-boundary.md`.
+- A finalized report lives at `docs/baseline/v1.0.0.json` only when the local tag matches the measured revision. A mismatched tag requires explicit user authorization before local retargeting; without it, evidence remains at a candidate-specific provisional path. ADR 0023 lives at `docs/adr/0023-platform-boundary.md`.
 - The generator is a repository utility under `scripts/`; it runs local test and coverage commands and does not change application sources under `src/`.
 - Common Test case counts represent reachable declared case references, not unique function names or runtime execution totals; test execution success/failure is reported separately.
 - A coupling is a directed source-module/target-module pair; repeated references for the same pair are evidence for one coupling, not additional entries. Both compile-time and runtime dependencies are in scope.
 - The recorded counts and coverage are evidence from the exact declared revision and pinned project toolchain; they are not estimated from historical summaries.
 - A failed or unavailable external interop run is still a valid recorded outcome, but it does not count as a successful interoperability result.
 - Interop is an externally dispatched workflow; the operator verifies its metadata against the GitHub Actions API, while the generator validates the supplied evidence structurally and does not dispatch the workflow or require GitHub credentials.
-- Preserve existing user work by committing or shelving it before selecting the candidate; do not rewrite existing history or move a tag. For the current candidate, retain the report provisionally because the existing tag points elsewhere.
+- Preserve existing user work by committing or shelving it before selecting the candidate. Do not rewrite commit history. Retargeting a local tag requires explicit user authorization; remote pushes require separate authorization.
 - This is a preparatory documentation and release-baseline increment; the later platform extraction is outside its scope.

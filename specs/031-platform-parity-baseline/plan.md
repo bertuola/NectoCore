@@ -17,18 +17,21 @@ in `src/opendsc.app.src`
 is explicitly authorized; do not modify product logic. Document existing
 platform-to-Diameter dependencies as violations/debt without refactoring them.
 
-The `v1.0.0` tag may identify the measured source revision only if its existing
-target already matches; the tag is never moved or overwritten. For the selected
-candidate, the tag conflicts, so the complete report is preserved as
-`docs/baseline/candidate-4e240383.provisional.json` and the canonical
-`docs/baseline/v1.0.0.json` is intentionally absent. The new generator, ADR,
-and report are documentation/tooling changes committed after the measured
-candidate; the provisional report records its candidate SHA.
+The `v1.0.0` tag may identify the measured source revision when its target
+matches or after explicit user authorization to retarget the local tag. The
+user authorized that local-only retarget on 2026-12-12 from
+`ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42` to candidate
+`4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`; no remote tag was pushed. The
+generator finalized the complete report at `docs/baseline/v1.0.0.json`, while
+preserving the candidate-specific provisional report. The new generator, ADR,
+and reports are documentation/tooling changes committed after the measured
+candidate; both reports identify its candidate SHA.
 Constitution 9.0.0 was adopted in PR #14. Once evidence is complete, a matching
-unchanged local tag permits final parity evidence; completed failed commands
-remain marked failed. A local parity report does not establish release
-verification, and Build-gate failures still block merging. A remote tag push
-requires separate authorization and may trigger automated release publication.
+local tag permits final parity evidence; an explicit user authorization is
+required if the local tag must be retargeted. Completed failed commands remain
+marked failed. A local parity report does not establish release verification,
+and Build-gate failures still block merging. A remote tag push requires
+separate authorization and may trigger automated release publication.
 
 ## Technical Context
 
@@ -38,8 +41,9 @@ requires separate authorization and may trigger automated release publication.
 and built-in `json` modules. No new package dependencies.
 
 **Storage**: A generated, versioned candidate report at an explicit
-non-final path; publish `docs/baseline/v1.0.0.json` only if the existing tag
-matches. Temporary build and coverage exports remain under one `REBAR_BASE_DIR`.
+non-final path; publish `docs/baseline/v1.0.0.json` only when the local tag
+matches, after explicit user authorization if a retarget is needed. Temporary
+build and coverage exports remain under one `REBAR_BASE_DIR`.
 
 **Testing**: EUnit and Common Test with coverage, then `rebar3 cover`;
 fixture-driven generator validation for report parsing and failure paths;
@@ -58,9 +62,10 @@ completion time is bounded by the existing full test and coverage run.
 
 **Constraints**: No changes under `src/` except the authorized application
 version metadata, no product-logic changes, no dependency or toolchain pin
-changes, no release-gate weakening, no tag rewrites, and no success-shaped
-report when evidence is missing or stale. Changes to the existing release
-workflow are authorized for investigation, not bypass of checks.
+changes, no release-gate weakening, no tag retarget without explicit user
+authorization, and no success-shaped report when evidence is missing or stale.
+Remote tag pushes require separate authorization. Changes to the existing
+release workflow are authorized for investigation, not bypass of checks.
 EUnit and CT exports must come from the same fresh `REBAR_BASE_DIR`.
 
 **Scale/Scope**: One versioned baseline, all configured CT directories,
@@ -84,11 +89,12 @@ configuration, and all 19 verified platform-to-Diameter dependency pairs.
 
 **Gate status**: The governance amendment is adopted. The current Build fast
 tier passes on the pinned toolchain, including EUnit, the three fast CT groups,
-and management tests. The separate full baseline collection still records
-nonzero EUnit/CT outcomes, and release inventory/audit evidence is not
-complete. The existing `v1.0.0` tag conflicts with the measured candidate; the
-user chose to keep the tag immutable and the report provisional. Do not claim
-finalization or release readiness.
+and management tests. The separate full baseline collection records nonzero
+EUnit/CT outcomes, and release inventory/audit evidence is not complete. After
+explicit user authorization, the local `v1.0.0` tag was retargeted to the
+measured candidate and the report was finalized. Its failed test outcomes and
+`release_verification: not_established` remain explicit; do not claim release
+readiness.
 
 ## Project Structure
 
@@ -98,7 +104,7 @@ finalization or release readiness.
 docs/
 ├── adr/0023-platform-boundary.md
 ├── baseline/candidate-4e240383.provisional.json
-├── baseline/v1.0.0.json (only after matching-tag finalization)
+├── baseline/v1.0.0.json
 ├── increments/P0.md
 └── project-plan.md
 
@@ -130,9 +136,9 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
 
 1. Verify and preserve pending work; establish a clean candidate `main` source
    revision containing the authorized `1.0.0` metadata and reachable from
-   `main`. Resolve existing `v1.0.0` references without force updates. If the
-   existing tag differs, report the conflict, retain evidence provisionally,
-   and do not push or rewrite the tag.
+   `main`. Report any existing `v1.0.0` mismatch and retain evidence
+   provisionally unless the user explicitly authorizes a local retarget. A
+   local retarget does not authorize a remote push.
 2. Implement `scripts/gen_platform_baseline.escript`. It verifies the pinned
    OTP, clears only prior coverage exports using the established fresh-run
    pattern, runs EUnit and CT with coverage, runs `rebar3 cover`, and analyzes
@@ -175,12 +181,14 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
    collection when identity, inventory, and coverage are valid. Missing or
    invalid evidence requires a separate diagnostic and nonzero exit; missing
    coverage is unavailable/failure, never 0%. Never overwrite a valid final
-   baseline with a partial report. Only if the unchanged local
-   `v1.0.0` tag resolves to the same SHA, validate the provisional evidence
-   and atomically finalize `docs/baseline/v1.0.0.json` with
-   `baseline.release_verification` set to `not_established`. For this selected
-   candidate, keep the report candidate-specific and provisional. This is a
-   parity report, not release evidence; it does not wait for release checks.
+   baseline with a partial report. When the local `v1.0.0` tag resolves to the
+   same SHA (unchanged or retargeted with explicit authorization), validate
+   the provisional evidence and atomically finalize
+   `docs/baseline/v1.0.0.json` with `baseline.release_verification` set to
+   `not_established`. For this candidate, the complete report was finalized
+   after explicit local-retarget authorization; its failed commands remain
+   marked failed. This is a parity report, not release evidence; it does not
+   wait for release checks.
 6. Research current directory ownership and trace all 19 platform-to-Diameter
    dependencies. A coupling is a directed source-module/target-module pair,
    grouping compile-time remote type references and runtime calls for that
@@ -189,8 +197,9 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
    and any contrary references as debt. Stop on a count discrepancy.
 7. Register ADR 0023 in ExDoc extras and the documentation inventory, add the
    changelog entry, run documentation and Build checks, and commit the
-   artifacts without further `src/` changes. Leave `main` clean and do not move
-   the baseline tag. If later separately authorized, a remote tag push
+   artifacts without further `src/` changes. Leave `main` clean. The local
+   baseline tag was retargeted with explicit authorization; a remote tag push
+   still requires separate authorization. If later separately authorized, a remote tag push
    triggers the existing release workflow; its verification job, inventory
    and SBOM must succeed for that exact tag and SHA before its publication job
    creates a draft or publishes release artifacts. Do not treat local parity

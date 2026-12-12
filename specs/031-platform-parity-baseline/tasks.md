@@ -9,7 +9,7 @@ description: "Tasks for the platform parity baseline"
 
 **Tests**: P0 explicitly requires test-first, fixture-driven checks of the generator and its failure paths. Do not add a CT suite or alter suite/case declarations or counts. A test-only harness correction is allowed only when needed to collect evidence and must be included in the measured candidate revision.
 
-**Organization**: Tasks are grouped by user story; selecting the measured candidate is a shared prerequisite. Constitution 9.0.0 is adopted; a local tag is a candidate only, and the only authorized `src/` change is application version metadata.
+**Organization**: Tasks are grouped by user story; selecting the measured candidate is a shared prerequisite. Constitution 9.0.0 is adopted; a local tag is a candidate only, and the only authorized `src/` change is application version metadata. Retargeting a local tag requires explicit user authorization; remote pushes require separate authorization.
 
 ## Format: `[ID] [P?] [Story] Description`
 
@@ -22,7 +22,7 @@ description: "Tasks for the platform parity baseline"
 **Purpose**: Preserve existing work and establish what can safely be frozen.
 
 - [X] T001 Inspect `git status --short --branch`, staged and unstaged changes, untracked files, the current branch, and `specs/031-platform-parity-baseline/`; identify the feature artifacts and any unrelated user work without modifying or discarding it.
-- [X] T002 Check local and remote `v1.0.0` references and the `main` revision; record the results in `specs/031-platform-parity-baseline/quickstart.md`. If remote status is unavailable or an existing tag points elsewhere, stop and report the blocker; never move, overwrite, or push a tag.
+- [X] T002 Check local and remote `v1.0.0` references and the `main` revision; record the results in `specs/031-platform-parity-baseline/quickstart.md`. The initial local-tag mismatch was reported; a later explicit authorization permitted retargeting the local tag only. No remote tag was pushed.
 
 ## Phase 2: Foundational
 
@@ -32,7 +32,7 @@ description: "Tasks for the platform parity baseline"
 - [X] T004 Select the clean candidate `main` commit `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` for provisional measurement and record its full SHA and unresolved blockers in `specs/031-platform-parity-baseline/quickstart.md` in the feature worktree, without dirtying the candidate checkout; verify the candidate contains the authorized `1.0.0` application/relx metadata. Do not push `v1.0.0` without separate authorization.
 - [X] T005 Prepare an isolated checkout of the exact candidate commit and a fresh `REBAR_BASE_DIR` for provisional evidence; keep the later generator outside that checkout, verify all measured source, test, build and configuration inputs match the candidate, and preserve shared workspace data. Do not mutate or delete a pre-existing worktree or broad `_build` directory.
 
-**Checkpoint**: The candidate commit is fixed; the checkout contains no later tracked or untracked inputs that affect measurement. Finalization is permitted only if the unchanged `v1.0.0` tag already matches; the current mismatch remains provisional.
+**Checkpoint**: The candidate commit is fixed and its measured checkout contains no later inputs that affect measurement. The local tag mismatch was later resolved with explicit user authorization, and the validated report is finalized for that revision.
 
 ## Phase 3: User Story 1 - Capture a Reproducible Baseline (Priority: P1)
 
@@ -58,7 +58,7 @@ description: "Tasks for the platform parity baseline"
 - [X] T016 [US1] Record the pinned candidate collection and unavailable interop result in `quickstart.md`: compile exited 0, EUnit 1, Common Test 1, and `rebar3 cover` 0. Common Test completed all 668 cases (652 passed, 13 failed, 3 skipped) and produced `ct.coverdata`; the generator wrote provisional evidence for candidate `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`. Do not dispatch the workflow or read lab secrets.
 - [X] T017 [US1] Independently verify the provisional report's nine configured directory inventories (45 suites, 668 declared cases) and combined per-module line coverage (106 modules; 15,638/19,616 lines, 79.72%). Keep the failed test outcomes and unavailable interop explicit; the report remains provisional.
 
-**Checkpoint**: US1 evidence remains provisional until T022; unavailable interop is explicit, and completed test/coverage failures remain visible. Missing or invalid inventory/coverage evidence blocks finalization; a completed failing command is never presented as passing.
+**Checkpoint**: Candidate evidence remains provisional until local tag alignment and T023 finalization. Unavailable interop is explicit, and completed test/coverage failures remain visible; a completed failing command is never presented as passing.
 
 ## Phase 4: User Story 2 - Establish the Platform Boundary (Priority: P2)
 
@@ -77,26 +77,26 @@ description: "Tasks for the platform parity baseline"
 
 ## Phase 5: User Story 3 - Freeze the Baseline Revision (Priority: P3)
 
-**Goal**: Preserve work and leave `main` clean; bind the report to the requested local tag only when its existing target matches.
+**Goal**: Preserve work and leave `main` clean; bind the report to the requested local tag after it matches the candidate, with explicit authorization required for any local retarget.
 
-**Independent Test**: Verify either the unchanged tag resolves to the final report's measured SHA, or a mismatch is reported and the candidate report remains provisional; also verify all prior work is preserved and `main` is clean.
+**Independent Test**: Verify the local tag resolves to the final report's measured SHA, the report preserves all command outcomes, no remote tag was pushed, all prior work is preserved, and `main` is clean.
 
 ### Implementation for User Story 3
 
-- [ ] T022 BLOCKED — The user chose to keep the existing local `v1.0.0` tag immutable and leave the corrected-candidate report provisional. The report measures `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`, while `v1.0.0` points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`; do not move or overwrite the tag or write `docs/baseline/v1.0.0.json`. Preserve the failed test and unavailable interop outcomes, and keep remote publication separately gated.
-- [ ] T023 BLOCKED [US3] — The user chose not to finalize a report under the mismatched immutable tag. The generator, fixtures, ADR, documentation registrations, changelog and feature notes are committed; the byte-identical provisional report is preserved at `docs/baseline/candidate-4e240383.provisional.json`. The final `docs/baseline/v1.0.0.json` remains intentionally absent.
-- [ ] T024 BLOCKED [US3] — T023 is intentionally not finalized. The current `main` is clean and the unrelated generated lockfile is shelved; do not treat this interim verification as completion of the final-baseline commit check.
+- [X] T022 Retarget the local `v1.0.0` tag from `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42` to measured candidate `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` after the user's explicit authorization on 2026-12-12. Do not push a remote tag.
+- [X] T023 [US3] Finalize the complete candidate report with `scripts/gen_platform_baseline.escript`; verify the final report identifies the matching local tag and revision, retains failed EUnit/CT outcomes and unavailable interop, and states `release_verification: not_established`.
+- [X] T024 [US3] Commit the final baseline and evidence updates, then verify `main` is clean, the local tag matches the report, no `src/` behavior changed, and no remote tag was pushed.
 
-**Checkpoint**: The existing `v1.0.0` target remains unchanged. Here it does not match the measured candidate, so finalization is deferred and the candidate-specific report remains provisional.
+**Checkpoint**: The explicitly authorized local `v1.0.0` tag matches the measured candidate and the canonical report is finalized. Failed test outcomes, unavailable interop, and the absence of release verification remain explicit; remote publication is separate.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-**Purpose**: Complete documentation and the Build-phase validation before the US3 follow-up commit.
+**Purpose**: Complete documentation and Build-phase validation, then record finalization without changing source behavior.
 
 - [X] T025 [P] Add a concise P0 entry to `CHANGELOG.md` covering baseline evidence tooling and ADR 0023 without altering F1–F26 README status or claiming production/interoperability acceptance.
 - [X] T026 Validate `docs/adr/0023-platform-boundary.md` registration and `specs/031-platform-parity-baseline/quickstart.md` external-generator invocation, provisional evidence, interop provenance and explicit tag-gate blocker, including annotated documentation examples where required; record any unavailable check explicitly.
 - [X] T027 Record the latest pinned validation in `quickstart.md`: the complete Build fast tier passes (format, compile, xref, 1,659 EUnit tests, all three CT groups, management format/compile, and 600 management tests). The full baseline collection remains distinct and records its nonzero EUnit/CT outcomes, combined coverage, and unavailable interop; do not treat the fast-tier subset as final baseline evidence.
-- [ ] T028 BLOCKED — The user chose to keep `v1.0.0` immutable and leave the corrected-candidate report provisional, so `docs/baseline/v1.0.0.json` is intentionally absent. Do not claim finalization or release acceptance; no dependency pin or `src/` changes were made in the evidence commit.
+- [X] T028 Record that `docs/baseline/v1.0.0.json` is finalized for the explicitly authorized local tag target, while preserving failed full-collection outcomes, unavailable interop, and `release_verification: not_established`. No dependency pins or source behavior changed; do not claim release acceptance.
 
 ## Dependencies & Execution Order
 
@@ -106,11 +106,11 @@ description: "Tasks for the platform parity baseline"
 - **US1 and US2**: Both start after T005. T006 → T010, T007 → T011, and T008 → T009 and T013–T014 require fixture checks before the corresponding implementation. T009 precedes T010–T014; T015 follows those implementations; T016 follows T015 and produces the evidence for T017.
 - **US2**: T018 → T019 → T020 → T021. A discrepancy from the clarified 19-pair inventory is a stop condition, not permission to fabricate entries.
 - **Polish before freeze**: T025 can run independently after T005; T026 follows T019–T020 and T016, T027 follows the generator and ADR changes, and T028 follows T022, T025, T026 and T027.
-- **US3 finalization**: T022 follows T017, T021 and T027; it does not require successful release verification. T023 follows T022 and T025–T028; T024 follows T023. T003–T005 select a provisional candidate before other stories generate artifacts, not a tag.
+- **US3 finalization**: T022 follows T017, T021 and T027; explicit user authorization is required for the local retarget and release verification is not required. T023 follows T022. T028 records the final evidence after T023 and T025–T027. T024 commits the resulting artifacts and verifies the clean worktree. T003–T005 select the candidate before finalization.
 
 ### User Story Dependencies
 
-- **US1 (P1)**: Depends on the shared candidate checkout (T005), not on US2. Its evidence is provisional until T022.
+- **US1 (P1)**: Depends on the shared candidate checkout (T005), not on US2. Candidate evidence remains provisional until tag alignment and T023 finalization.
 - **US2 (P2)**: Depends on T005 for the same source revision, not on US1; its ADR can be reviewed independently.
 - **US3 (P3)**: Its final parity report, commit and clean-worktree check depend on US1, US2 and Build validation, not release acceptance.
 
@@ -138,17 +138,17 @@ No mutation is parallel-safe during T023–T024: complete independent evidence r
 
 ### MVP First
 
-Complete Setup and Foundation, then US1 through T017. Validate provisional evidence against the candidate checkout before finalization; an unavailable interop workflow is explicitly recorded, not called a pass.
+Complete Setup and Foundation, then US1 through T017. Validate provisional evidence against the candidate checkout before finalization; an unavailable interop workflow is explicitly recorded, not called a pass. Retarget the local tag only after explicit user authorization; remote publication remains separately gated.
 
 ### Incremental Delivery
 
-1. Select the clean candidate revision without losing work or moving an existing tag.
+1. Select the clean candidate revision without losing work; retain tag conflicts as blockers unless the user explicitly authorizes a local retarget.
 2. Deliver and validate US1's generator and revision-bound evidence.
 3. Deliver and review US2's boundary ADR against the same revision.
-4. Run cross-cutting validation. Finalize only when an unchanged local tag
-   already matches the candidate. The current user decision preserves the
-   mismatched `v1.0.0` tag and keeps this report provisional; US3 finalization
-   remains blocked. Release publication remains separately gated.
+4. Run cross-cutting validation. Finalize only after the local tag matches the
+   candidate, either as-is or after explicit user authorization to retarget it.
+   For this run, the user authorized a local retarget and the canonical report
+   was finalized. Release publication remains separately gated.
 
 ## Phase Rules (active phase: Build)
 

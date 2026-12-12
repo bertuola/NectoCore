@@ -1,7 +1,8 @@
 # Quickstart: Platform Parity Baseline
 
-This guide validates the generator and its evidence. It does not create,
-move, or overwrite Git tags.
+This guide documents generation and validation of the baseline. Retargeting a
+local Git tag requires explicit user authorization; remote tag pushes require
+separate authorization.
 
 ## Prerequisites
 
@@ -10,8 +11,8 @@ move, or overwrite Git tags.
 - Select a clean `main` candidate revision and create an isolated checkout of
   that exact commit. Do not copy the later generator into the checkout.
 - **Tag status**: Constitution 9.0.0 was adopted in PR #14. A matching local
-  tag is an unverified candidate, not an accepted release. Never move an
-  existing tag.
+  tag is an unverified candidate, not an accepted release. Never retarget an
+  existing tag without explicit authorization.
 - A remote tag push requires separate authorization and can trigger the
   existing workflow's release-publication job. The verification job and
   required inventory and SBOM must succeed for that exact tag and commit
@@ -188,8 +189,9 @@ security advisories for the locked `hpax` and `yaml_elixir` versions.
 These are passing Build fast-tier results for the current `main` revision;
 they do not replace the complete baseline collection recorded above. That
 collection still records nonzero EUnit/CT outcomes across all configured
-directories, and the candidate report remains provisional because its SHA
-does not match the unchanged `v1.0.0` tag. Interop remains unavailable.
+directories. The canonical baseline is now finalized against the matching
+local `v1.0.0` tag; the failed full-collection outcomes and unavailable
+interop remain explicit. No remote tag was pushed.
 
 ## Pinned EUnit blocker
 
@@ -235,13 +237,31 @@ the CT coverage export. Combined per-module coverage is present for 106
 modules: 15,638 of 19,616 executable lines (79.72%). The report marks interop
 `unavailable` because no verified workflow result was available.
 
-This evidence remains provisional. The existing local `v1.0.0` tag still
-points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`, not the measured
-candidate SHA. No final `docs/baseline/v1.0.0.json` was written, and the tag
-was not moved. The test-only candidate correction remains distinct from the
-tagged source; remote publication and release verification are not implied.
-Decision recorded 2026-12-12: keep `v1.0.0` immutable and leave this report
-provisional; do not finalize it under the mismatched tag.
+At collection time, this evidence remained provisional. The local
+`v1.0.0` tag then pointed to
+`ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`, not the measured candidate SHA;
+no final `docs/baseline/v1.0.0.json` had been written. The initial decision
+recorded 2026-12-12 was to keep the tag immutable. That decision was later
+superseded by explicit authorization to retarget the local tag, as recorded
+below.
+
+## Finalized baseline (2026-12-12)
+
+After the tag mismatch and consequences were explained, the user explicitly
+authorized moving the local `v1.0.0` tag from
+`ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42` to candidate
+`4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`. This authorization was local
+only; no remote tag was pushed.
+
+The generator finalized the validated provisional report and wrote
+`docs/baseline/v1.0.0.json`. The final report matches both the candidate and
+local tag, records 45 suites and 668 declared cases across nine directories,
+and includes line coverage for 106 modules (15,638/19,616 executable lines,
+79.72%). It preserves EUnit and Common Test outcomes as failed (exit status 1
+each), coverage as passed (exit status 0), and interop as unavailable with a
+reason. `release_verification` remains `not_established`; local parity
+finalization is not release acceptance. The candidate-specific provisional
+report is preserved unchanged.
 
 ## Run the baseline generator
 
