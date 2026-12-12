@@ -32,7 +32,7 @@ description: "Tasks for the platform parity baseline"
 - [X] T004 Select the clean candidate `main` commit `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` for provisional measurement and record its full SHA and unresolved blockers in `specs/031-platform-parity-baseline/quickstart.md` in the feature worktree, without dirtying the candidate checkout; verify the candidate contains the authorized `1.0.0` application/relx metadata. Do not push `v1.0.0` without separate authorization.
 - [X] T005 Prepare an isolated checkout of the exact candidate commit and a fresh `REBAR_BASE_DIR` for provisional evidence; keep the later generator outside that checkout, verify all measured source, test, build and configuration inputs match the candidate, and preserve shared workspace data. Do not mutate or delete a pre-existing worktree or broad `_build` directory.
 
-**Checkpoint**: The candidate commit is fixed; the checkout contains no later tracked or untracked inputs that affect measurement. Local candidate tagging and parity finalization are permitted, but do not imply release acceptance.
+**Checkpoint**: The candidate commit is fixed; the checkout contains no later tracked or untracked inputs that affect measurement. Finalization is permitted only if the unchanged `v1.0.0` tag already matches; the current mismatch remains provisional.
 
 ## Phase 3: User Story 1 - Capture a Reproducible Baseline (Priority: P1)
 
@@ -77,9 +77,9 @@ description: "Tasks for the platform parity baseline"
 
 ## Phase 5: User Story 3 - Freeze the Baseline Revision (Priority: P3)
 
-**Goal**: Preserve work and leave a clean `main` with the requested local tag bound to the measured revision.
+**Goal**: Preserve work and leave `main` clean; bind the report to the requested local tag only when its existing target matches.
 
-**Independent Test**: Verify the tag resolves to the report's measured SHA, all prior work remains committed or shelved, no `src/` file changed except authorized application version metadata, and `main` has no uncommitted changes after the evidence commit.
+**Independent Test**: Verify either the unchanged tag resolves to the final report's measured SHA, or a mismatch is reported and the candidate report remains provisional; also verify all prior work is preserved and `main` is clean.
 
 ### Implementation for User Story 3
 
@@ -87,7 +87,7 @@ description: "Tasks for the platform parity baseline"
 - [ ] T023 BLOCKED [US3] — The user chose not to finalize a report under the mismatched immutable tag. The generator, fixtures, ADR, documentation registrations, changelog and feature notes are committed; the byte-identical provisional report is preserved at `docs/baseline/candidate-4e240383.provisional.json`. The final `docs/baseline/v1.0.0.json` remains intentionally absent.
 - [ ] T024 BLOCKED [US3] — T023 is intentionally not finalized. The current `main` is clean and the unrelated generated lockfile is shelved; do not treat this interim verification as completion of the final-baseline commit check.
 
-**Checkpoint**: `v1.0.0` remains on the measured source revision; the evidence is in a later commit, avoiding a self-referential commit hash.
+**Checkpoint**: The existing `v1.0.0` target remains unchanged. Here it does not match the measured candidate, so finalization is deferred and the candidate-specific report remains provisional.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
@@ -145,7 +145,10 @@ Complete Setup and Foundation, then US1 through T017. Validate provisional evide
 1. Select the clean candidate revision without losing work or moving an existing tag.
 2. Deliver and validate US1's generator and revision-bound evidence.
 3. Deliver and review US2's boundary ADR against the same revision.
-4. Run cross-cutting validation. After amendment adoption, create the local candidate tag, finalize the parity report and complete US3's follow-up commit and clean-`main` verification. Release publication remains separately gated.
+4. Run cross-cutting validation. Finalize only when an unchanged local tag
+   already matches the candidate. The current user decision preserves the
+   mismatched `v1.0.0` tag and keeps this report provisional; US3 finalization
+   remains blocked. Release publication remains separately gated.
 
 ## Phase Rules (active phase: Build)
 

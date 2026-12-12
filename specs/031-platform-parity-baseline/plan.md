@@ -7,7 +7,7 @@
 ## Summary
 
 Establish P0 as a reproducible source baseline for the platform split. Generate
-`docs/baseline/v1.0.0.json` using a new repository escript that runs EUnit,
+a candidate-specific provisional JSON report using a new repository escript that runs EUnit,
 Common Test, and `rebar3 cover` with fresh exports, while counting declared CT
 suites and cases by configured directory. Record the measured tag/revision,
 per-module combined line coverage, and explicit interop evidence or an
@@ -17,13 +17,18 @@ in `src/opendsc.app.src`
 is explicitly authorized; do not modify product logic. Document existing
 platform-to-Diameter dependencies as violations/debt without refactoring them.
 
-The `v1.0.0` tag must identify the clean source revision under measurement.
-The new generator, ADR, and generated report are committed afterward as
-documentation/tooling changes; the report records the measured tag SHA.
-Constitution 9.0.0 was adopted in PR #14. After the parity checks pass, a
-matching local candidate tag permits final parity evidence, which explicitly
-does not establish release verification. A remote tag push requires separate
-authorization and may trigger automated release publication.
+The `v1.0.0` tag may identify the measured source revision only if its existing
+target already matches; the tag is never moved or overwritten. For the selected
+candidate, the tag conflicts, so the complete report is preserved as
+`docs/baseline/candidate-4e240383.provisional.json` and the canonical
+`docs/baseline/v1.0.0.json` is intentionally absent. The new generator, ADR,
+and report are documentation/tooling changes committed after the measured
+candidate; the provisional report records its candidate SHA.
+Constitution 9.0.0 was adopted in PR #14. Once evidence is complete, a matching
+unchanged local tag permits final parity evidence; completed failed commands
+remain marked failed. A local parity report does not establish release
+verification, and Build-gate failures still block merging. A remote tag push
+requires separate authorization and may trigger automated release publication.
 
 ## Technical Context
 
@@ -32,9 +37,9 @@ authorization and may trigger automated release publication.
 **Primary Dependencies**: Rebar3 `eunit`, `ct`, and `cover` tasks; OTP `cover`
 and built-in `json` modules. No new package dependencies.
 
-**Storage**: One generated, versioned JSON report in
-`docs/baseline/v1.0.0.json`; temporary build and coverage exports remain under
-one `REBAR_BASE_DIR`.
+**Storage**: A generated, versioned candidate report at an explicit
+non-final path; publish `docs/baseline/v1.0.0.json` only if the existing tag
+matches. Temporary build and coverage exports remain under one `REBAR_BASE_DIR`.
 
 **Testing**: EUnit and Common Test with coverage, then `rebar3 cover`;
 fixture-driven generator validation for report parsing and failure paths;
@@ -75,13 +80,14 @@ configuration, and all 19 verified platform-to-Diameter dependency pairs.
 | X, XV–XVI: specification, security and privacy | Pass when the spec's configuration/event/alarm and security/privacy acceptance cases are implemented and checked. JSON and diagnostics must exclude secrets and payloads. |
 | XX: phase discipline | Pass. No new CI enforcement, workflow-file tests, tool-pin tests, Harden/Operate gates, or coverage threshold is added. |
 | Source scope | Application version metadata is the only authorized `src/` change; no product logic or existing reverse coupling is changed. |
-| Part B: Build release publication | **Adopted, checks still outstanding.** Constitution 9.0.0 permits an unverified candidate tag; the release workflow's verification job and required inventory/SBOM must succeed for that exact tag and SHA before its publication job creates a draft or publishes artifacts. A local parity report is not release acceptance; a remote push needs separate authorization. Version metadata is changed only in the working tree and needs pinned-toolchain validation in the selected candidate. |
+| Part B: Build release publication | **Adopted, checks still outstanding.** Constitution 9.0.0 permits an unverified candidate tag; the release workflow's verification job and required inventory/SBOM must succeed for that exact tag and SHA before its publication job creates a draft or publishes artifacts. A local parity report is not release acceptance; a remote push needs separate authorization. The measured candidate contains the authorized version metadata; release verification remains unpassed. |
 
-**Gate status**: The governance amendment is adopted. Pinned-toolchain
-validation and release inventory/audit evidence are not complete. The plan
-permits local candidate tagging and parity finalization after complete
-evidence; do not push the tag without separate authorization. Release
-publication remains independently blocked until its required checks pass.
+**Gate status**: The governance amendment is adopted. The pinned collection
+produced complete provisional evidence, but EUnit and Common Test exited
+nonzero, management tests are incomplete, and release inventory/audit evidence
+is not complete. The existing `v1.0.0` tag conflicts with the measured
+candidate; the user chose to keep the tag immutable and the report provisional.
+Do not claim finalization or release readiness.
 
 ## Project Structure
 
@@ -90,7 +96,8 @@ publication remains independently blocked until its required checks pass.
 ```text
 docs/
 ├── adr/0023-platform-boundary.md
-├── baseline/v1.0.0.json
+├── baseline/candidate-4e240383.provisional.json
+├── baseline/v1.0.0.json (only after matching-tag finalization)
 ├── increments/P0.md
 └── project-plan.md
 
@@ -122,8 +129,9 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
 
 1. Verify and preserve pending work; establish a clean candidate `main` source
    revision containing the authorized `1.0.0` metadata and reachable from
-   `main`. Resolve existing `v1.0.0` references without force updates. Do not
-   push the tag without separate authorization.
+   `main`. Resolve existing `v1.0.0` references without force updates. If the
+   existing tag differs, report the conflict, retain evidence provisionally,
+   and do not push or rewrite the tag.
 2. Implement `scripts/gen_platform_baseline.escript`. It verifies the pinned
    OTP, clears only prior coverage exports using the established fresh-run
    pattern, runs EUnit and CT with coverage, runs `rebar3 cover`, and analyzes
@@ -158,15 +166,19 @@ application API or ExDoc page. No separate `contracts/` directory is needed.
    time. The offline generator validates structure and consistency, not
    authenticity. Unverifiable evidence is unavailable with a reason; never
    dispatch the external workflow or read its secrets.
-5. Write provisional JSON to an explicit temporary output with candidate SHA,
+5. Write provisional JSON to an explicit non-final output with candidate SHA,
    pinned toolchain, CT
    inventory, EUnit/CT/coverage outcomes, EUnit+CT per-module line counts,
    coverage provenance, and interop status. Command failures remain visible
-   in a separate incomplete-run diagnostic and the process exits nonzero;
-   missing coverage is unavailable/failure, never 0%. Never overwrite a
-   valid final baseline with a partial report.    After a local candidate tag resolves to the same SHA, validate the
-   provisional evidence and atomically finalize `docs/baseline/v1.0.0.json`
-   with `baseline.release_verification` set to `not_established`. This is a
+   with their exit statuses; a completed failing command is not an incomplete
+   collection when identity, inventory, and coverage are valid. Missing or
+   invalid evidence requires a separate diagnostic and nonzero exit; missing
+   coverage is unavailable/failure, never 0%. Never overwrite a valid final
+   baseline with a partial report. Only if the unchanged local
+   `v1.0.0` tag resolves to the same SHA, validate the provisional evidence
+   and atomically finalize `docs/baseline/v1.0.0.json` with
+   `baseline.release_verification` set to `not_established`. For this selected
+   candidate, keep the report candidate-specific and provisional. This is a
    parity report, not release evidence; it does not wait for release checks.
 6. Research current directory ownership and trace all 19 platform-to-Diameter
    dependencies. A coupling is a directed source-module/target-module pair,
