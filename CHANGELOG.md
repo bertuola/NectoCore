@@ -3,7 +3,7 @@
 All notable changes to OpenDSC will be documented here.
 
 This project follows [Keep a Changelog] and [Semantic Versioning]. The
-requested `v1.0.0` parity baseline has not been tagged or published; release
+requested `v1.0.0` parity baseline has not yet been published or tagged;
 acceptance and the existing release gates remain open.
 
 ## [Unreleased]

@@ -72,7 +72,7 @@ jobs:
             tshark: false
           - group: diameter
             dirs: test/diameter
-            tshark: false
+            tshark: true
           - group: platform
             dirs: test/config,test/lifecycle,test/observability,test/routing,test/transport
             tshark: true
