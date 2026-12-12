@@ -84,7 +84,7 @@ description: "Tasks for the platform parity baseline"
 ### Implementation for User Story 3
 
 - [ ] T022 BLOCKED — The user chose to keep the existing local `v1.0.0` tag immutable and leave the corrected-candidate report provisional. The report measures `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586`, while `v1.0.0` points to `ef1e36c223a50f7fc7e4832d6fd5c85cb3c28b42`; do not move or overwrite the tag or write `docs/baseline/v1.0.0.json`. Preserve the failed test and unavailable interop outcomes, and keep remote publication separately gated.
-- [ ] T023 BLOCKED [US3] — The user chose not to finalize a report under the mismatched immutable tag. The generator, fixtures, ADR, documentation registrations, changelog and feature notes are preserved in commit `3d8245ef4d1a69f0642c4991dd3376df1e84b71c`; no final generated report can be added without a matching baseline identity.
+- [ ] T023 BLOCKED [US3] — The user chose not to finalize a report under the mismatched immutable tag. The generator, fixtures, ADR, documentation registrations, changelog and feature notes are committed; the byte-identical provisional report is preserved at `docs/baseline/candidate-4e240383.provisional.json`. The final `docs/baseline/v1.0.0.json` remains intentionally absent.
 - [ ] T024 BLOCKED [US3] — T023 is intentionally not finalized. The current `main` is clean and the unrelated generated lockfile is shelved; do not treat this interim verification as completion of the final-baseline commit check.
 
 **Checkpoint**: `v1.0.0` remains on the measured source revision; the evidence is in a later commit, avoiding a self-referential commit hash.

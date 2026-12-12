@@ -191,10 +191,11 @@ published.
 A fresh detached checkout of candidate
 `4e2403834fd18ff47af87c6c81a4cb1a7b3dc586` was collected with OTP 29.1.2
 and rebar3 3.28.0. The generator completed and wrote a session-scoped
-provisional report (`platform-baseline-4e240383-retry.provisional.json`),
-outside both the candidate checkout and this repository. Compile exited 0,
-EUnit exited 1, Common Test exited 1, and `rebar3 cover` exited 0. The failed
-EUnit/CT outcomes are preserved as failures, not passes.
+provisional report; its byte-identical copy is preserved at
+`docs/baseline/candidate-4e240383.provisional.json`, outside the candidate
+checkout. Compile exited 0, EUnit exited 1, Common Test exited 1, and
+`rebar3 cover` exited 0. The failed EUnit/CT outcomes are preserved as
+failures, not passes.
 
 The report includes all nine configured Common Test directories, 45 suites
 and 668 declared case references:
