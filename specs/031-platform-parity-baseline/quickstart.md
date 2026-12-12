@@ -161,28 +161,35 @@ cannot be finalized as `docs/baseline/v1.0.0.json`.
 
 ## Fast-tier validation status
 
-With OTP 29.1.2, rebar3 3.28.0 and Elixir 1.20.5, `rebar3 fmt --check`,
-`rebar3 compile` (from the collection), `rebar3 xref`, and
-`mix format --check-formatted` passed. Management compilation with
-`mix compile --warnings-as-errors` passed. An initial
-`mix test --warnings-as-errors` reported 599/600 because
-`openapi-spec-validator` was absent and the system Python lacks `ensurepip`.
-On 2026-12-12, the hash-locked validator requirements were installed in
-session-local storage with `uv`; the same management test command then passed
-600/600. No system packages, dependency manifests, or pins were changed.
-`mix deps.get --check-locked` resolved the existing lock and printed security
-advisories for the locked `hpax` and `yaml_elixir` versions.
+On 2026-12-12, the complete fast tier passed with Erlang/OTP 29.1.2,
+rebar3 3.28.0, and Elixir 1.20.5 in the same fresh repository-local
+`REBAR_BASE_DIR`:
 
-On 2026-12-12, `scripts/check_readme.escript --check` and
-`rebar3 eunit --module=opendsc_catalogue_tests` passed after correcting the
-unpublished-baseline wording in this changelog. The fast workflow now installs
-`tshark` for the Diameter CT group as well as the platform group; this
-workflow change has not yet been exercised in CI. A full valid fast-tier
-EUnit/CT rerun remains outstanding and must use a fresh repository-local
-`REBAR_BASE_DIR`; results from an external build base are not valid for the
-project's application-root checks. The tagged candidate's full Common Test
-collection remains incomplete as recorded above; the later modified-worktree
-recheck is not a substitute.
+| Check | Result |
+|---|---|
+| `rebar3 fmt --check` | Passed |
+| `rebar3 compile` | Passed |
+| `rebar3 xref` | Passed |
+| Product EUnit directories | 1,659 passed, 0 failed |
+| CT `test/peer` | 82 passed, 1 platform skip |
+| CT `test/diameter` | 253 passed |
+| CT platform directories | 298 passed, 2 environment skips |
+| Management format and compile | Passed |
+| Management tests | 600 passed (573 tests and 27 properties) |
+
+`tshark` was absent on the host. To exercise the same workflow prerequisite
+without installing system packages, its locked Ubuntu packages were extracted
+under the ignored validation build directory and TShark 4.6.4 was used for the
+Diameter and platform CT groups. CI installs this prerequisite through the
+workflow. The hash-locked OpenAPI validator was available in session-local
+storage. `mix deps.get --check-locked` resolved the existing lock and printed
+security advisories for the locked `hpax` and `yaml_elixir` versions.
+
+These are passing Build fast-tier results for the current `main` revision;
+they do not replace the complete baseline collection recorded above. That
+collection still records nonzero EUnit/CT outcomes across all configured
+directories, and the candidate report remains provisional because its SHA
+does not match the unchanged `v1.0.0` tag. Interop remains unavailable.
 
 ## Pinned EUnit blocker
 

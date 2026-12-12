@@ -82,12 +82,13 @@ configuration, and all 19 verified platform-to-Diameter dependency pairs.
 | Source scope | Application version metadata is the only authorized `src/` change; no product logic or existing reverse coupling is changed. |
 | Part B: Build release publication | **Adopted, checks still outstanding.** Constitution 9.0.0 permits an unverified candidate tag; the release workflow's verification job and required inventory/SBOM must succeed for that exact tag and SHA before its publication job creates a draft or publishes artifacts. A local parity report is not release acceptance; a remote push needs separate authorization. The measured candidate contains the authorized version metadata; release verification remains unpassed. |
 
-**Gate status**: The governance amendment is adopted. The pinned collection
-produced complete provisional evidence, but EUnit and Common Test exited
-nonzero, management tests are incomplete, and release inventory/audit evidence
-is not complete. The existing `v1.0.0` tag conflicts with the measured
-candidate; the user chose to keep the tag immutable and the report provisional.
-Do not claim finalization or release readiness.
+**Gate status**: The governance amendment is adopted. The current Build fast
+tier passes on the pinned toolchain, including EUnit, the three fast CT groups,
+and management tests. The separate full baseline collection still records
+nonzero EUnit/CT outcomes, and release inventory/audit evidence is not
+complete. The existing `v1.0.0` tag conflicts with the measured candidate; the
+user chose to keep the tag immutable and the report provisional. Do not claim
+finalization or release readiness.
 
 ## Project Structure
 
