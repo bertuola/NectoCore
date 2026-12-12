@@ -164,17 +164,25 @@ cannot be finalized as `docs/baseline/v1.0.0.json`.
 With OTP 29.1.2, rebar3 3.28.0 and Elixir 1.20.5, `rebar3 fmt --check`,
 `rebar3 compile` (from the collection), `rebar3 xref`, and
 `mix format --check-formatted` passed. Management compilation with
-`mix compile --warnings-as-errors` passed. `mix test --warnings-as-errors`
-reported 599/600 passing; its sole failure was
-`OpenDSC.Management.OpenAPITest` because `openapi-spec-validator` was not
-installed. The locked validator setup could not create its prescribed Python
-virtual environment because `ensurepip`/`python3-venv` is unavailable; no
-system packages were installed. The tagged candidate's full Common Test
+`mix compile --warnings-as-errors` passed. An initial
+`mix test --warnings-as-errors` reported 599/600 because
+`openapi-spec-validator` was absent and the system Python lacks `ensurepip`.
+On 2026-12-12, the hash-locked validator requirements were installed in
+session-local storage with `uv`; the same management test command then passed
+600/600. No system packages, dependency manifests, or pins were changed.
+`mix deps.get --check-locked` resolved the existing lock and printed security
+advisories for the locked `hpax` and `yaml_elixir` versions.
+
+On 2026-12-12, `scripts/check_readme.escript --check` and
+`rebar3 eunit --module=opendsc_catalogue_tests` passed after correcting the
+unpublished-baseline wording in this changelog. The fast workflow now installs
+`tshark` for the Diameter CT group as well as the platform group; this
+workflow change has not yet been exercised in CI. A full valid fast-tier
+EUnit/CT rerun remains outstanding and must use a fresh repository-local
+`REBAR_BASE_DIR`; results from an external build base are not valid for the
+project's application-root checks. The tagged candidate's full Common Test
 collection remains incomplete as recorded above; the later modified-worktree
-recheck is not a substitute. `mix deps.get --check-locked` resolved the
-existing lock without changing dependency manifests and printed security
-advisories for the locked `hpax` and `yaml_elixir` versions; no dependency
-pins were changed.
+recheck is not a substitute.
 
 ## Pinned EUnit blocker
 
