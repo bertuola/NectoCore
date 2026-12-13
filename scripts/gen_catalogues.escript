@@ -41,7 +41,7 @@ load_registries(Root) ->
     lists:foreach(
         fun(Module) -> load_registry(Root, Module) end,
         [
-            nexgen_log_events, nexgen_alarm_defs, nexgen_catalogue_staging,
+            nexgen_log_events, nexgen_alarm_defs, nexgen_catalogue_staging, plat_log_catalogue,
             nexgen_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
             opendsc_diameter_events, opendsc_diameter_alarms, opendsc_log
         ]
@@ -63,7 +63,8 @@ load_registry(Root, Module) ->
 source_path(Root, Module) ->
     SourceRoots = [
         filename:join([Root, "apps", "opendsc", "src"]),
-        filename:join([Root, "apps", "opendsc_diameter", "src"])
+        filename:join([Root, "apps", "opendsc_diameter", "src"]),
+        filename:join([Root, "apps", "plat_log", "src"])
     ],
     Matches = [
         Path

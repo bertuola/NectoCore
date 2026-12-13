@@ -277,7 +277,7 @@ code_change(_, _, _) ->
     {error, unsupported_state_version}.
 
 registered_catalogue() ->
-    case opendsc_log:registered_snapshot() of
+    case opendsc_catalogue_coordinator:snapshot() of
         {ok, #{alarms := #{version := 1} = Catalogue}} ->
             {ok, Catalogue};
         {error, _} = Error ->

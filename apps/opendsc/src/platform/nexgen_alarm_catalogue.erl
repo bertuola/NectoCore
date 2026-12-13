@@ -77,7 +77,7 @@ valid_detail_rule(_, _) ->
     false.
 
 table() ->
-    case opendsc_log:registered_snapshot() of
+    case opendsc_catalogue_coordinator:snapshot() of
         {ok, #{alarms := Table}} -> Table;
         {error, not_registered} -> error(catalogue_not_registered)
     end.

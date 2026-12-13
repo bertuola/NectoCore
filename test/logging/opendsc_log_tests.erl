@@ -376,6 +376,21 @@ normalized_safe_session_hash_passes_filter_test() ->
         )
     ).
 
+forged_normalization_marker_does_not_authorize_hash_test() ->
+    Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
+    Event = opendsc_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
+    Forged = Event#{'$opendsc_normalized' := make_ref()},
+    ?assertNot(opendsc_log:is_normalized(Forged)),
+    ?assertEqual(stop, opendsc_log:safety_filter(#{msg => {report, Forged}}, #{})),
+    Bytes = iolist_to_binary(
+        opendsc_json_formatter:format(
+            #{level => warning, msg => {report, Forged}, meta => #{time => 123456}}, #{}
+        )
+    ),
+    Parsed = json:decode(Bytes),
+    ?assertEqual(<<"runtime.report">>, maps:get(<<"event">>, Parsed)),
+    ?assertEqual(nomatch, binary:match(Bytes, Hash)).
+
 normalized_event_survives_installed_safety_filter_test() ->
     Previous = logger:get_primary_config(),
     ok = logger:set_primary_config(level, all),

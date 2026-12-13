@@ -101,8 +101,9 @@ start_link() ->
 -doc "Start the native owner for a verified offline maintenance release root. Introduced in 0.1.0.".
 -spec start_link_maintenance(file:filename_all()) -> gen_server:start_ret().
 start_link_maintenance(Release) when is_list(Release); is_binary(Release) ->
-    case Release =/= [] andalso Release =/= <<>> andalso
-        filename:pathtype(Release) =:= absolute andalso filelib:is_dir(Release)
+    case
+        Release =/= [] andalso Release =/= <<>> andalso
+            filename:pathtype(Release) =:= absolute andalso filelib:is_dir(Release)
     of
         true -> start_native(Release);
         false -> {error, audit_failure}

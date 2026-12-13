@@ -62,9 +62,9 @@ The roadmap builds the routing agent (DRA) first and adds the edge (DEA) functio
 
 The full roadmap, with dependencies and the Spec Kit commands for each feature, is in [docs/project-plan.md](https://github.com/bertuola/OpenDSC/blob/main/docs/project-plan.md).
 
-**Platform track P1:** Application-owned event and alarm catalogue registration
-is implemented and fast-checked locally; merge and release acceptance remain open. See
-[ADR 0024](docs/adr/0024-catalogue-registration.md).
+**Platform track:** P1 catalogue registration and P2 reusable logging are implemented
+locally; merge and full acceptance remain open. See [ADR 0024](docs/adr/0024-catalogue-registration.md)
+and [ADR 0025](docs/adr/0025-platform-logging.md).
 
 **Dependency status (2026-11-13):** In a temporary clean snapshot on pinned
 OTP, default and test inventory checks passed (128 components, 12 shipped).
