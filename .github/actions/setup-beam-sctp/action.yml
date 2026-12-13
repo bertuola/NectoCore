@@ -1,0 +1,66 @@
+name: Set up SCTP-enabled BEAM
+description: Build the locked OTP source with SCTP support and install the pinned BEAM tools.
+outputs:
+  otp-version:
+    description: Exact version of OTP selected from the version file.
+    value: ${{ steps.beam.outputs.otp-version }}
+  elixir-version:
+    description: Exact version of Elixir selected from the version file.
+    value: ${{ steps.beam.outputs.elixir-version }}
+runs:
+  using: composite
+  steps:
+    - name: Install SCTP and build prerequisites
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+          build-essential libncurses-dev libsctp-dev libssl-dev
+        sudo modprobe sctp
+
+    - name: Set up pinned BEAM tools
+      id: beam
+      uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
+      with:
+        version-file: .tool-versions
+        version-type: strict
+
+    - name: Cache SCTP-enabled OTP
+      id: otp-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ runner.temp }}/opendsc-otp
+        key: ${{ runner.os }}-${{ runner.arch }}-sctp-otp-${{ hashFiles('.tool-versions', 'config/tooling.lock', '.github/actions/setup-beam-sctp/action.yml') }}
+
+    - name: Build locked OTP with SCTP
+      if: steps.otp-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        read -r version root sha < <(erl +S 2:2 -noshell -eval '
+          {ok, [Lock]} = file:consult("config/tooling.lock"),
+          Otp = maps:get(otp_release, Lock),
+          io:format("~s ~s ~s~n", [maps:get(version, Otp),
+            maps:get(source_root, Otp), maps:get(source_sha256, Otp)]),
+          halt().')
+        test "$version" = "$(awk '$1 == "erlang" {print $2}' .tool-versions)"
+        archive="$RUNNER_TEMP/otp-source.tar.gz"
+        curl --fail --show-error --location --retry 3 \
+          "https://github.com/erlang/otp/releases/download/OTP-$version/otp_src_$version.tar.gz" \
+          --output "$archive"
+        printf '%s  %s\n' "$sha" "$archive" | sha256sum --check
+        tar -xzf "$archive" -C "$RUNNER_TEMP"
+        cd "$RUNNER_TEMP/$root"
+        test "$(cat OTP_VERSION)" = "$version"
+        ./configure --prefix="$RUNNER_TEMP/opendsc-otp" --without-javac --without-wx
+        make -j2
+        make install
+
+    - name: Activate and verify SCTP-enabled OTP
+      shell: bash
+      run: |
+        echo "$RUNNER_TEMP/opendsc-otp/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/opendsc-otp/bin/erl" +S 2:2 -noshell -eval '
+          case gen_sctp:open([{ip, {127,0,0,1}}, {active, false}]) of
+            {ok, Socket} -> ok = gen_sctp:close(Socket), halt(0);
+            Error -> io:format(standard_error, "SCTP unavailable: ~p~n", [Error]), halt(1)
+          end.'

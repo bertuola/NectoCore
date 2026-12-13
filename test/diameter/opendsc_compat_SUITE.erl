@@ -1190,7 +1190,9 @@ restart(_C, Address, Family) ->
                         1, length([T || T <- Ts, proplists:get_value(type, T) =:= listen])
                     ),
                     New = admitted(Address, Family, Port),
-                    gen_tcp:close(New)
+                    ok = await_admission(true, erlang:monotonic_time(millisecond) + 4000),
+                    ok = gen_tcp:close(New),
+                    ok = await_admission(false, erlang:monotonic_time(millisecond) + 4000)
                 after
                     gen_tcp:close(S)
                 end
@@ -1212,6 +1214,17 @@ admitted(Address, Family, Port) ->
     {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
     ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
     S.
+await_admission(Expected, Deadline) ->
+    Present = opendsc_registry:routing_owners(<<"in">>) =/= [],
+    case {Present =:= Expected, erlang:monotonic_time(millisecond) < Deadline} of
+        {true, _} ->
+            ok;
+        {false, true} ->
+            timer:sleep(20),
+            await_admission(Expected, Deadline);
+        {false, false} ->
+            ct:fail({admission_timeout, Expected})
+    end.
 await_restarted(Old, Deadline) ->
     case whereis(opendsc_service) of
         Pid when is_pid(Pid), Pid =/= Old ->

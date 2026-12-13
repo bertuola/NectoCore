@@ -29,17 +29,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Enable SCTP for integration tests
-        run: |
-          sudo modprobe sctp
-          python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP).close()'
-
       - name: Set up pinned BEAM toolchain
         id: beam
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
-        with:
-          version-file: .tool-versions
-          version-type: strict
+        uses: ./.github/actions/setup-beam-sctp
 
       - name: Cache locked rebar package downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -87,11 +79,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Enable SCTP for integration tests
-        run: |
-          sudo modprobe sctp
-          python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP).close()'
-
       - name: Install tshark for capture decoding acceptance
         if: ${{ matrix.tshark }}
         run: |
@@ -101,10 +88,7 @@ jobs:
 
       - name: Set up pinned BEAM toolchain
         id: beam
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
-        with:
-          version-file: .tool-versions
-          version-type: strict
+        uses: ./.github/actions/setup-beam-sctp
 
       - name: Cache locked rebar package downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -140,11 +124,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Enable SCTP for integration tests
-        run: |
-          sudo modprobe sctp
-          python3 -c 'import socket; socket.socket(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_SCTP).close()'
-
       - name: Set up locked OpenAPI validator
         shell: bash
         run: |
@@ -156,10 +135,7 @@ jobs:
 
       - name: Set up the exact BEAM toolchain
         id: beam
-        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124
-        with:
-          version-file: .tool-versions
-          version-type: strict
+        uses: ./.github/actions/setup-beam-sctp
 
       - name: Cache Mix dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

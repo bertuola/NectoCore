@@ -1746,11 +1746,26 @@ outbound_capx_timeout(Config) ->
     {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
     {ok, {_, Port}} = inet:sockname(L),
     setup(Config, [outbound_peer(Address, Port)]),
+    Parent = self(),
+    Ref = make_ref(),
+    {Acceptor, Monitor} = spawn_monitor(fun() ->
+        {ok, Socket} = gen_tcp:accept(L, 5000),
+        AcceptedAt = erlang:monotonic_time(millisecond),
+        ok = gen_tcp:controlling_process(Socket, Parent),
+        Parent ! {Ref, Socket, AcceptedAt}
+    end),
     try
         ok = opendsc:start(),
-        {ok, S} = gen_tcp:accept(L, 2000),
+        {S, Start} =
+            receive
+                {Ref, Socket, AcceptedAt} ->
+                    {Socket, AcceptedAt};
+                {'DOWN', Monitor, process, Acceptor, Reason} ->
+                    ct:fail({accept_failed, Reason})
+            after 5000 ->
+                ct:fail(accept_timeout)
+            end,
         try
-            Start = erlang:monotonic_time(millisecond),
             {ok, _} = opendsc_test_peer:recv(S, 2000),
             ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2500)),
             ?assert(erlang:monotonic_time(millisecond) - Start >= 900),
@@ -1770,7 +1785,8 @@ outbound_capx_timeout(Config) ->
         end
     after
         opendsc:stop(),
-        gen_tcp:close(L)
+        gen_tcp:close(L),
+        erlang:demonitor(Monitor, [flush])
     end.
 
 remote_disconnect(Config) ->
