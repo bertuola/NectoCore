@@ -3177,6 +3177,7 @@ malformed_s6a_live_inputs(C) ->
 
 validation_mode_non_strict_request(C) ->
     [MME, _SGSN, HSS] = ?config(sockets, C),
+    ok = await_peer_ups([<<"hss.example.net">>]),
     #{operational := #{peers := Peers}} = persistent_term:get({opendsc, config}),
     [IngressPeer] = [Peer || Peer <- Peers, maps:get(id, Peer) =:= <<"mme.example.net">>],
     ?assertEqual(non_strict, maps:get(validation_mode, IngressPeer)),
