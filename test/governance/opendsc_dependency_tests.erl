@@ -41,7 +41,8 @@ runtime_pin_test() ->
      || #{name := Name, version := Version} <- Pins
     ],
     ?assertEqual(lists:sort(ExpectedHashes), lists:sort(ActualHashes)),
-    {ok, [{application, opendsc, App}]} = file:consult("src/opendsc.app.src"),
+    {ok, [{application, opendsc, App}]} =
+        file:consult(opendsc_config_test_support:application_manifest(".")),
     Apps = proplists:get_value(applications, App),
     ?assert(lists:member(crypto, Apps)),
     ?assert(lists:member(telemetry, Apps)),
@@ -351,7 +352,8 @@ ambient_config(Root, Args, ReportPath) ->
             <<"[[IgnoredVulns]]\nid = \"GHSA-vq52-99r9-h5pw\"\nreason = \"Inert test only\"\n">>
         ),
         {Status, Output} = run(Args, [
-            {cd, Root}, {env, [{"REBAR_BASE_DIR", filename:absname("_build")}]}
+            {cd, Root},
+            {env, [{"REBAR_BASE_DIR", filename:absname(os:getenv("REBAR_BASE_DIR", "_build"))}]}
         ]),
         ?assertEqual({1, Output}, {Status, Output}),
         {ok, Bytes} = file:read_file(ReportPath),

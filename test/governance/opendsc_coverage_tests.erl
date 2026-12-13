@@ -4,6 +4,60 @@
 coverage_contracts_test_() ->
     {timeout, 180, fun coverage_contracts/0}.
 
+coverage_source_layout_test() ->
+    opendsc_config_test_support:with_fixture([], fun(Fixture) ->
+        Root = maps:get(directory, Fixture),
+        Script = filename:absname("scripts/check_coverage.escript"),
+        Source = filename:join(Root, "opendsc_coverage_subject.erl"),
+        {ok, Content} = file:read_file(Script),
+        [_Header, Body] = binary:split(Content, <<"\n">>),
+        SubjectSource = binary:replace(Body, <<"-mode(compile).">>, <<
+            "-module(opendsc_coverage_subject).\n"
+            "-export([source_modules/1, coverage_beam/2])."
+        >>),
+        ok = file:write_file(Source, SubjectSource),
+        {ok, Subject, Beam} = compile:file(Source, [binary, return_errors, nowarn_unused_function]),
+        {module, Subject} = code:load_binary(Subject, Source, Beam),
+        try
+            Config = filename:join(Root, "rebar.config"),
+            ok = file:write_file(Config, <<"{cover_excl_mods, [excluded]}.\n">>),
+            write_source(Root, "src", "legacy"),
+            ?assertEqual({ok, [legacy]}, Subject:source_modules(Root)),
+            write_source(Root, "apps/opendsc/src", "platform"),
+            write_source(Root, "apps/opendsc_diameter/src", "diameter"),
+            write_source(Root, "apps/opendsc/src", "excluded"),
+            Manifest = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+            ok = file:write_file(Manifest, <<>>),
+            ?assertEqual({ok, [diameter, platform]}, Subject:source_modules(Root)),
+            PlatformBeam = filename:join([
+                Root, "test", "lib", "opendsc", "ebin", "platform.beam"
+            ]),
+            DiameterBeam = filename:join([
+                Root, "test", "lib", "opendsc_diameter", "ebin", "diameter.beam"
+            ]),
+            ok = filelib:ensure_dir(PlatformBeam),
+            ok = filelib:ensure_dir(DiameterBeam),
+            ok = file:write_file(PlatformBeam, <<>>),
+            ok = file:write_file(DiameterBeam, <<>>),
+            ?assertEqual({ok, PlatformBeam}, Subject:coverage_beam(Root, platform)),
+            ?assertEqual({ok, DiameterBeam}, Subject:coverage_beam(Root, diameter)),
+            ?assertMatch({error, _}, Subject:coverage_beam(Root, absent)),
+            Duplicate = filename:join([
+                Root, "test", "lib", "opendsc_diameter", "ebin", "platform.beam"
+            ]),
+            ok = file:write_file(Duplicate, <<>>),
+            ?assertMatch({error, _}, Subject:coverage_beam(Root, platform))
+        after
+            code:delete(Subject),
+            code:purge(Subject)
+        end
+    end).
+
+write_source(Root, Directory, Module) ->
+    Path = filename:join([Root, Directory, Module ++ ".erl"]),
+    ok = filelib:ensure_dir(Path),
+    file:write_file(Path, <<>>).
+
 coverage_contracts() ->
     {0, ExactOutput} = run_fixture("exact-80.term"),
     ?assertNotEqual(nomatch, binary:match(ExactOutput, <<"80.00%">>)),

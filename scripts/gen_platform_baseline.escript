@@ -490,9 +490,8 @@ generated_path(Path) ->
     ).
 
 verify_release_versions(Root) ->
-    App = filename:join([Root, "src", "opendsc.app.src"]),
     Config = filename:join(Root, "rebar.config"),
-    case {file:read_file(App), file:read_file(Config)} of
+    case {application_manifest(Root), file:read_file(Config)} of
         {{ok, AppBytes}, {ok, ConfigBytes}} ->
             AppOk = re:run(AppBytes, "\\{vsn,\\s*\"1\\.0\\.0\"\\}", [{capture, none}]) =:= match,
             RelxOk = re:run(
@@ -504,6 +503,13 @@ verify_release_versions(Root) ->
                 false -> {error, release_version_metadata_mismatch}
             end;
         _ -> {error, cannot_read_release_version_metadata}
+    end.
+
+application_manifest(Root) ->
+    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file(Relocated) of
+        {error, enoent} -> file:read_file(filename:join([Root, "src", "opendsc.app.src"]));
+        Result -> Result
     end.
 
 ct_directories(Root) ->
@@ -743,22 +749,45 @@ fresh_exports(Paths) ->
     ).
 
 source_modules(Root) ->
-    case file:consult(filename:join(Root, "rebar.config")) of
-        {ok, Terms} ->
+    case {file:consult(filename:join(Root, "rebar.config")), source_directories(Root)} of
+        {{ok, Terms}, {ok, Directories}} ->
             Excluded = proplists:get_value(cover_excl_mods, Terms, []),
-            Sources = filelib:fold_files(
-                filename:join(Root, "src"),
-                ".*\\.erl$",
-                true,
-                fun(Path, Acc) -> [list_to_atom(filename:basename(Path, ".erl")) | Acc] end,
-                []
+            Sources = lists:foldl(
+                fun(Directory, Acc) ->
+                    filelib:fold_files(
+                        Directory,
+                        ".*\\.erl$",
+                        true,
+                        fun(Path, Names) ->
+                            [list_to_atom(filename:basename(Path, ".erl")) | Names]
+                        end,
+                        Acc
+                    )
+                end,
+                [],
+                Directories
             ),
             Modules = lists:sort(lists:subtract(lists:usort(Sources), Excluded)),
             case Modules of
                 [] -> {error, no_handwritten_modules};
                 _ -> {ok, Modules}
             end;
-        _ -> {error, cannot_read_rebar_config}
+        {{error, _}, _} -> {error, cannot_read_rebar_config};
+        {_, {error, _}} -> {error, cannot_read_source_tree}
+    end.
+
+source_directories(Root) ->
+    Manifest = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file_info(Manifest) of
+        {ok, #file_info{type = regular}} ->
+            {ok, [
+                filename:join([Root, "apps", "opendsc", "src"]),
+                filename:join([Root, "apps", "opendsc_diameter", "src"])
+            ]};
+        {error, enoent} ->
+            {ok, [filename:join(Root, "src")]};
+        _ ->
+            {error, invalid_application_manifest}
     end.
 
 cover_snapshot(BaseDir, Modules) ->
@@ -786,11 +815,23 @@ cover_snapshot(BaseDir, Modules) ->
 compile_coverage_modules(_, []) ->
     ok;
 compile_coverage_modules(BaseDir, [Module | Rest]) ->
-    Beam = filename:join([
-        BaseDir, "test", "lib", "opendsc", "ebin", atom_to_list(Module) ++ ".beam"
-    ]),
-    case cover:compile_beam(Beam) of
-        {ok, Module} -> compile_coverage_modules(BaseDir, Rest);
+    case coverage_beam(BaseDir, Module) of
+        {ok, Beam} ->
+            case cover:compile_beam(Beam) of
+                {ok, Module} -> compile_coverage_modules(BaseDir, Rest);
+                _ -> {error, module_not_instrumented}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+coverage_beam(BaseDir, Module) ->
+    Beams = [
+        filename:join([BaseDir, "test", "lib", App, "ebin", atom_to_list(Module) ++ ".beam"])
+     || App <- ["opendsc", "opendsc_diameter"]
+    ],
+    case [Beam || Beam <- Beams, filelib:is_regular(Beam)] of
+        [Beam] -> {ok, Beam};
         _ -> {error, module_not_instrumented}
     end.
 

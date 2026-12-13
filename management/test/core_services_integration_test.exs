@@ -9,6 +9,18 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   @moduletag timeout: 180_000
   @curve {:namedCurve, {1, 2, 840, 10_045, 3, 1, 7}}
 
+  test "management can load both catalogue owners and generated dictionaries" do
+    assert {:module, :opendsc_app} = Code.ensure_loaded(:opendsc_app)
+    assert {:module, :opendsc_diameter_events} = Code.ensure_loaded(:opendsc_diameter_events)
+    assert {:module, :opendsc_s6a_r19} = Code.ensure_loaded(:opendsc_s6a_r19)
+    assert Application.load(:opendsc) in [:ok, {:error, {:already_loaded, :opendsc}}]
+
+    assert Application.load(:opendsc_diameter) in [
+             :ok,
+             {:error, {:already_loaded, :opendsc_diameter}}
+           ]
+  end
+
   defmodule PeerTransport do
     use GenServer
 

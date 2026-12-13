@@ -303,7 +303,7 @@ direct_stop_case(Config, D) ->
                     ?assertMatch(
                         #{result := ok, registry := undefined, transports := undefined}, Stop
                     ),
-                    ?assert(maps:get(dependencies, Stop)),
+                    ?assert(lists:member(maps:get(dependencies, Stop), [true, terminating])),
                     Elapsed = maps:get(elapsed, Stop),
                     ?assert(Elapsed >= D andalso Elapsed < D + 2000),
                     lists:foreach(
@@ -393,7 +393,7 @@ await_direct_node(#{runner := Runner}, Timeout) ->
                 elapsed => binary_to_integer(Elapsed),
                 registry => binary_to_atom(Registry),
                 transports => binary_to_atom(Transports),
-                dependencies => Dependencies =:= <<"true">>
+                dependencies => binary_to_atom(Dependencies)
             };
         {direct_node, Runner, Other} ->
             ct:fail({direct_node_failed, Other})
@@ -457,11 +457,17 @@ child_case(direct_stop, #{directory := Root, environment := Environment} = Fixtu
     Sup = whereis(opendsc_sup),
     Start = erlang:monotonic_time(millisecond),
     Result = gen_server:stop(Sup, normal, maps:get(stop_timeout, Fixture)),
-    Apps = application:which_applications(),
+    %% The fatal guard may already have started application shutdown.
+    Dependencies =
+        try application:which_applications() of
+            Apps -> lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])
+        catch
+            exit:terminating -> terminating
+        end,
     erlang:display(
         {direct_stop, Result, erlang:monotonic_time(millisecond) - Start, whereis(opendsc_registry),
             diameter:service_info(opendsc, transport),
-            lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])}
+            Dependencies}
     ),
     timer:sleep(infinity).
 

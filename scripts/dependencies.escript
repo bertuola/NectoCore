@@ -3563,7 +3563,7 @@ cyclonedx_specification_lock(_) ->
 management_lock(
     #{
         lockfile := "management/mix.lock",
-        core_dependency := #{name := opendsc, path := "..", manager := rebar3},
+        core_dependency := #{name := opendsc, path := "../apps/opendsc", manager := rebar3},
         application := #{name := opendsc_management, version := "0.1.0"},
         elixir_runtime := #{
             version := "1.20.5",
@@ -3620,7 +3620,7 @@ management_lock_inventory(Lock) ->
             <<"core_dependency">> :=
                 #{
                     <<"name">> := <<"opendsc">>,
-                    <<"path">> := <<"..">>,
+                    <<"path">> := <<"../apps/opendsc">>,
                     <<"manager">> := <<"rebar3">>
                 }
         } ->
@@ -4661,7 +4661,8 @@ otp_source_path(Path) ->
         ).
 
 release_configuration(AppRoot, Applications) ->
-    Expected = application_metadata(term("src/opendsc.app.src"), "src/opendsc.app.src"),
+    Manifest = application_manifest_path("."),
+    Expected = application_metadata(term(Manifest), Manifest),
     AppPath = filename:join([AppRoot, "ebin", "opendsc.app"]),
     ensure(
         Expected =:= application_metadata(term(AppPath), AppPath),
@@ -6779,7 +6780,7 @@ bom(Graph, Options) ->
                     <<"version">> => <<"0.0.0">>
                 };
             false ->
-                {application, opendsc, App} = term("src/opendsc.app.src"),
+                {application, opendsc, App} = term(application_manifest_path(".")),
                 #{
                     <<"type">> => <<"application">>,
                     <<"name">> => <<"opendsc">>,
@@ -7702,7 +7703,7 @@ validate_complete_inventory(Graph, Profile) ->
     Names = [maps:get(name, C) || C <- Components],
     ensure(
         maps:get(management_core, Graph, undefined) =:=
-            #{name => opendsc, path => "..", manager => rebar3},
+            #{name => opendsc, path => "../apps/opendsc", manager => rebar3},
         "Complete release inventory is missing the management path-core identity",
         []
     ),
@@ -7909,6 +7910,14 @@ terms(Path) ->
     case file:consult(Path) of
         {ok, Values} -> Values;
         {error, Reason} -> fail(2, "Cannot read terms from ~ts: ~tp", [Path, Reason])
+    end.
+
+application_manifest_path(Root) ->
+    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file_info(Relocated) of
+        {ok, #file_info{type = regular}} -> Relocated;
+        {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);
+        Error -> fail(2, "Cannot inspect application metadata in ~ts: ~tp", [Relocated, Error])
     end.
 
 term(Path) ->

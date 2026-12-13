@@ -41,11 +41,105 @@ release_verification_test_() ->
 verification_contract(Subject) ->
     valid_semver_contract(Subject),
     metadata_contract(Subject),
+    manifest_layout_contract(Subject),
     reachability_contract(Subject),
     strict_mode_contract(Subject),
     source_reference_contract(Subject),
     inventory_contract(Subject),
     retry_contract(Subject).
+
+inventory_manifest_layout_test() ->
+    opendsc_config_test_support:with_fixture([], fun(Fixture) ->
+        Root = maps:get(directory, Fixture),
+        Source = filename:join(Root, "opendsc_inventory_manifest_subject.erl"),
+        {ok, Script} = file:read_file("scripts/dependencies.escript"),
+        [_Header, Body] = binary:split(Script, <<"\n">>),
+        SubjectSource = binary:replace(Body, <<"-mode(compile).">>, <<
+            "-module(opendsc_inventory_manifest_subject).\n"
+            "-export([application_manifest_path/1])."
+        >>),
+        ok = file:write_file(Source, SubjectSource),
+        {ok, Subject, Beam} = compile:file(Source, [binary, return_errors, nowarn_unused_function]),
+        {module, Subject} = code:load_binary(Subject, Source, Beam),
+        try
+            Legacy = filename:join([Root, "src", "opendsc.app.src"]),
+            Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+            ok = filelib:ensure_dir(Legacy),
+            ok = file:write_file(Legacy, <<>>),
+            ?assertEqual(Legacy, Subject:application_manifest_path(Root)),
+            ok = filelib:ensure_dir(Relocated),
+            ok = file:write_file(Relocated, <<>>),
+            ?assertEqual(Relocated, Subject:application_manifest_path(Root))
+        after
+            code:delete(Subject),
+            code:purge(Subject)
+        end
+    end).
+
+baseline_coverage_layout_test() ->
+    opendsc_config_test_support:with_fixture([], fun(Fixture) ->
+        Root = maps:get(directory, Fixture),
+        Source = filename:join(Root, "opendsc_baseline_coverage_subject.erl"),
+        {ok, Script} = file:read_file("scripts/gen_platform_baseline.escript"),
+        [_Header, Body] = binary:split(Script, <<"\n">>),
+        SubjectSource = binary:replace(Body, <<"-mode(compile).">>, <<
+            "-module(opendsc_baseline_coverage_subject).\n"
+            "-export([coverage_beam/2])."
+        >>),
+        ok = file:write_file(Source, SubjectSource),
+        {ok, Subject, Beam} = compile:file(Source, [binary, return_errors, nowarn_unused_function]),
+        {module, Subject} = code:load_binary(Subject, Source, Beam),
+        try
+            Platform = filename:join([Root, "test", "lib", "opendsc", "ebin", "platform.beam"]),
+            Diameter = filename:join([
+                Root, "test", "lib", "opendsc_diameter", "ebin", "diameter.beam"
+            ]),
+            ok = filelib:ensure_dir(Platform),
+            ok = filelib:ensure_dir(Diameter),
+            ok = file:write_file(Platform, <<>>),
+            ok = file:write_file(Diameter, <<>>),
+            ?assertEqual({ok, Platform}, Subject:coverage_beam(Root, platform)),
+            ?assertEqual({ok, Diameter}, Subject:coverage_beam(Root, diameter)),
+            ?assertEqual({error, module_not_instrumented}, Subject:coverage_beam(Root, absent)),
+            Duplicate = filename:join([
+                Root, "test", "lib", "opendsc_diameter", "ebin", "platform.beam"
+            ]),
+            ok = file:write_file(Duplicate, <<>>),
+            ?assertEqual({error, module_not_instrumented}, Subject:coverage_beam(Root, platform)),
+            BaseDir =
+                case os:getenv("REBAR_BASE_DIR") of
+                    false -> "_build";
+                    Value -> Value
+                end,
+            lists:foreach(
+                fun(Module) ->
+                    {ok, ActualBeam} = Subject:coverage_beam(BaseDir, Module),
+                    ?assertMatch({ok, {Module, [{abstract_code, _}]}}, beam_lib:chunks(
+                        ActualBeam, [abstract_code]
+                    ))
+                end,
+                [opendsc_log_events, opendsc_diameter_sup]
+            )
+        after
+            code:delete(Subject),
+            code:purge(Subject)
+        end
+    end).
+
+manifest_layout_contract(Subject) ->
+    opendsc_config_test_support:with_fixture([], fun(Fixture) ->
+        Root = maps:get(directory, Fixture),
+        Legacy = filename:join([Root, "src", "opendsc.app.src"]),
+        Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+        ok = filelib:ensure_dir(Legacy),
+        ok = file:write_file(Legacy, <<"{application, opendsc, [{vsn, \"1.0.0\"}]}.\n">>),
+        ?assertEqual(Legacy, Subject:application_manifest_path(Root)),
+        ?assertEqual("1.0.0", Subject:application_version(Subject:application_manifest_path(Root))),
+        ok = filelib:ensure_dir(Relocated),
+        ok = file:write_file(Relocated, <<"{application, opendsc, [{vsn, \"2.0.0\"}]}.\n">>),
+        ?assertEqual(Relocated, Subject:application_manifest_path(Root)),
+        ?assertEqual("2.0.0", Subject:application_version(Subject:application_manifest_path(Root)))
+    end).
 
 valid_semver_contract(Subject) ->
     ?assertEqual({ok, "0.1.0"}, Subject:semver("v0.1.0")),
@@ -410,7 +504,8 @@ release_subject(Contract) ->
         Subject = binary:replace(Body, <<"-mode(compile).">>, <<
             "-module(opendsc_release_verifier_subject).\n"
             "-export([semver/1, validate_metadata/3, validate_reachability/4, "
-            "strict_mode/1, source_references/1, validate_bom/5, retry_plan/5])."
+            "strict_mode/1, source_references/1, validate_bom/5, retry_plan/5, "
+            "application_manifest_path/1, application_version/1])."
         >>),
         ok = file:write_file(Source, Subject),
         case compile:file(Source, [binary, return_errors, nowarn_unused_function]) of

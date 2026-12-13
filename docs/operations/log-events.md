@@ -1,6 +1,6 @@
 # Log event catalogue
 
-Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for an event are `null`. Configured and exchanged identities retain separate provenance.
+Generated from application-owned event providers; do not edit by hand. Values unavailable for an event are `null`. Configured and exchanged identities retain separate provenance.
 
 ## Field schema
 
@@ -150,6 +150,8 @@ Generated from `opendsc_log_events`; do not edit by hand. Values unavailable for
 
 An internal Diameter identity was hidden for a partner.
 
+**Owner:** `diameter`
+
 **Trigger:** An internal Diameter identity was hidden for a partner.
 
 **Level:** `debug`
@@ -165,6 +167,8 @@ An internal Diameter identity was hidden for a partner.
 ### `topology.pseudonym_resolved`
 
 A partner pseudonym was resolved to an internal identity.
+
+**Owner:** `diameter`
 
 **Trigger:** A partner pseudonym was resolved to an internal identity.
 
@@ -182,6 +186,8 @@ A partner pseudonym was resolved to an internal identity.
 
 A pseudonym could not be resolved safely.
 
+**Owner:** `diameter`
+
 **Trigger:** A pseudonym could not be resolved safely.
 
 **Level:** `warning`
@@ -197,6 +203,8 @@ A pseudonym could not be resolved safely.
 
 A topology-hiding active key became valid.
 
+**Owner:** `diameter`
+
 **Trigger:** A topology-hiding active key became valid.
 
 **Level:** `info`
@@ -209,6 +217,8 @@ A topology-hiding active key became valid.
 ### `alarm.acknowledged`
 
 An active alarm was acknowledged.
+
+**Owner:** `platform`
 
 **Trigger:** An active alarm was acknowledged.
 
@@ -230,6 +240,8 @@ An active alarm was acknowledged.
 
 An active alarm changed.
 
+**Owner:** `platform`
+
 **Trigger:** An active alarm changed.
 
 **Level:** `warning`
@@ -249,6 +261,8 @@ An active alarm changed.
 ### `alarm.cleared`
 
 An active alarm cleared.
+
+**Owner:** `platform`
 
 **Trigger:** An active alarm cleared.
 
@@ -270,6 +284,8 @@ An active alarm cleared.
 
 Alarm management is disabled on this platform.
 
+**Owner:** `platform`
+
 **Trigger:** Alarm management is disabled on this platform.
 
 **Level:** `warning`
@@ -281,6 +297,8 @@ Alarm management is disabled on this platform.
 ### `alarm.disk_sampler.error`
 
 The disk sampler could not start or complete an operational action.
+
+**Owner:** `platform`
 
 **Trigger:** The disk sampler could not start or complete an operational action.
 
@@ -294,6 +312,8 @@ The disk sampler could not start or complete an operational action.
 
 The disk sampler rejected an invalid or unauthenticated request.
 
+**Owner:** `platform`
+
 **Trigger:** The disk sampler rejected an invalid or unauthenticated request.
 
 **Level:** `warning`
@@ -305,6 +325,8 @@ The disk sampler rejected an invalid or unauthenticated request.
 ### `alarm.raised`
 
 An alarm condition became active.
+
+**Owner:** `platform`
 
 **Trigger:** An alarm condition became active.
 
@@ -326,6 +348,8 @@ An alarm condition became active.
 
 A backend produced a valid answer.
 
+**Owner:** `diameter`
+
 **Trigger:** A backend produced a valid answer.
 
 **Level:** `info`
@@ -341,6 +365,8 @@ A backend produced a valid answer.
 
 A backend callback exceeded its configured deadline.
 
+**Owner:** `diameter`
+
 **Trigger:** A backend callback exceeded its configured deadline.
 
 **Level:** `warning`
@@ -354,6 +380,8 @@ A backend callback exceeded its configured deadline.
 
 The oldest completed backend duplicate answer was evicted.
 
+**Owner:** `diameter`
+
 **Trigger:** The oldest completed backend duplicate answer was evicted.
 
 **Level:** `warning`
@@ -365,6 +393,8 @@ The oldest completed backend duplicate answer was evicted.
 ### `backend.duplicate.joined`
 
 A middleware duplicate joined an in-flight backend request.
+
+**Owner:** `diameter`
 
 **Trigger:** A middleware duplicate joined an in-flight backend request.
 
@@ -378,6 +408,8 @@ A middleware duplicate joined an in-flight backend request.
 
 A middleware duplicate received a stored backend answer.
 
+**Owner:** `diameter`
+
 **Trigger:** A middleware duplicate received a stored backend answer.
 
 **Level:** `debug`
@@ -390,6 +422,8 @@ A middleware duplicate received a stored backend answer.
 
 A backend request was rejected because every duplicate-store record is in flight.
 
+**Owner:** `diameter`
+
 **Trigger:** A backend request was rejected because every duplicate-store record is in flight.
 
 **Level:** `warning`
@@ -401,6 +435,8 @@ A backend request was rejected because every duplicate-store record is in flight
 ### `backend.failed`
 
 A backend crashed or returned an invalid result.
+
+**Owner:** `diameter`
 
 **Trigger:** A backend crashed or returned an invalid result.
 
@@ -416,6 +452,8 @@ A backend crashed or returned an invalid result.
 
 A permitted request was delivered to a backend.
 
+**Owner:** `diameter`
+
 **Trigger:** A permitted request was delivered to a backend.
 
 **Level:** `info`
@@ -429,6 +467,8 @@ A permitted request was delivered to a backend.
 ### `backend.request.sent`
 
 A backend-originated request entered the outbound routing path.
+
+**Owner:** `diameter`
 
 **Trigger:** A backend-originated request entered the outbound routing path.
 
@@ -445,6 +485,8 @@ A backend-originated request entered the outbound routing path.
 
 A retained sanitized capture artifact was deleted.
 
+**Owner:** `platform`
+
 **Trigger:** A retained sanitized capture artifact was deleted.
 
 **Level:** `info`
@@ -457,6 +499,8 @@ A retained sanitized capture artifact was deleted.
 ### `capture.started`
 
 A sanitized Diameter capture began for a configured peer.
+
+**Owner:** `platform`
 
 **Trigger:** A sanitized Diameter capture began for a configured peer.
 
@@ -473,6 +517,8 @@ A sanitized Diameter capture began for a configured peer.
 
 A Diameter capture stopped or expired.
 
+**Owner:** `platform`
+
 **Trigger:** A Diameter capture stopped or expired.
 
 **Level:** `info`
@@ -487,6 +533,8 @@ A Diameter capture stopped or expired.
 
 Invalid bootstrap configuration prevents startup.
 
+**Owner:** `platform`
+
 **Trigger:** Invalid bootstrap configuration prevents startup.
 
 **Level:** `error`
@@ -499,6 +547,8 @@ Invalid bootstrap configuration prevents startup.
 ### `config.applied`
 
 A complete runtime configuration was committed.
+
+**Owner:** `platform`
 
 **Trigger:** A complete runtime configuration was committed.
 
@@ -516,6 +566,8 @@ A complete runtime configuration was committed.
 
 A candidate was rejected before commit.
 
+**Owner:** `platform`
+
 **Trigger:** A candidate was rejected before commit.
 
 **Level:** `warning`
@@ -529,6 +581,8 @@ A candidate was rejected before commit.
 ### `config.apply_failed`
 
 A warm configuration action failed and restoration was attempted.
+
+**Owner:** `platform`
 
 **Trigger:** A warm configuration action failed and restoration was attempted.
 
@@ -545,6 +599,8 @@ A warm configuration action failed and restoration was attempted.
 
 The active configuration and required retained history were durably published.
 
+**Owner:** `platform`
+
 **Trigger:** The active configuration and required retained history were durably published.
 
 **Level:** `info`
@@ -556,6 +612,8 @@ The active configuration and required retained history were durably published.
 ### `config.persistence_failed`
 
 A required configuration or recovery artifact remains pending persistence.
+
+**Owner:** `platform`
 
 **Trigger:** A required configuration or recovery artifact remains pending persistence.
 
@@ -571,6 +629,8 @@ A required configuration or recovery artifact remains pending persistence.
 
 Startup recovered from the standalone last-known-good configuration.
 
+**Owner:** `platform`
+
 **Trigger:** Startup recovered from the standalone last-known-good configuration.
 
 **Level:** `warning`
@@ -583,6 +643,8 @@ Startup recovered from the standalone last-known-good configuration.
 ### `config.migrated`
 
 Operational configuration was converted to the current schema format.
+
+**Owner:** `platform`
 
 **Trigger:** Operational configuration was converted to the current schema format.
 
@@ -597,6 +659,8 @@ Operational configuration was converted to the current schema format.
 ### `config.peer_invalid`
 
 A peer-file entry was skipped after validation failed.
+
+**Owner:** `platform`
 
 **Trigger:** A peer-file entry was skipped after validation failed.
 
@@ -613,6 +677,8 @@ A peer-file entry was skipped after validation failed.
 
 The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.
 
+**Owner:** `platform`
+
 **Trigger:** The primary configuration could not be decoded or validated and no last-known-good source was usable; startup is refused.
 
 **Level:** `error`
@@ -625,6 +691,8 @@ The primary configuration could not be decoded or validated and no last-known-go
 
 The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.
 
+**Owner:** `platform`
+
 **Trigger:** The primary configuration file is missing or unreadable and no last-known-good source was usable; startup is refused.
 
 **Level:** `error`
@@ -636,6 +704,8 @@ The primary configuration file is missing or unreadable and no last-known-good s
 ### `config.peers_loaded`
 
 Peer-file processing completed with retained and skipped entry counts.
+
+**Owner:** `platform`
 
 **Trigger:** Peer-file processing completed with retained and skipped entry counts.
 
@@ -651,6 +721,8 @@ Peer-file processing completed with retained and skipped entry counts.
 
 A named SCTP parameter set was skipped after validation failed; peers that reference it are skipped.
 
+**Owner:** `platform`
+
 **Trigger:** A named SCTP parameter set was skipped after validation failed; peers that reference it are skipped.
 
 **Level:** `warning`
@@ -665,6 +737,8 @@ A named SCTP parameter set was skipped after validation failed; peers that refer
 
 A prepared configuration snapshot failed version, content, or routing validation.
 
+**Owner:** `platform`
+
 **Trigger:** A prepared configuration snapshot failed version, content, or routing validation.
 
 **Level:** `error`
@@ -676,6 +750,8 @@ A prepared configuration snapshot failed version, content, or routing validation
 ### `node.starting`
 
 OpenDSC began startup.
+
+**Owner:** `platform`
 
 **Trigger:** OpenDSC began startup.
 
@@ -690,6 +766,8 @@ OpenDSC began startup.
 
 OpenDSC completed configuration and local service startup and is ready.
 
+**Owner:** `platform`
+
 **Trigger:** OpenDSC completed configuration and local service startup and is ready.
 
 **Level:** `info`
@@ -703,6 +781,8 @@ OpenDSC completed configuration and local service startup and is ready.
 
 Managed shutdown began and readiness was withdrawn.
 
+**Owner:** `platform`
+
 **Trigger:** Managed shutdown began and readiness was withdrawn.
 
 **Level:** `info`
@@ -715,6 +795,8 @@ Managed shutdown began and readiness was withdrawn.
 ### `node.peer_disconnect_sent`
 
 A cause-2 DPR was sent to a connected peer during shutdown.
+
+**Owner:** `platform`
 
 **Trigger:** A cause-2 DPR was sent to a connected peer during shutdown.
 
@@ -730,6 +812,8 @@ A cause-2 DPR was sent to a connected peer during shutdown.
 
 Request draining and bounded shutdown completed with a terminal outcome.
 
+**Owner:** `platform`
+
 **Trigger:** Request draining and bounded shutdown completed with a terminal outcome.
 
 **Level:** `info` when `new_state=okay`; `warning` otherwise
@@ -742,6 +826,8 @@ Request draining and bounded shutdown completed with a terminal outcome.
 ### `node.backup_created`
 
 A backup artifact was published after all contents were validated.
+
+**Owner:** `platform`
 
 **Trigger:** A backup artifact was published after all contents were validated.
 
@@ -756,6 +842,8 @@ A backup artifact was published after all contents were validated.
 
 A verified backup restore was committed.
 
+**Owner:** `platform`
+
 **Trigger:** A verified backup restore was committed.
 
 **Level:** `info`
@@ -768,6 +856,8 @@ A verified backup restore was committed.
 ### `node.upgrade_started`
 
 A release upgrade was requested and started.
+
+**Owner:** `platform`
 
 **Trigger:** A release upgrade was requested and started.
 
@@ -784,6 +874,8 @@ A release upgrade was requested and started.
 
 A release upgrade finished with a success or failure outcome.
 
+**Owner:** `platform`
+
 **Trigger:** A release upgrade finished with a success or failure outcome.
 
 **Level:** `info` when `new_state=okay`; `warning` otherwise
@@ -799,6 +891,8 @@ A release upgrade finished with a success or failure outcome.
 
 A release rollback finished with a success or failure outcome.
 
+**Owner:** `platform`
+
 **Trigger:** A release rollback finished with a success or failure outcome.
 
 **Level:** `info` when `new_state=okay`; `warning` otherwise
@@ -813,6 +907,8 @@ A release rollback finished with a success or failure outcome.
 ### `diameter.sctp.association_up`
 
 An SCTP association was established; the transport fields carry every local and remote address and the bound device.
+
+**Owner:** `diameter`
 
 **Trigger:** An SCTP association was established; the transport fields carry every local and remote address and the bound device.
 
@@ -834,6 +930,8 @@ An SCTP association was established; the transport fields carry every local and 
 
 An SCTP association ended; the reason field carries the cause.
 
+**Owner:** `diameter`
+
 **Trigger:** An SCTP association ended; the reason field carries the cause.
 
 **Level:** `warning`
@@ -843,6 +941,8 @@ No event-specific fields.
 ### `diameter.sctp.path_down`
 
 An SCTP path of an established association became inactive; remote_address names the path.
+
+**Owner:** `diameter`
 
 **Trigger:** An SCTP path of an established association became inactive; remote_address names the path.
 
@@ -854,6 +954,8 @@ No event-specific fields.
 
 An SCTP path of an established association became active again; remote_address names the path.
 
+**Owner:** `diameter`
+
 **Trigger:** An SCTP path of an established association became active again; remote_address names the path.
 
 **Level:** `info`
@@ -864,6 +966,8 @@ No event-specific fields.
 
 A path observation was ignored because its peer, transport, generation or address was not eligible; repeated identical rejection reasons are suppressed.
 
+**Owner:** `diameter`
+
 **Trigger:** A path observation was ignored because its peer, transport, generation or address was not eligible; repeated identical rejection reasons are suppressed.
 
 **Level:** `debug`
@@ -873,6 +977,8 @@ No event-specific fields.
 ### `diameter.sctp.parameters_inconsistent`
 
 A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.
+
+**Owner:** `diameter`
 
 **Trigger:** A peer's SCTP parameter set has association maximum retransmissions above the sum of the path maximum retransmissions.
 
@@ -894,6 +1000,8 @@ A peer's SCTP parameter set has association maximum retransmissions above the su
 
 A route entry was skipped after validation failed.
 
+**Owner:** `platform`
+
 **Trigger:** A route entry was skipped after validation failed.
 
 **Level:** `warning`
@@ -909,6 +1017,8 @@ A route entry was skipped after validation failed.
 
 Operational routes loaded at startup.
 
+**Owner:** `platform`
+
 **Trigger:** Operational routes loaded at startup.
 
 **Level:** `info`
@@ -923,6 +1033,8 @@ Operational routes loaded at startup.
 
 An OpenDSC/OTP integration or bounded-lifecycle operation failed.
 
+**Owner:** `diameter`
+
 **Trigger:** An OpenDSC/OTP integration or bounded-lifecycle operation failed.
 
 **Level:** `error`
@@ -934,6 +1046,8 @@ An OpenDSC/OTP integration or bounded-lifecycle operation failed.
 ### `diameter.peer.admission_rejected`
 
 An inbound connection failed configured identity, address-set, direction, or duplicate admission.
+
+**Owner:** `diameter`
 
 **Trigger:** An inbound connection failed configured identity, address-set, direction, or duplicate admission.
 
@@ -948,6 +1062,8 @@ An inbound connection failed configured identity, address-set, direction, or dup
 
 A peer did not complete the capabilities exchange before its deadline.
 
+**Owner:** `diameter`
+
 **Trigger:** A peer did not complete the capabilities exchange before its deadline.
 
 **Level:** `warning`
@@ -961,6 +1077,8 @@ A peer did not complete the capabilities exchange before its deadline.
 
 A connection attempt failed.
 
+**Owner:** `diameter`
+
 **Trigger:** A connection attempt failed.
 
 **Level:** `warning`
@@ -973,6 +1091,8 @@ A connection attempt failed.
 
 An outbound peer connection attempt began.
 
+**Owner:** `diameter`
+
 **Trigger:** An outbound peer connection attempt began.
 
 **Level:** `info`
@@ -982,6 +1102,8 @@ No event-specific fields.
 ### `diameter.peer.down`
 
 A peer connection reached its terminal down state.
+
+**Owner:** `diameter`
 
 **Trigger:** A peer connection reached its terminal down state.
 
@@ -998,6 +1120,8 @@ A peer connection reached its terminal down state.
 
 A sent DPR did not receive its matching DPA before the configured deadline.
 
+**Owner:** `diameter`
+
 **Trigger:** A sent DPR did not receive its matching DPA before the configured deadline.
 
 **Level:** `warning`
@@ -1011,6 +1135,8 @@ A sent DPR did not receive its matching DPA before the configured deadline.
 
 A peer sent a Disconnect-Peer-Request.
 
+**Owner:** `diameter`
+
 **Trigger:** A peer sent a Disconnect-Peer-Request.
 
 **Level:** `info`
@@ -1023,6 +1149,8 @@ A peer sent a Disconnect-Peer-Request.
 
 OpenDSC sent a Disconnect-Peer-Request during shutdown.
 
+**Owner:** `diameter`
+
 **Trigger:** OpenDSC sent a Disconnect-Peer-Request during shutdown.
 
 **Level:** `info`
@@ -1034,6 +1162,8 @@ OpenDSC sent a Disconnect-Peer-Request during shutdown.
 ### `diameter.peer.reconnect_scheduled`
 
 OTP scheduled a peer retry after a connection or watchdog failure.
+
+**Owner:** `diameter`
 
 **Trigger:** OTP scheduled a peer retry after a connection or watchdog failure.
 
@@ -1053,6 +1183,8 @@ OTP scheduled a peer retry after a connection or watchdog failure.
 
 A peer completed capabilities exchange and became usable.
 
+**Owner:** `diameter`
+
 **Trigger:** A peer completed capabilities exchange and became usable.
 
 **Level:** `info`
@@ -1067,6 +1199,8 @@ A peer completed capabilities exchange and became usable.
 
 OTP changed watchdog state for a peer; okay is informational and other transitions warn.
 
+**Owner:** `diameter`
+
 **Trigger:** OTP changed watchdog state for a peer; okay is informational and other transitions warn.
 
 **Level:** `info` when `new_state=okay`; `warning` otherwise
@@ -1079,6 +1213,8 @@ OTP changed watchdog state for a peer; okay is informational and other transitio
 ### `diameter.realm.unreachable`
 
 A previously usable configured realm route became unavailable.
+
+**Owner:** `diameter`
 
 **Trigger:** A previously usable configured realm route became unavailable.
 
@@ -1095,6 +1231,8 @@ A previously usable configured realm route became unavailable.
 
 A malformed application request was rejected with its protocol validation result.
 
+**Owner:** `diameter`
+
 **Trigger:** A malformed application request was rejected with its protocol validation result.
 
 **Level:** `warning`
@@ -1108,6 +1246,8 @@ A malformed application request was rejected with its protocol validation result
 ### `diameter.request.rejected`
 
 A valid application request was rejected because F1 does not route application traffic.
+
+**Owner:** `diameter`
 
 **Trigger:** A valid application request was rejected because F1 does not route application traffic.
 
@@ -1123,6 +1263,8 @@ A valid application request was rejected because F1 does not route application t
 
 A request was rejected by a partner screening rule.
 
+**Owner:** `diameter`
+
 **Trigger:** A request was rejected by a partner screening rule.
 
 **Level:** `warning`
@@ -1137,6 +1279,8 @@ A request was rejected by a partner screening rule.
 
 A request origin realm did not match its connection partner.
 
+**Owner:** `diameter`
+
 **Trigger:** A request origin realm did not match its connection partner.
 
 **Level:** `warning`
@@ -1149,6 +1293,8 @@ A request origin realm did not match its connection partner.
 ### `diameter.validation.failed`
 
 A request, answer or modified request failed validation.
+
+**Owner:** `diameter`
 
 **Trigger:** A request, answer or modified request failed validation.
 
@@ -1165,6 +1311,8 @@ A request, answer or modified request failed validation.
 
 A safely decoded S6a/S6d validation finding was tolerated for a peer.
 
+**Owner:** `diameter`
+
 **Trigger:** A safely decoded S6a/S6d validation finding was tolerated for a peer.
 
 **Level:** `warning`
@@ -1178,6 +1326,8 @@ A safely decoded S6a/S6d validation finding was tolerated for a peer.
 ### `diameter.policy.modified`
 
 A configured proxy policy removed an AVP.
+
+**Owner:** `diameter`
 
 **Trigger:** A configured proxy policy removed an AVP.
 
@@ -1193,6 +1343,8 @@ A configured proxy policy removed an AVP.
 ### `diameter.routing.failover`
 
 An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.
+
+**Owner:** `diameter`
 
 **Trigger:** An alternate eligible peer attempt started after connection failure, opt-in timeout or configured E-bit base Result-Code; not a delivery guarantee.
 
@@ -1217,6 +1369,8 @@ An alternate eligible peer attempt started after connection failure, opt-in time
 
 A routed request reached the encoded send-intent point; not a delivery guarantee.
 
+**Owner:** `diameter`
+
 **Trigger:** A routed request reached the encoded send-intent point; not a delivery guarantee.
 
 **Level:** `debug`
@@ -1237,6 +1391,8 @@ A routed request reached the encoded send-intent point; not a delivery guarantee
 ### `diameter.routing.rejected`
 
 A request failed local routing, including a late call failure or answer timeout.
+
+**Owner:** `diameter`
 
 **Trigger:** A request failed local routing, including a late call failure or answer timeout.
 
@@ -1261,6 +1417,8 @@ A request failed local routing, including a late call failure or answer timeout.
 
 An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.
 
+**Owner:** `diameter`
+
 **Trigger:** An eligible peer was selected with tier and priority; no AVP values or configured predicate literals are emitted.
 
 **Level:** `debug`
@@ -1281,6 +1439,8 @@ An eligible peer was selected with tier and priority; no AVP values or configure
 ### `management.request`
 
 A management request completed or failed; no request payload is emitted.
+
+**Owner:** `platform`
 
 **Trigger:** A management request completed or failed; no request payload is emitted.
 
@@ -1304,6 +1464,8 @@ A management request completed or failed; no request payload is emitted.
 
 Management authorization denied an operation before its effect.
 
+**Owner:** `platform`
+
 **Trigger:** Management authorization denied an operation before its effect.
 
 **Level:** `warning`
@@ -1325,6 +1487,8 @@ Management authorization denied an operation before its effect.
 ### `audit.intent`
 
 A privileged management operation requested durable admission; publication alone does not confirm synchronization.
+
+**Owner:** `platform`
 
 **Trigger:** A privileged management operation requested durable admission; publication alone does not confirm synchronization.
 
@@ -1348,6 +1512,8 @@ A privileged management operation requested durable admission; publication alone
 
 A privileged management operation recorded its bounded result; publication alone does not confirm synchronization.
 
+**Owner:** `platform`
+
 **Trigger:** A privileged management operation recorded its bounded result; publication alone does not confirm synchronization.
 
 **Level:** `info`
@@ -1369,6 +1535,8 @@ A privileged management operation recorded its bounded result; publication alone
 ### `audit.reconciled`
 
 A pending management audit operation was reconciled or explicitly remains unresolved.
+
+**Owner:** `platform`
 
 **Trigger:** A pending management audit operation was reconciled or explicitly remains unresolved.
 
@@ -1392,6 +1560,8 @@ A pending management audit operation was reconciled or explicitly remains unreso
 
 A supported overload report was accepted or rejected.
 
+**Owner:** `diameter`
+
 **Trigger:** A supported overload report was accepted or rejected.
 
 **Level:** `info`
@@ -1406,6 +1576,8 @@ A supported overload report was accepted or rejected.
 ### `overload_report_sent`
 
 A local overload report was added to an eligible answer.
+
+**Owner:** `diameter`
 
 **Trigger:** A local overload report was added to an eligible answer.
 
@@ -1422,6 +1594,8 @@ A local overload report was added to an eligible answer.
 
 A request was diverted or throttled by overload treatment.
 
+**Owner:** `diameter`
+
 **Trigger:** A request was diverted or throttled by overload treatment.
 
 **Level:** `info`
@@ -1436,6 +1610,8 @@ A request was diverted or throttled by overload treatment.
 ### `abatement_ended`
 
 A received overload condition ended.
+
+**Owner:** `diameter`
 
 **Trigger:** A received overload condition ended.
 

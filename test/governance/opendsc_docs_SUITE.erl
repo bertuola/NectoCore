@@ -1199,16 +1199,28 @@ module_field_reads(Module) ->
     end.
 
 source_files() ->
-    filelib:fold_files(
-        filename:join(source_root(), "src"),
-        ".*\\.erl$",
-        true,
-        fun(Path, Acc) -> [Path | Acc] end,
-        []
+    lists:foldl(
+        fun(Directory, Files) ->
+            filelib:fold_files(
+                Directory,
+                ".*\\.erl$",
+                true,
+                fun(Path, Acc) -> [Path | Acc] end,
+                Files
+            )
+        end,
+        [],
+        opendsc_config_test_support:application_source_directories(source_root())
     ).
 
 source_application_modules() ->
-    {ok, ApplicationModules} = application:get_key(opendsc, modules),
+    {ok, PlatformModules} = application:get_key(opendsc, modules),
+    DiameterModules =
+        case application:get_key(opendsc_diameter, modules) of
+            {ok, Modules} -> Modules;
+            undefined -> []
+        end,
+    ApplicationModules = PlatformModules ++ DiameterModules,
     GeneratedDictionaries = [
         etsi,
         opendsc_cx_r19,
@@ -1312,6 +1324,18 @@ load_application() ->
         ok -> ok;
         {error, {already_loaded, opendsc}} -> ok;
         {error, Reason} -> ct:fail({application_load_failed, Reason})
+    end,
+    Manifest = filename:join([source_root(), "apps", "opendsc_diameter", "src",
+        "opendsc_diameter.app.src"]),
+    case filelib:is_regular(Manifest) of
+        true ->
+            case application:load(opendsc_diameter) of
+                ok -> ok;
+                {error, {already_loaded, opendsc_diameter}} -> ok;
+                {error, DiameterReason} -> ct:fail({application_load_failed, DiameterReason})
+            end;
+        false ->
+            ok
     end.
 
 missing_api_docs(Module) ->
@@ -1805,7 +1829,7 @@ source_root() ->
 find_source_root(_Directory, 0) ->
     ct:fail(source_tree_not_found);
 find_source_root(Directory, Attempts) ->
-    case filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) of
+    case opendsc_config_test_support:has_source_root(Directory) of
         true ->
             Directory;
         false ->

@@ -1,4 +1,17 @@
 LockPath = filename:join(filename:dirname(SCRIPT), "config/tooling.lock"),
+case lists:member("eunit", init:get_plain_arguments()) of
+    true ->
+        TransformPath = filename:join(
+            filename:dirname(SCRIPT), "test/support/opendsc_catalogue_test_transform.erl"
+        ),
+        {ok, opendsc_catalogue_test_transform, TransformBinary} =
+            compile:file(TransformPath, [binary, report_errors, report_warnings]),
+        {module, opendsc_catalogue_test_transform} = code:load_binary(
+            opendsc_catalogue_test_transform, TransformPath, TransformBinary
+        );
+    false ->
+        ok
+end,
 Lock =
     case file:consult(LockPath) of
         {ok, [#{format := 1, packages := Packages0} = Value]} when is_list(Packages0) ->

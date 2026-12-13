@@ -1,7 +1,7 @@
 #{format => 1,
   management => #{
     lockfile => "management/mix.lock",
-    core_dependency => #{name => opendsc, path => "..", manager => rebar3},
+    core_dependency => #{name => opendsc, path => "../apps/opendsc", manager => rebar3},
     application => #{name => opendsc_management, version => "0.1.0"},
     elixir_runtime => #{
       version => "1.20.5",

@@ -10,6 +10,9 @@ acceptance and the existing release gates remain open.
 
 ### Added
 
+- P1 splits event and alarm definitions between platform and Diameter providers,
+  validates their registrations before readiness, and retains legacy catalogue
+  views. Upgrade class: rolling restart; release validation remains open.
 - Platform parity baseline tooling and ADR 0023 establish the revision-bound
   `v1.0.0` evidence format and the platform/Diameter dependency boundary.
   The local parity report does not establish release readiness.

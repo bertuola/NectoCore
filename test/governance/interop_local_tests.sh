@@ -20,7 +20,11 @@ cp scripts/interop/common.sh scripts/interop/lab.sh scripts/interop/results.sh \
     scripts/interop/sanitize-logs.py scripts/interop/log-schema.py \
     scripts/interop/sanitize-observation.py "$fixture/scripts/interop/"
 cp .tool-versions "$fixture/.tool-versions"
-cp src/opendsc.app.src "$fixture/src/opendsc.app.src"
+if [[ -f apps/opendsc/src/opendsc.app.src ]]; then
+    cp apps/opendsc/src/opendsc.app.src "$fixture/src/opendsc.app.src"
+else
+    cp src/opendsc.app.src "$fixture/src/opendsc.app.src"
+fi
 printf 'interop-evidence/\n' >"$fixture/.gitignore"
 git -C "$fixture" init -q
 
@@ -278,6 +282,9 @@ assert all(case["status"] == "not_run" and case["block_reason"] == "not_reached"
 assert len(result["scenarios"]) == len({case["case_id"] for case in result["scenarios"]})
 PY
 
+mkdir -p "$fixture/apps/opendsc/src"
+cp "$fixture/src/opendsc.app.src" "$fixture/apps/opendsc/src/opendsc.app.src"
+rm -- "$fixture/src/opendsc.app.src"
 if PATH="$fixture/bin:$PATH" INTEROP_ENV="$fixture/interop-evidence/valid.env" \
     make -C "$fixture" --no-print-directory interop >"$tmp/second-output" 2>&1; then
     printf 'A second blocked local run reported success\n' >&2

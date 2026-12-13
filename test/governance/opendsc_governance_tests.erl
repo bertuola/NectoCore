@@ -5,7 +5,8 @@ governance_policies_test_() ->
     {timeout, 30, fun governance_policies/0}.
 
 governance_policies() ->
-    {ok, [{application, opendsc, AppProperties}]} = file:consult("src/opendsc.app.src"),
+    {ok, [{application, opendsc, AppProperties}]} =
+        file:consult(opendsc_config_test_support:application_manifest(".")),
     ?assertEqual(["Apache-2.0"], proplists:get_value(licenses, AppProperties)),
     assert_contains("LICENSE", <<"Apache License">>),
     assert_contains("LICENSE", <<"Version 2.0">>),

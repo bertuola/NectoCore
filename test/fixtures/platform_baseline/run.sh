@@ -192,6 +192,46 @@ assert report["eunit"]["outcome"] == "failed"
 assert report["eunit"]["exit_status"] == 1
 PY
 
+RELOCATED="$TMP/relocated"
+mkdir -p "$RELOCATED/apps/opendsc/src" "$RELOCATED/apps/opendsc_diameter/src" \
+    "$RELOCATED/test/empty" "$RELOCATED/test/sample"
+cp "$CANDIDATE/src/opendsc_sample.erl" "$RELOCATED/apps/opendsc/src/opendsc_sample.erl"
+cp "$CANDIDATE/src/opendsc.app.src" "$RELOCATED/apps/opendsc/src/opendsc.app.src"
+cat >"$RELOCATED/apps/opendsc_diameter/src/opendsc_diameter_sample.erl" <<'EOF'
+-module(opendsc_diameter_sample).
+-export([value/0]).
+value() -> ok.
+EOF
+cp "$CANDIDATE/rebar.config" "$CANDIDATE/.tool-versions" "$RELOCATED/"
+git -C "$RELOCATED" init -q
+git -C "$RELOCATED" config user.name "Baseline Fixture"
+git -C "$RELOCATED" config user.email "fixture@example.invalid"
+git -C "$RELOCATED" add .
+git -C "$RELOCATED" commit -qm "relocated baseline fixture candidate"
+RELOCATED_REVISION="$(git -C "$RELOCATED" rev-parse HEAD)"
+git -C "$RELOCATED" tag v1.0.0 "$RELOCATED_REVISION"
+python3 - "$TMP/provisional.json" "$TMP/relocated-provisional.json" "$RELOCATED_REVISION" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as source:
+    report = json.load(source)
+report["baseline"]["revision"] = sys.argv[3]
+report["coverage"]["modules"].append({
+    "module": "opendsc_diameter_sample",
+    "covered_lines": 1,
+    "executable_lines": 1,
+    "percent": 100.0,
+})
+with open(sys.argv[2], "w", encoding="utf-8") as output:
+    json.dump(report, output)
+PY
+if ! escript "$GENERATOR" --repo-root "$RELOCATED" --revision "$RELOCATED_REVISION" \
+    --finalize "$TMP/relocated-provisional.json" --output "$TMP/relocated-final.json" \
+    --diagnostic "$TMP/relocated-diagnostic.json"; then
+    printf 'relocated candidate finalization failed\n' >&2
+    cat "$TMP/relocated-diagnostic.json" >&2
+    exit 1
+fi
+
 set +e
 bad_revision="$(printf '0%.0s' {1..40})"
 output=$(escript "$GENERATOR" --repo-root "$CANDIDATE" --revision "$bad_revision" \

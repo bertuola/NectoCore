@@ -55,8 +55,12 @@ if [[ ! "$tcpdump_output" =~ ^tcpdump[[:space:]]version[[:space:]]([A-Za-z0-9._+
     exit 1
 fi
 tcpdump_version="${BASH_REMATCH[1]}"
+app_manifest="$REPO_ROOT/apps/opendsc/src/opendsc.app.src"
+if [[ ! -e "$app_manifest" && ! -L "$app_manifest" ]]; then
+    app_manifest="$REPO_ROOT/src/opendsc.app.src"
+fi
 opendsc_version="$(sed -nE 's/^[[:space:]]*\{vsn, "([A-Za-z0-9._+-]+)"\},$/\1/p' \
-    "$REPO_ROOT/src/opendsc.app.src")"
+    "$app_manifest")"
 if [[ ! "$opendsc_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Cannot record the OpenDSC application version\n' >&2
     exit 1

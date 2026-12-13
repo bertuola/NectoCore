@@ -170,7 +170,8 @@ defmodule OpenDSCBackupCLI do
          :ok <- load_release(options[:release_root]) do
       case mode do
         :offline ->
-          with :ok <- ensure_crypto_started() do
+          with :ok <- register_catalogues(),
+               :ok <- ensure_crypto_started() do
             apply(:opendsc_backup, :create, [Map.put(core_options, :mode, :offline)])
           end
 
@@ -198,6 +199,7 @@ defmodule OpenDSCBackupCLI do
   defp execute(:restore, %{options: options, external_files: external_files}) do
     with {:ok, core_options} <- build_options(options, external_files),
          :ok <- load_release(options[:release_root]),
+         :ok <- register_catalogues(),
          :ok <- ensure_crypto_started() do
       apply(:opendsc_backup, :restore, [
         Map.put(core_options, :input, path(options[:input]))
@@ -458,6 +460,24 @@ defmodule OpenDSCBackupCLI do
       paths ->
         :code.add_paths(paths)
         :ok
+    end
+  end
+
+  defp register_catalogues do
+    with :ok <- load_application(:opendsc),
+         :ok <- load_application(:opendsc_diameter),
+         {:module, :opendsc_assembly_app} <- :code.ensure_loaded(:opendsc_assembly_app) do
+      apply(:opendsc_assembly_app, :register_catalogues, [])
+    else
+      {:error, reason} -> {:error, {:catalogue_registration_failed, reason}}
+    end
+  end
+
+  defp load_application(app) do
+    case Application.load(app) do
+      :ok -> :ok
+      {:error, {:already_loaded, ^app}} -> :ok
+      {:error, reason} -> {:error, {app, reason}}
     end
   end
 
