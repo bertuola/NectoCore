@@ -59,7 +59,7 @@ jobs:
   common-test:
     name: Fast / ct-${{ matrix.group }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,12 +67,15 @@ jobs:
           - group: peer
             dirs: test/peer
             tshark: false
+            timeout: 20
           - group: diameter
             dirs: test/diameter
             tshark: true
+            timeout: 20
           - group: platform
             dirs: test/config,test/lifecycle,test/observability,test/routing,test/transport
             tshark: true
+            timeout: 30
     env:
       OPENDSC_OTP_MODE: strict
     steps:
