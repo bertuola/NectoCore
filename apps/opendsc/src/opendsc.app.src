@@ -1,0 +1,40 @@
+{application, opendsc, [
+    {description, "OpenDSC Diameter peer connectivity"},
+    {vsn, "1.0.0"},
+    {licenses, ["Apache-2.0"]},
+    {registered, [
+        opendsc_sup,
+        opendsc_lifecycle,
+        opendsc_config_guard,
+        opendsc_config,
+        opendsc_state_store_ets,
+        opendsc_backend_store,
+        opendsc_registry,
+        opendsc_service,
+        opendsc_audit_sup,
+        opendsc_audit,
+        opendsc_capture
+    ]},
+    {mod, {opendsc_assembly_app, []}},
+    {included_applications, [opendsc_diameter]},
+    {applications, [
+        kernel,
+        stdlib,
+        crypto,
+        public_key,
+        ssl,
+        diameter,
+        sasl,
+        os_mon,
+        telemetry,
+        opentelemetry_api,
+        opentelemetry,
+        systemd
+    ]},
+    {env, [
+        {owner, platform},
+        {event_providers, [opendsc_log_events]},
+        {alarm_providers, [opendsc_alarm_defs]}
+    ]},
+    {modules, []}
+]}.

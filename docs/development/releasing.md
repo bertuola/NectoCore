@@ -175,17 +175,23 @@ it is not connected to the proposal or release gates.
 
 Use full SemVer tags of the form `vMAJOR.MINOR.PATCH`. During 0.x, each
 released increment advances the minor version. The application and relx
-metadata already say `0.1.0`; this does not mean that `v0.1.0` has been tagged
-or published. The first release is `v0.1.0`, covering the accepted F1 and F2
-revision on protected `main`.
+metadata now say `1.0.0` for the requested platform parity baseline; this
+does not mean `v1.0.0` has been tagged or published, that F2 has been
+accepted, or that release gates have passed. The existing release workflow
+requires the remote tag to exist before it runs. Constitution 9.0.0, adopted
+in PR #14, moves the Build-phase release verification, inventory and SBOM gate
+to publication. A local candidate tag does not establish release acceptance.
+The incomplete inventory, open audit findings and hosted acceptance gaps
+above remain blockers.
 
-During Build, a tag may initiate release verification but remains an unverified
-candidate, not an accepted release. The verification job, dependency
-inventories, and CycloneDX SBOM must succeed for that exact tag and commit
-before the publication job creates a draft or publishes artifacts. The
-publication job's own checks also apply; failed, incomplete, or unavailable
-checks block publication. Pushing a tag starts the existing workflow and may
-publish a release automatically after verification.
+After a matching local candidate tag, a complete parity report may precede
+release verification. That report must say release verification is not
+established and is not release acceptance. The verification job, dependency
+inventories, CycloneDX SBOM, and publication job's own checks must succeed for
+that exact tag and commit before release artifacts are published. Failed,
+incomplete, or unavailable checks block publication. Pushing a tag requires
+separate authorization and starts the existing workflow, which may publish a
+release automatically after verification.
 
 The tag workflow verifies that the exact tag revision is reachable from
 `origin/main`, that tag, application, and relx versions agree, and that the

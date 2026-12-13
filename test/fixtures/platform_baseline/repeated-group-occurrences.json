@@ -1,0 +1,26 @@
+{
+  "all": [
+    {"group": "a"},
+    {"group": "a"},
+    {"group": "b"}
+  ],
+  "groups": {
+    "a": [
+      {"case": "x"},
+      {"group": "c"}
+    ],
+    "b": [
+      {"case": "x"}
+    ],
+    "c": [
+      {"case": "y"}
+    ],
+    "unused": [
+      {"case": "z"}
+    ]
+  },
+  "cases": ["x", "y", "z"],
+  "expected": {
+    "declared_case_count": 5
+  }
+}

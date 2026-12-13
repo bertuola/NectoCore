@@ -7,9 +7,14 @@ main(Args) ->
             filename:join(filename:dirname(escript:script_name()), "..")
         ),
         {Mode, Root, Kind} = arguments(Args, ScriptRoot),
-        load_registry(ScriptRoot, Kind),
-        Bytes = render(Kind),
-        execute(Mode, Root, Kind, Bytes)
+        load_registries(ScriptRoot),
+        Data = catalogue_data(ScriptRoot),
+        Bytes = render(Kind, Data),
+        execute(Mode, Root, Kind, Bytes),
+        case Mode of
+            write -> write_compat(ScriptRoot, Root, Data);
+            _ -> ok
+        end
     catch
         throw:{catalogue_error, Status, Message} ->
             io:format(standard_error, "Catalogue error: ~ts~n", [Message]),
@@ -32,12 +37,17 @@ arguments(["--root", Path | Rest], Mode, _Root, Kind) when Path =/= [] ->
 arguments(_, _, _, _) ->
     fail(2, "Usage: gen_catalogues.escript [--alarms] [--check | --print] [--root DIRECTORY]", []).
 
-load_registry(Root, Kind) ->
-    Module =
-        case Kind of
-            events -> opendsc_log_events;
-            alarms -> opendsc_alarm_defs
-        end,
+load_registries(Root) ->
+    lists:foreach(
+        fun(Module) -> load_registry(Root, Module) end,
+        [
+            nexgen_log_events, nexgen_alarm_defs, nexgen_catalogue_staging,
+            nexgen_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
+            opendsc_diameter_events, opendsc_diameter_alarms, opendsc_log
+        ]
+    ).
+
+load_registry(Root, Module) ->
     Source = source_path(Root, Module),
     case compile:file(Source, [binary, return_errors, return_warnings]) of
         {ok, Module, Beam} ->
@@ -51,10 +61,14 @@ load_registry(Root, Kind) ->
     end.
 
 source_path(Root, Module) ->
-    SourceRoot = filename:join(Root, "src"),
+    SourceRoots = [
+        filename:join([Root, "apps", "opendsc", "src"]),
+        filename:join([Root, "apps", "opendsc_diameter", "src"])
+    ],
     Matches = [
         Path
-     || Path <- filelib:fold_files(
+     || SourceRoot <- SourceRoots,
+        Path <- filelib:fold_files(
             SourceRoot,
             ".*\\.erl$",
             true,
@@ -67,9 +81,94 @@ source_path(Root, Module) ->
         [Source] ->
             Source;
         _ ->
-            fail(2, "Expected one source file for ~p under ~ts; found ~tp", [
-                Module, SourceRoot, Matches
+            fail(2, "Expected one source file for ~p under ~tp; found ~tp", [
+                Module, SourceRoots, Matches
             ])
+    end.
+
+catalogue_data(Root) ->
+    Platform = load_owner(Root, opendsc, platform),
+    Diameter = load_owner(Root, opendsc_diameter, diameter),
+    {ok, S1} = nexgen_catalogue_staging:submit(
+        nexgen_catalogue_staging:new(), platform, Platform
+    ),
+    {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
+    Stage =
+        case nexgen_catalogue_staging:seal(S2) of
+            {ok, S} -> S;
+            {error, Reason} -> fail(2, "Invalid alarm catalogue: ~tp", [Reason])
+        end,
+    Table =
+        case opendsc_log:build_table(Stage) of
+            {ok, T} -> T;
+            {error, Reason2} -> fail(2, "Invalid event catalogue: ~tp", [Reason2])
+        end,
+    Providers = maps:get(events, Platform) ++ maps:get(events, Diameter),
+    EventOrder = lists:foldl(
+        fun(Provider, Acc) ->
+            Names = [maps:get(name, Event) || Event <- maps:get(events, Provider)],
+            maps:merge(Acc, maps:with(Names, maps:get(event_order, Provider)))
+        end,
+        #{},
+        Providers
+    ),
+    Events = maps:values(maps:get(events, Table)),
+    SortedEvents = lists:sort(fun(A, B) ->
+        NameA = maps:get(name, A),
+        NameB = maps:get(name, B),
+        {maps:get(NameA, EventOrder), NameA} < {maps:get(NameB, EventOrder), NameB}
+    end, Events),
+    Fields = lists:sort([
+        {Name, Path, Meaning, Sensitivity}
+     || {Name, {Path, Meaning, Sensitivity}} <- maps:to_list(maps:get(fields, Table))
+    ]),
+    AlarmPairs = [
+        {Owner, Alarm}
+     || {Owner, Contribution} <- [{platform, Platform}, {diameter, Diameter}],
+        Provider <- maps:get(alarms, Contribution),
+        Alarm <- Provider
+    ],
+    SortedAlarms = lists:sort(
+        fun({_, A}, {_, B}) ->
+            {maps:get(legacy_order, A), maps:get(type, A)} <
+                {maps:get(legacy_order, B), maps:get(type, B)}
+        end,
+        AlarmPairs
+    ),
+    #{
+        events => SortedEvents,
+        fields => Fields,
+        common_fields => maps:get(common_field_meanings, Table),
+        allowed_fields => maps:get(allowed_fields, Table),
+        policies => maps:get(level_policies, Table),
+        alarms => [Alarm || {_, Alarm} <- SortedAlarms],
+        event_owners => maps:get(event_owners, Table),
+        alarm_owners => maps:from_list([
+            {maps:get(type, Alarm), Owner} || {Owner, Alarm} <- SortedAlarms
+        ])
+    }.
+
+load_owner(Root, App, Owner) ->
+    Path = filename:join([Root, "apps", atom_to_list(App), "src", atom_to_list(App) ++ ".app.src"]),
+    case file:consult(Path) of
+        {ok, [{application, App, Properties}]} ->
+            Env = proplists:get_value(env, Properties, []),
+            case nexgen_catalogue_loader:load(
+                Owner, owner_env(owner, Env),
+                owner_env(event_providers, Env),
+                owner_env(alarm_providers, Env)
+            ) of
+                {ok, Contribution} -> Contribution;
+                {error, Reason} -> fail(2, "Invalid provider registration: ~tp", [Reason])
+            end;
+        Other ->
+            fail(2, "Cannot read application manifest ~ts: ~tp", [Path, Other])
+    end.
+
+owner_env(Key, Env) ->
+    case proplists:lookup(Key, Env) of
+        {Key, Value} -> {ok, Value};
+        none -> undefined
     end.
 
 load_registry_binary(Module, Source, Beam) ->
@@ -116,6 +215,35 @@ write_output(Path, Bytes) ->
         {error, Reason} -> fail(2, "Cannot write ~ts: ~ts", [Path, file:format_error(Reason)])
     end.
 
+write_compat(ScriptRoot, Root, Data) ->
+    Base =
+        case os:getenv("REBAR_BASE_DIR") of
+            false -> filename:join(ScriptRoot, "_build");
+            Value -> filename:absname(Value)
+        end,
+    Formatter = filename:join([Base, "default", "plugins", "erlfmt", "ebin"]),
+    case code:add_patha(Formatter) of
+        true -> ok;
+        {error, _} -> fail(2, "Cannot load erlfmt from ~ts; prepare the locked build tools", [Formatter])
+    end,
+    Source = io_lib:format(
+        "-module(opendsc_catalogue_compat).~n"
+        "-moduledoc \"Generated immutable compatibility catalogue; do not edit by hand.\".~n"
+        "-export([snapshot/0]).~n"
+        "-doc \"Return the generated merged owner catalogue. Introduced in 0.1.0. Unreleased P1 addition.\".~n"
+        "-spec snapshot() -> map().~n"
+        "snapshot() ->~n    ~tp.~n",
+        [maps:without([event_owners, alarm_owners], Data)]
+    ),
+    Formatted =
+        case erlfmt:format_string(lists:flatten(Source), []) of
+            {ok, Text, []} -> unicode:characters_to_binary(Text);
+            Error -> fail(2, "Cannot format compatibility catalogue: ~tp", [Error])
+        end,
+    Path = filename:join([Root, "apps", "opendsc", "src", "platform", "opendsc_catalogue_compat.erl"]),
+    ok = filelib:ensure_dir(Path),
+    write_output(Path, Formatted).
+
 tracked_output(Root, Relative) ->
     Git =
         case os:find_executable("git") of
@@ -127,18 +255,18 @@ tracked_output(Root, Relative) ->
         _ -> false
     end.
 
-render(events) ->
+render(events, Data) ->
     FieldRows = [
         field_row(Field, Path, Meaning, Sensitivity)
-     || {Field, Path, Meaning, Sensitivity} <- opendsc_log_events:field_definitions()
+     || {Field, Path, Meaning, Sensitivity} <- maps:get(fields, Data)
     ],
     EventDocs = [
-        render_event(Event)
-     || Event <- opendsc_log_events:events()
+        render_event(Event, maps:get(maps:get(name, Event), maps:get(event_owners, Data)), Data)
+     || Event <- maps:get(events, Data)
     ],
     iolist_to_binary([
         "# Log event catalogue\n\n",
-        "Generated from `opendsc_log_events`; do not edit by hand. ",
+        "Generated from application-owned event providers; do not edit by hand. ",
         "Values unavailable for an event are `null`. Configured and exchanged identities retain separate provenance.\n\n",
         "## Field schema\n\n",
         table_header(),
@@ -146,22 +274,25 @@ render(events) ->
         "\n## Events\n\n",
         EventDocs
     ]);
-render(alarms) ->
+render(alarms, Data) ->
     iolist_to_binary([
         "# Alarms\n\n",
         "**Status:** Alarm management is implemented locally; F5 acceptance gates remain open.\n\n",
-        "Generated from `opendsc_alarm_defs`; do not edit by hand. ",
+        "Generated from application-owned alarm providers; do not edit by hand. ",
         "Alarm conditions are distinct from structured log events. Peer and realm ",
         "alarms are suppressed during startup grace.\n\n",
-        "| Alarm | Object | Severity | Raised when | Cleared when | Operator action |\n",
-        "| --- | --- | --- | --- | --- | --- |\n",
-        [alarm_row(Entry) || Entry <- opendsc_alarm_defs:catalogue()]
+        "| Alarm | Owner | Object | Severity | Raised when | Cleared when | Operator action |\n",
+        "| --- | --- | --- | --- | --- | --- | --- |\n",
+        [alarm_row(Entry, maps:get(maps:get(type, Entry), maps:get(alarm_owners, Data))) ||
+            Entry <- maps:get(alarms, Data)]
     ]).
 
-alarm_row(Entry) ->
+alarm_row(Entry, Owner) ->
     [
         "| `",
         atom_to_binary(maps:get(type, Entry), utf8),
+        "` | `",
+        atom_to_binary(Owner, utf8),
         "` | ",
         maps:get(object, Entry),
         " | `",
@@ -182,14 +313,16 @@ render_event(
         trigger := Trigger,
         level := Level,
         fields := Fields
-    }
+    },
+    Owner,
+    Data
 ) ->
     FieldRows = [
         field_row(
             Field,
-            opendsc_log_events:field_path(Field),
+            field_path(Field, Data),
             Meaning,
-            opendsc_log_events:sensitivity(Field)
+            field_sensitivity(Field, Data)
         )
      || {Field, Meaning} <- lists:keysort(1, Fields)
     ],
@@ -198,7 +331,9 @@ render_event(
         Name,
         "`\n\n",
         Description,
-        "\n\n**Trigger:** ",
+        "\n\n**Owner:** `",
+        atom_to_binary(Owner, utf8),
+        "`\n\n**Trigger:** ",
         Trigger,
         "\n\n**Level:** ",
         level_text(Level),
@@ -210,6 +345,18 @@ render_event(
                 [table_header(), FieldRows, "\n"]
         end
     ].
+
+field_path(Field, Data) ->
+    case lists:keyfind(Field, 1, maps:get(fields, Data)) of
+        {_, Path, _, _} -> Path;
+        false -> <<"details.", (atom_to_binary(Field, utf8))/binary>>
+    end.
+
+field_sensitivity(Field, Data) ->
+    case lists:keyfind(Field, 1, maps:get(fields, Data)) of
+        {_, _, _, Sensitivity} -> Sensitivity;
+        false -> operational
+    end.
 
 table_header() ->
     "| Field | JSON path | Meaning | Sensitivity |\n| --- | --- | --- | --- |\n".

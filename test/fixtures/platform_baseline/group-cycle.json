@@ -1,0 +1,11 @@
+{
+  "all": [{"group": "a"}],
+  "groups": {
+    "a": [{"group": "b"}],
+    "b": [{"group": "a"}]
+  },
+  "cases": [],
+  "expected": {
+    "declared_case_count": 0
+  }
+}

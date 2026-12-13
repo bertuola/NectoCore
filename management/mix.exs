@@ -34,7 +34,8 @@ defmodule OpenDSC.Management.MixProject do
 
   defp deps do
     [
-      {:opendsc, path: "..", manager: :rebar3},
+      {:opendsc, path: "../apps/opendsc", manager: :rebar3, override: true},
+      {:opendsc_diameter, path: "../apps/opendsc_diameter", manager: :rebar3, runtime: false},
       {:plug, "== 1.20.4"},
       {:bandit, "== 1.15.0"},
       {:mint, "== 1.11.0"},

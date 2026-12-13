@@ -1,0 +1,45 @@
+{
+  "all": [
+    {"group": "a"},
+    {"group": "b"}
+  ],
+  "groups": {
+    "a": [
+      {"case": "x"},
+      {"group": "c"}
+    ],
+    "b": [
+      {"case": "x"}
+    ],
+    "c": [
+      {"case": "y"}
+    ],
+    "unused": [
+      {"case": "z"}
+    ]
+  },
+  "cases": ["x", "y", "z"],
+  "coverage": {
+    "eunit": {
+      "opendsc_sample": [
+        {"line": 1, "hits": 1},
+        {"line": 2, "hits": 0}
+      ]
+    },
+    "common_test": {
+      "opendsc_sample": [
+        {"line": 1, "hits": 0},
+        {"line": 2, "hits": 4}
+      ]
+    }
+  },
+  "expected": {
+    "declared_case_count": 3,
+    "module_coverage": {
+      "opendsc_sample": {
+        "covered_lines": 2,
+        "executable_lines": 2
+      }
+    }
+  }
+}

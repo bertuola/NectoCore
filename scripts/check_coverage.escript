@@ -161,21 +161,43 @@ import_all([Path | Rest]) ->
 compile_modules([]) ->
     ok;
 compile_modules([Module | Rest]) ->
-    Path = filename:join([
-        base_dir(),
-        "test",
-        "lib",
-        "opendsc",
-        "ebin",
-        atom_to_list(Module) ++ ".beam"
-    ]),
-    case cover:compile_beam(Path) of
-        {ok, Module} -> compile_modules(Rest);
-        Other -> {error, {cannot_instrument_module, Module, Path, Other}}
+    case coverage_beam(base_dir(), Module) of
+        {ok, Path} ->
+            case cover:compile_beam(Path) of
+                {ok, Module} -> compile_modules(Rest);
+                Other -> {error, {cannot_instrument_module, Module, Path, Other}}
+            end;
+        {error, _} = Error ->
+            Error
+    end.
+
+coverage_beam(BaseDir, Module) ->
+    Paths = [
+        filename:join([BaseDir, "test", "lib", App, "ebin", atom_to_list(Module) ++ ".beam"])
+     || App <- ["opendsc", "opendsc_diameter"]
+    ],
+    case coverage_beams(Paths, []) of
+        {ok, [Path]} -> {ok, Path};
+        {ok, []} -> {error, {missing_coverage_beam, Module}};
+        {ok, Matches} -> {error, {duplicate_coverage_beam, Module, Matches}};
+        {error, _} = Error -> Error
+    end.
+
+coverage_beams([], Acc) ->
+    {ok, lists:reverse(Acc)};
+coverage_beams([Path | Rest], Acc) ->
+    case file:read_file_info(Path) of
+        {ok, #file_info{type = regular}} -> coverage_beams(Rest, [Path | Acc]);
+        {ok, _} -> {error, {invalid_coverage_beam, Path}};
+        {error, enoent} -> coverage_beams(Rest, Acc);
+        {error, Reason} -> {error, {cannot_inspect_coverage_beam, Path, Reason}}
     end.
 
 source_modules() ->
-    case file:consult("rebar.config") of
+    source_modules(".").
+
+source_modules(Root) ->
+    case file:consult(filename:join(Root, "rebar.config")) of
         {ok, Config} ->
             Excluded =
                 case lists:keyfind(cover_excl_mods, 1, Config) of
@@ -184,14 +206,38 @@ source_modules() ->
                     _ ->
                         []
                 end,
-            Sources = source_files("src"),
-            SourceModules = [list_to_atom(filename:basename(Source, ".erl")) || Source <- Sources],
-            case lists:subtract(SourceModules, Excluded) of
-                [] -> {error, no_handwritten_modules};
-                Required -> {ok, lists:sort(Required)}
+            case source_directories(Root) of
+                {ok, Directories} ->
+                    Sources = lists:append([source_files(Dir) || Dir <- Directories]),
+                    SourceModules = [
+                        list_to_atom(filename:basename(Source, ".erl"))
+                     || Source <- Sources
+                    ],
+                    case lists:subtract(SourceModules, Excluded) of
+                        [] -> {error, no_handwritten_modules};
+                        Required -> {ok, lists:sort(Required)}
+                    end;
+                {error, _} = Error ->
+                    Error
             end;
         {error, Reason} ->
             {error, {cannot_read_rebar_config, Reason}}
+    end.
+
+source_directories(Root) ->
+    Manifest = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file_info(Manifest) of
+        {ok, #file_info{type = regular}} ->
+            {ok, [
+                filename:join([Root, "apps", "opendsc", "src"]),
+                filename:join([Root, "apps", "opendsc_diameter", "src"])
+            ]};
+        {error, enoent} ->
+            {ok, [filename:join(Root, "src")]};
+        {ok, _} ->
+            {error, {invalid_application_manifest, Manifest}};
+        {error, Reason} ->
+            {error, {cannot_inspect_application_manifest, Manifest, Reason}}
     end.
 
 source_files(Directory) ->

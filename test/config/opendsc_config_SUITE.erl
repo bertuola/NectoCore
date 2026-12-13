@@ -5624,7 +5624,7 @@ await(Fun, Deadline) ->
 source_root(_, 0) ->
     error(source_tree_not_found);
 source_root(Directory, Attempts) ->
-    case filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) of
+    case opendsc_config_test_support:has_source_root(Directory) of
         true -> Directory;
         false -> source_root(filename:dirname(Directory), Attempts - 1)
     end.

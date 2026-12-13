@@ -63,20 +63,47 @@ set -- "$release_root"/lib/crypto-*/ebin
 }
 crypto_ebin=$1
 
-eval_code='case application:ensure_all_started(crypto) of
-    {ok, _} ->
-        case opendsc_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
-            {error, Reason} ->
-                opendsc_alarm_disk_service:report_failure(Reason),
-                halt(1);
-            _Other ->
-                opendsc_alarm_disk_service:report_failure(sampler_stopped),
+set -- "$release_root"/lib/opendsc_diameter-*/ebin
+[ "$#" -eq 1 ] && [ -d "$1" ] || {
+    emit_failure application_unavailable
+    exit 1
+}
+diameter_ebin=$1
+
+eval_code='Load = fun(App) ->
+    case application:load(App) of
+        ok -> ok;
+        {error, {already_loaded, App}} -> ok;
+        {error, Reason} -> {error, {App, Reason}}
+    end
+end,
+case {Load(opendsc), Load(opendsc_diameter)} of
+    {ok, ok} ->
+        case opendsc_assembly_app:register_catalogues() of
+            ok ->
+                case application:ensure_all_started(crypto) of
+                    {ok, _} ->
+                        case opendsc_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
+                            {error, Reason} ->
+                                opendsc_alarm_disk_service:report_failure(Reason),
+                                halt(1);
+                            _Other ->
+                                opendsc_alarm_disk_service:report_failure(sampler_stopped),
+                                halt(1)
+                        end;
+                    {error, _Reason} ->
+                        opendsc_alarm_disk_service:report_failure(crypto_start_failed),
+                        halt(1)
+                end;
+            {error, RegistrationError} ->
+                io:format(standard_error, "catalogue registration failed: ~p~n", [RegistrationError]),
                 halt(1)
         end;
-    {error, _Reason} ->
-        opendsc_alarm_disk_service:report_failure(crypto_start_failed),
+    {PlatformResult, DiameterResult} ->
+        io:format(standard_error, "catalogue applications unavailable: ~p ~p~n",
+            [PlatformResult, DiameterResult]),
         halt(1)
 end.'
 
 export OPENDSC_ALARM_HISTORY_PATH=$history_path
-exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$crypto_ebin" -eval "$eval_code"
+exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$diameter_ebin" -pa "$crypto_ebin" -eval "$eval_code"

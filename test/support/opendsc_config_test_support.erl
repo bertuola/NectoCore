@@ -10,6 +10,9 @@
     with_alarm_stub/1,
     alarm_submissions/0,
     repository_root/0,
+    has_source_root/1,
+    application_manifest/1,
+    application_source_directories/1,
     install_environment/1,
     seed_global/2,
     set_global/2,
@@ -122,6 +125,31 @@ find_repository_root(Directory) ->
                 true -> error(repository_root_not_found);
                 false -> find_repository_root(Parent)
             end
+    end.
+
+-doc "Check either supported project source layout.".
+has_source_root(Directory) ->
+    filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) orelse
+        filelib:is_regular(filename:join([Directory, "apps", "opendsc", "src", "opendsc.erl"])).
+
+-doc "Select the relocated application manifest or the legacy project manifest.".
+application_manifest(Root) ->
+    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file_info(Relocated) of
+        {ok, #file_info{type = regular}} -> Relocated;
+        {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);
+        Error -> error({cannot_inspect_application_manifest, Relocated, Error})
+    end.
+
+-doc "Return the handwritten source directories for the selected project layout.".
+application_source_directories(Root) ->
+    Relocated = filename:join([Root, "apps", "opendsc", "src"]),
+    RelocatedManifest = filename:join(Relocated, "opendsc.app.src"),
+    case application_manifest(Root) of
+        RelocatedManifest ->
+            [Relocated, filename:join([Root, "apps", "opendsc_diameter", "src"])];
+        _ ->
+            [filename:join(Root, "src")]
     end.
 
 -doc "Run a callback with a registered stand-in for the alarm service that accepts and records every submission.".

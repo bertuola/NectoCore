@@ -484,7 +484,8 @@ The Phase column is the phase in which each is expected to land.
 | --- | --- | --- | --- | --- | --- |
 | G1 | Phase model and constitution 4.0.0: CI tiers, phase-build preset, Part B gates, upgrade classes, audit principle | — | F2 | Build | In progress |
 | G2 | Upgrade-safe review of existing modules: versioned state and ETS records, code_change/3, no stored functions, MFA callbacks | — | G1 | Build | Not started |
-| P1 | Multi-application layout (apps/opendsc), no behaviour change | — | G1 | Build | Not started |
+| P0 | Platform parity baseline: Common Test/coverage evidence, v1.0.0 source baseline, and platform-boundary ADR | — | G1 | Build | Not started |
+| P1 | Multi-application layout (apps/opendsc), no behaviour change | — | G1 | Build | Implemented and fast-checked locally; merge and release acceptance open |
 | P2 | Extract plat_log: JSON formatter, event allowlist, masking, catalogue behaviour | RFC 3339 | P1 | Build | Not started |
 | P3 | Extract plat_alarm: X.733 model, SASL adapter, history, alarm-definition behaviour | ITU-T X.733, TS 32.111 | P2 | Build | Not started |
 | P4 | Extract plat_store: storage behaviour and ETS implementation | — | P1 | Build | Not started |
@@ -832,6 +833,21 @@ The pre-specification refinement brief is [docs/increments/F26.md](increments/F2
 
 ```
 /speckit-plan Use the DOIC dictionary shipped with OTP (diameter_gen_doic_rfc7683) through the avp_dictionaries service or transport option, which exists precisely so that DOIC AVPs can be piggybacked on any application's messages; no OC-* AVPs need to be written. Consider OTP 28 priority messages so overload control messages bypass traffic queues. Implement the loss abatement algorithm first; rate-based abatement (RFC 8582) and DRMP (RFC 7944) remain optional. Abatement state per peer in ETS; the routing stage consults it before selecting a peer.
+```
+
+### P1 — Multi-application layout and catalogue ownership
+
+The pre-specification refinement brief is [docs/increments/P1.md](increments/P1.md).
+The specification-order recovery and maintainer acceptance are recorded in the
+increment; the reconciled design plan is recorded in
+[specs/032-application-catalogue-split/plan.md](../specs/032-application-catalogue-split/plan.md).
+
+```
+/speckit-specify Let each application register its own log events and alarm types instead of keeping one mixed catalogue. Define nexgen_log_events (events/0) and nexgen_alarm_defs (alarms/0). Platform events (node.*, alarm.*) and alarm types (memory_high, disk_almost_full, configuration_persistence_failed, configuration_last_known_good) stay in the platform. Diameter events (diameter.*, backend.*, topology.*) and the ten Diameter alarm types move to Diameter modules. Event names, fields, levels, alarm types, severities and clear rules do not change. A duplicate registration is a startup error.
+```
+
+```
+/speckit-plan Implement the application-owned event and alarm registrations defined in docs/increments/P1.md and specs/032-application-catalogue-split/spec.md. Define nexgen_log_events and nexgen_alarm_defs behaviors with definitions/0; load only fixed owner-local event_providers and alarm_providers application-environment lists, and submit plain data to platform table builders. Keep legacy merged accessors backed by a checked generated compatibility snapshot so they work before startup without platform-to-Diameter calls; runtime behavior uses validated registration tables. Fail startup before readiness for duplicate or missing registrations. Preserve all event fields, levels, names, sensitivities, alarm types, severities, identity rules and raise/clear semantics. Generate complete owner-identifiable catalogues and the compatibility snapshot. No protocol, logging, alarm-transition, product configuration, privacy, dependency or durable-format behavior changes. Version and migrate the alarm-store state with code_change/3; classify deployment as a rolling restart. Use focused tests plus the Build-phase fast checks.
 ```
 
 ## 9. Design reference
@@ -1319,6 +1335,7 @@ Increment specifications are kept in separate files, one per refined feature, an
 | F18 — S13/S13' equipment check | [docs/increments/F18.md](increments/F18.md) | In progress; dictionary, routing, synthetic EIR and privacy changes implemented; dependency/acceptance gates open |
 | F19 — Cx IMS interface         | [docs/increments/F19.md](increments/F19.md) | Draft specification; implementation and deployment acceptance not started                              |
 | F20 — Sh application server to HSS | [docs/increments/F20.md](increments/F20.md) | Implementation in progress; focused synthetic and capture checks pass; acceptance gates open |
+| P1 — Multi-application layout and catalogue ownership | [docs/increments/P1.md](increments/P1.md) | Implemented and fast-checked locally; merge and release acceptance open |
 
 ## 10. Diameter interfaces
 

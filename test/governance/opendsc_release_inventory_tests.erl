@@ -140,7 +140,10 @@ management_release_layout_contract() ->
 management_release_artifact_contract() ->
     BuildRoot = release_build_root(),
     ReleaseRoot = filename:join([BuildRoot, "default", "rel", "opendsc"]),
-    RelFile = filename:join([ReleaseRoot, "releases", "0.1.0", "opendsc.rel"]),
+    {ok, Terms} = file:consult("rebar.config"),
+    Relx = proplists:get_value(relx, Terms),
+    {release, {opendsc, ReleaseVersion}, _} = lists:keyfind(release, 1, Relx),
+    RelFile = filename:join([ReleaseRoot, "releases", ReleaseVersion, "opendsc.rel"]),
     {ok, [{release, {"opendsc", CoreVersion}, {erts, _}, Applications}]} = file:consult(RelFile),
     ApplicationIdentities = [release_application_identity(Application) || Application <- Applications],
     Names = [Name || {Name, _} <- ApplicationIdentities],
@@ -818,7 +821,7 @@ complete_inventory_graph() ->
     #{
         profile => test,
         components => Components,
-        management_core => #{name => opendsc, path => "..", manager => rebar3},
+        management_core => #{name => opendsc, path => "../apps/opendsc", manager => rebar3},
         management_application => #{name => opendsc_management, version => "0.1.0"},
         management_elixir_runtime => #{
             version => "1.20.5",

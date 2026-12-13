@@ -35,7 +35,7 @@ run(preflight, Args) ->
     verify_strict_baseline(),
     Version = require_metadata(
         Tag,
-        application_version("src/opendsc.app.src"),
+        application_version(application_manifest_path(".")),
         relx_version("rebar.config")
     ),
     io:format("Release preflight passed for ~ts (~ts) at ~ts~n", [Tag, Version, Revision]);
@@ -49,7 +49,7 @@ run(prepare, Args) ->
     verify_strict_baseline(),
     Version = require_metadata(
         Tag,
-        application_version("src/opendsc.app.src"),
+        application_version(application_manifest_path(".")),
         relx_version("rebar.config")
     ),
     Bom0 = decode_bom(BomPath),
@@ -80,7 +80,7 @@ run(verify, Args) ->
     verify_strict_baseline(),
     Version = require_metadata(
         Tag,
-        application_version("src/opendsc.app.src"),
+        application_version(application_manifest_path(".")),
         relx_version("rebar.config")
     ),
     Bom = decode_bom(BomPath),
@@ -202,7 +202,7 @@ verify_checkout(Tag, Revision0) ->
     ),
     _ = require_metadata(
         Tag,
-        application_version("src/opendsc.app.src"),
+        application_version(application_manifest_path(".")),
         relx_version("rebar.config")
     ),
     {0, Head} = git(["rev-parse", "--verify", "HEAD"]),
@@ -285,6 +285,14 @@ validate_reachability(Revision0, TagCommit0, MainReachable, RemoteTagCommit0) ->
         ok
     catch
         throw:{release_error, Message} -> {error, Message}
+    end.
+
+application_manifest_path(Root) ->
+    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    case file:read_file_info(Relocated) of
+        {ok, #file_info{type = regular}} -> Relocated;
+        {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);
+        Error -> fail("Cannot inspect application metadata in ~ts: ~tp", [Relocated, Error])
     end.
 
 application_version(Path) ->

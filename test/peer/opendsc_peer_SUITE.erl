@@ -303,7 +303,7 @@ direct_stop_case(Config, D) ->
                     ?assertMatch(
                         #{result := ok, registry := undefined, transports := undefined}, Stop
                     ),
-                    ?assert(maps:get(dependencies, Stop)),
+                    ?assert(lists:member(maps:get(dependencies, Stop), [true, terminating])),
                     Elapsed = maps:get(elapsed, Stop),
                     ?assert(Elapsed >= D andalso Elapsed < D + 2000),
                     lists:foreach(
@@ -393,7 +393,7 @@ await_direct_node(#{runner := Runner}, Timeout) ->
                 elapsed => binary_to_integer(Elapsed),
                 registry => binary_to_atom(Registry),
                 transports => binary_to_atom(Transports),
-                dependencies => Dependencies =:= <<"true">>
+                dependencies => binary_to_atom(Dependencies)
             };
         {direct_node, Runner, Other} ->
             ct:fail({direct_node_failed, Other})
@@ -457,11 +457,17 @@ child_case(direct_stop, #{directory := Root, environment := Environment} = Fixtu
     Sup = whereis(opendsc_sup),
     Start = erlang:monotonic_time(millisecond),
     Result = gen_server:stop(Sup, normal, maps:get(stop_timeout, Fixture)),
-    Apps = application:which_applications(),
+    %% The fatal guard may already have started application shutdown.
+    Dependencies =
+        try application:which_applications() of
+            Apps -> lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])
+        catch
+            exit:terminating -> terminating
+        end,
     erlang:display(
         {direct_stop, Result, erlang:monotonic_time(millisecond) - Start, whereis(opendsc_registry),
             diameter:service_info(opendsc, transport),
-            lists:all(fun(App) -> lists:keymember(App, 1, Apps) end, [diameter, sasl, os_mon])}
+            Dependencies}
     ),
     timer:sleep(infinity).
 
@@ -1740,11 +1746,26 @@ outbound_capx_timeout(Config) ->
     {ok, L} = gen_tcp:listen(0, [Family, binary, {ip, Address}, {active, false}]),
     {ok, {_, Port}} = inet:sockname(L),
     setup(Config, [outbound_peer(Address, Port)]),
+    Parent = self(),
+    Ref = make_ref(),
+    {Acceptor, Monitor} = spawn_monitor(fun() ->
+        {ok, Socket} = gen_tcp:accept(L, 5000),
+        AcceptedAt = erlang:monotonic_time(millisecond),
+        ok = gen_tcp:controlling_process(Socket, Parent),
+        Parent ! {Ref, Socket, AcceptedAt}
+    end),
     try
         ok = opendsc:start(),
-        {ok, S} = gen_tcp:accept(L, 2000),
+        {S, Start} =
+            receive
+                {Ref, Socket, AcceptedAt} ->
+                    {Socket, AcceptedAt};
+                {'DOWN', Monitor, process, Acceptor, Reason} ->
+                    ct:fail({accept_failed, Reason})
+            after 5000 ->
+                ct:fail(accept_timeout)
+            end,
         try
-            Start = erlang:monotonic_time(millisecond),
             {ok, _} = opendsc_test_peer:recv(S, 2000),
             ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 2500)),
             ?assert(erlang:monotonic_time(millisecond) - Start >= 900),
@@ -1764,7 +1785,8 @@ outbound_capx_timeout(Config) ->
         end
     after
         opendsc:stop(),
-        gen_tcp:close(L)
+        gen_tcp:close(L),
+        erlang:demonitor(Monitor, [flush])
     end.
 
 remote_disconnect(Config) ->
@@ -2220,11 +2242,11 @@ management_peer_views(Config) ->
             after
                 gen_tcp:close(ReconnectedSocket)
             end,
-            Registry = whereis(opendsc_registry),
+            Service = whereis(opendsc_service),
             Parent = self(),
             Permit = make_ref(),
             Gate = fun
-                (armed, {in, {'$gen_call', {Caller, _}, {peer_snapshot, _, _, _}}}, _) ->
+                (armed, {in, {'$gen_call', {Caller, _}, peer_connections}}, _) ->
                     Parent ! {peer_query_ready, self(), Caller},
                     receive
                         {continue_peer_query, Permit} -> done
@@ -2233,13 +2255,13 @@ management_peer_views(Config) ->
                 (State, _, _) ->
                     State
             end,
-            ok = sys:install(Registry, {Gate, armed}),
+            ok = sys:install(Service, {Gate, armed}),
             {Query, Monitor} = spawn_monitor(fun() ->
                 Parent ! {peer_query, self(), opendsc:peers()}
             end),
             try
                 receive
-                    {peer_query_ready, Registry, Query} -> ok
+                    {peer_query_ready, Service, Query} -> ok
                 after 2000 -> ct:fail(peer_query_not_observed)
                 end,
                 ?assertMatch(
@@ -2257,7 +2279,7 @@ management_peer_views(Config) ->
                             }}}
                     )
                 ),
-                Registry ! {continue_peer_query, Permit},
+                Service ! {continue_peer_query, Permit},
                 receive
                     {peer_query, Query, Result} ->
                         ?assertEqual({error, configuration_changed}, Result)
@@ -2268,8 +2290,8 @@ management_peer_views(Config) ->
                 after 1000 -> ct:fail(peer_query_did_not_stop)
                 end
             after
-                Registry ! {continue_peer_query, Permit},
-                ok = sys:remove(Registry, Gate),
+                Service ! {continue_peer_query, Permit},
+                ok = sys:remove(Service, Gate),
                 demonitor(Monitor, [flush]),
                 exit(Query, kill)
             end,

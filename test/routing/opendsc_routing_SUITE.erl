@@ -3177,6 +3177,7 @@ malformed_s6a_live_inputs(C) ->
 
 validation_mode_non_strict_request(C) ->
     [MME, _SGSN, HSS] = ?config(sockets, C),
+    ok = await_peer_ups([<<"hss.example.net">>]),
     #{operational := #{peers := Peers}} = persistent_term:get({opendsc, config}),
     [IngressPeer] = [Peer || Peer <- Peers, maps:get(id, Peer) =:= <<"mme.example.net">>],
     ?assertEqual(non_strict, maps:get(validation_mode, IngressPeer)),
@@ -4602,6 +4603,8 @@ hot_apply_routes(C) ->
 
 restart_routes(C) ->
     [MME, SGSN, HSS] = ?config(sockets, C),
+    PeerIds = [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>],
+    ok = await_peer_ups(PeerIds),
     {ok, #{version := Current}} = opendsc_config:snapshot(),
     {ok, Original} = opendsc_config:export(Current),
     Updated = (json:decode(Original))#{
@@ -4642,6 +4645,7 @@ restart_routes(C) ->
     ],
     put(routing_sockets, NewSockets),
     [NewMME, NewSGSN, NewHSS] = NewSockets,
+    ok = await_peer_ups(PeerIds),
     ?assertMatch({ok, #{version := UpdatedVersion}}, opendsc_config:snapshot()),
     P2 = request(16777251, 316, 73, 74, false),
     ok = peer_send(NewMME, encode(P2)),

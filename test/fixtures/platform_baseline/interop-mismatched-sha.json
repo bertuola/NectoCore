@@ -1,0 +1,22 @@
+{
+  "revision": "0123456789abcdef0123456789abcdef01234567",
+  "all": [{"case": "x"}],
+  "groups": {},
+  "cases": ["x"],
+  "interop": {
+    "status": "success",
+    "run_url": "https://github.com/bertuola/OpenDSC/actions/runs/123",
+    "tested_commit": "1123456789abcdef0123456789abcdef01234567",
+    "verified_at": "2026-12-11T12:00:00Z",
+    "verification_source": "GitHub Actions API",
+    "repository": "bertuola/OpenDSC",
+    "workflow_path": ".github/workflows/interop.yml",
+    "event": "workflow_dispatch",
+    "branch": "main",
+    "run_status": "completed",
+    "conclusion": "success"
+  },
+  "expected": {
+    "declared_case_count": 1
+  }
+}

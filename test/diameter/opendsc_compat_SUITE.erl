@@ -25,6 +25,7 @@
     disconnect_ipv6/1,
     restart_ipv4/1,
     restart_ipv6/1,
+    restart_shutdown_frames/1,
     inbound_timeout_ipv4/1,
     inbound_timeout_ipv6/1,
     incoming_disconnect_ipv4/1,
@@ -52,6 +53,7 @@ all() ->
         disconnect_ipv6,
         restart_ipv4,
         restart_ipv6,
+        restart_shutdown_frames,
         inbound_timeout_ipv4,
         inbound_timeout_ipv6,
         incoming_disconnect_ipv4,
@@ -96,6 +98,19 @@ disconnect_ipv4(_) -> disconnect_ordering({127, 0, 0, 1}, inet).
 disconnect_ipv6(_) -> disconnect_ordering({0, 0, 0, 0, 0, 0, 0, 1}, inet6).
 restart_ipv4(C) -> restart(C, {127, 0, 0, 1}, inet).
 restart_ipv6(C) -> restart(C, {0, 0, 0, 0, 0, 0, 0, 1}, inet6).
+restart_shutdown_frames(_) ->
+    Dpr = opendsc_test_peer:packet([
+        'DPR',
+        {'Origin-Host', <<"opendsc.example.net">>},
+        {'Origin-Realm', <<"example.net">>},
+        {'Disconnect-Cause', 2}
+    ]),
+    assert_shutdown_frame(<<>>, ok),
+    assert_shutdown_frame(Dpr, ok),
+    assert_shutdown_frame(
+        opendsc_test_peer:cer(<<"in.example.net">>, <<"example.net">>, {127, 0, 0, 1}),
+        invalid
+    ).
 inbound_timeout_ipv4(_) -> inbound_timeout({127, 0, 0, 1}, inet).
 inbound_timeout_ipv6(_) -> inbound_timeout({0, 0, 0, 0, 0, 0, 0, 1}, inet6).
 incoming_disconnect_ipv4(_) -> incoming_disconnect({127, 0, 0, 1}, inet).
@@ -1165,7 +1180,7 @@ restart(_C, Address, Family) ->
                     Registry = whereis(opendsc_registry),
                     exit(whereis(Component), kill),
                     await_restarted(Service, erlang:monotonic_time(millisecond) + 4000),
-                    ?assertEqual({error, closed}, gen_tcp:recv(S, 0, 1000)),
+                    assert_restart_closed(S),
                     case Component of
                         opendsc_registry -> ?assertNotEqual(Registry, whereis(opendsc_registry));
                         opendsc_service -> ?assertEqual(Registry, whereis(opendsc_registry))
@@ -1175,7 +1190,9 @@ restart(_C, Address, Family) ->
                         1, length([T || T <- Ts, proplists:get_value(type, T) =:= listen])
                     ),
                     New = admitted(Address, Family, Port),
-                    gen_tcp:close(New)
+                    ok = await_admission(true, erlang:monotonic_time(millisecond) + 4000),
+                    ok = gen_tcp:close(New),
+                    ok = await_admission(false, erlang:monotonic_time(millisecond) + 4000)
                 after
                     gen_tcp:close(S)
                 end
@@ -1197,9 +1214,21 @@ admitted(Address, Family, Port) ->
     {ok, #diameter_packet{msg = CEA}} = opendsc_test_peer:recv(S, 2000),
     ?assertEqual(2001, diameter_gen_base_rfc6733:'#get-'('Result-Code', CEA)),
     S.
+await_admission(Expected, Deadline) ->
+    Present = opendsc_registry:routing_owners(<<"in">>) =/= [],
+    case {Present =:= Expected, erlang:monotonic_time(millisecond) < Deadline} of
+        {true, _} ->
+            ok;
+        {false, true} ->
+            timer:sleep(20),
+            await_admission(Expected, Deadline);
+        {false, false} ->
+            ct:fail({admission_timeout, Expected})
+    end.
 await_restarted(Old, Deadline) ->
     case whereis(opendsc_service) of
         Pid when is_pid(Pid), Pid =/= Old ->
+            _ = sys:get_status(Pid, max(1, Deadline - erlang:monotonic_time(millisecond))),
             case diameter:service_info(opendsc, transport) of
                 Ts when is_list(Ts), Ts =/= [] -> ok;
                 _ -> restart_wait(Old, Deadline)
@@ -1214,4 +1243,57 @@ restart_wait(Old, Deadline) ->
             await_restarted(Old, Deadline);
         false ->
             ct:fail(restart_timeout)
+    end.
+
+assert_restart_closed(Socket) ->
+    collect_restart_shutdown(Socket, <<>>, erlang:monotonic_time(millisecond) + 1000).
+
+collect_restart_shutdown(Socket, Acc, Deadline) ->
+    Timeout = max(0, Deadline - erlang:monotonic_time(millisecond)),
+    case gen_tcp:recv(Socket, 0, Timeout) of
+        {ok, Data} when byte_size(Acc) + byte_size(Data) =< 65535 ->
+            collect_restart_shutdown(Socket, <<Acc/binary, Data/binary>>, Deadline);
+        {ok, _} ->
+            ct:fail(unexpected_shutdown_data);
+        {error, closed} ->
+            assert_restart_shutdown_data(Acc);
+        {error, Reason} ->
+            ct:fail({shutdown_socket, Reason})
+    end.
+
+%% RFC 6733 section 5.4.3 permits a DPR before transport closure.
+assert_restart_shutdown_data(<<>>) ->
+    ok;
+assert_restart_shutdown_data(Data) ->
+    Packet = diameter_codec:decode(diameter_gen_base_rfc6733, Data),
+    ?assertMatch(
+        #diameter_packet{
+            header = #diameter_header{cmd_code = 282, is_request = true},
+            errors = []
+        },
+        Packet
+    ),
+    #diameter_packet{header = #diameter_header{length = Length}, msg = Dpr} = Packet,
+    ?assertEqual(byte_size(Data), Length),
+    ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', Dpr)).
+
+assert_shutdown_frame(Data, Expected) ->
+    {ok, Listener} = gen_tcp:listen(0, [inet, binary, {active, false}, {ip, {127, 0, 0, 1}}]),
+    try
+        {ok, {_, Port}} = inet:sockname(Listener),
+        {ok, Client} = gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
+        {ok, Server} = gen_tcp:accept(Listener, 1000),
+        try
+            ok = gen_tcp:send(Client, Data),
+            ok = gen_tcp:close(Client),
+            case Expected of
+                ok -> assert_restart_closed(Server);
+                invalid -> ?assertException(error, {assertMatch, _}, assert_restart_closed(Server))
+            end
+        after
+            gen_tcp:close(Client),
+            gen_tcp:close(Server)
+        end
+    after
+        gen_tcp:close(Listener)
     end.

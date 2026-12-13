@@ -10,6 +10,7 @@
     admission_ipv4/1,
     admission_ipv6/1,
     startup_policy/1,
+    malformed_catalogue_inputs/1,
     malformed_s6a_inputs/1,
     malformed_sh_inputs/1,
     malformed_doic_inputs/1
@@ -30,10 +31,123 @@ all() ->
         sctp_peer_fields,
         admission_ipv4,
         admission_ipv6,
+        malformed_catalogue_inputs,
         malformed_s6a_inputs,
         malformed_sh_inputs,
         malformed_doic_inputs
     ].
+
+malformed_catalogue_inputs(_) ->
+    ok = load_catalogue_app(opendsc),
+    ok = load_catalogue_app(opendsc_diameter),
+    Keys = [
+        {opendsc, event_providers},
+        {opendsc, alarm_providers},
+        {opendsc_catalogue_test, event_contribution},
+        {opendsc_catalogue_test, alarm_contribution}
+    ],
+    Previous = [{App, Key, application:get_env(App, Key)} || {App, Key} <- Keys],
+    OldPrimary = logger:get_primary_config(),
+    ok = logger:set_primary_config(level, all),
+    ok = logger:add_handler(opendsc_fuzz_catalogue_capture, opendsc_capture_handler, #{
+        level => all, config => #{owner => self(), tag => catalogue_fuzz_log}
+    }),
+    try
+        Events = opendsc_log_events:definitions(),
+        Alarms = opendsc_alarm_defs:definitions(),
+        Generator = proper_types:tuple([
+            proper_types:elements([
+                event_result,
+                event_list,
+                event_name,
+                field_list,
+                field_tuple,
+                common_fields,
+                common_meanings,
+                alarm_result,
+                alarm_type,
+                alarm_severity
+            ]),
+            proper_types:binary()
+        ]),
+        Property = proper:forall(Generator, fun({Kind, Value}) ->
+            malformed_catalogue_trial(Kind, Value, Events, Alarms)
+        end),
+        run_property(Property, 30, malformed_catalogue_inputs)
+    after
+        _ = application:stop(opendsc),
+        lists:foreach(fun restore_catalogue_env/1, Previous),
+        ok = logger:remove_handler(opendsc_fuzz_catalogue_capture),
+        ok = logger:set_primary_config(level, maps:get(level, OldPrimary))
+    end.
+
+malformed_catalogue_trial(Kind, Value, Events, Alarms) ->
+    {EventContribution, AlarmContribution} = malformed_contribution(Kind, Value, Events, Alarms),
+    ok = application:set_env(opendsc_catalogue_test, event_contribution, EventContribution),
+    ok = application:set_env(opendsc_catalogue_test, alarm_contribution, AlarmContribution),
+    ok = application:set_env(opendsc, event_providers, [opendsc_catalogue_invalid_events]),
+    ok = application:set_env(opendsc, alarm_providers, [opendsc_catalogue_invalid_alarms]),
+    Result = application:ensure_all_started(opendsc),
+    case Result of
+        {error, Reason} ->
+            Bytes = iolist_to_binary(io_lib:format("~tp", [Reason])),
+            binary:match(Bytes, ?SECRET) =:= nomatch andalso
+                whereis(opendsc_service) =:= undefined andalso
+                whereis(opendsc_lifecycle) =:= undefined andalso
+                event_table_unavailable() andalso
+                safe_catalogue_logs();
+        {ok, _} ->
+            _ = application:stop(opendsc),
+            false
+    end.
+
+malformed_contribution(event_result, _Value, _Events, Alarms) ->
+    {#{secret => ?SECRET}, Alarms};
+malformed_contribution(event_list, _Value, Events, Alarms) ->
+    {Events#{events := ?SECRET}, Alarms};
+malformed_contribution(event_name, Value, #{events := [Event | Rest]} = Events, Alarms) ->
+    {Events#{events := [Event#{name := {invalid, Value}, description := ?SECRET} | Rest]}, Alarms};
+malformed_contribution(field_list, _Value, Events, Alarms) ->
+    {Events#{fields := ?SECRET}, Alarms};
+malformed_contribution(field_tuple, Value, #{fields := Fields} = Events, Alarms) ->
+    {Events#{fields := [{invalid, Value, ?SECRET} | Fields]}, Alarms};
+malformed_contribution(common_fields, _Value, Events, Alarms) ->
+    {Events#{common_fields := ?SECRET}, Alarms};
+malformed_contribution(common_meanings, _Value, Events, Alarms) ->
+    {Events#{common_field_meanings := ?SECRET}, Alarms};
+malformed_contribution(alarm_result, _Value, Events, _Alarms) ->
+    {Events, #{secret => ?SECRET}};
+malformed_contribution(alarm_type, Value, Events, [Alarm | Rest]) ->
+    {Events, [Alarm#{type := {invalid, Value}, specific_problem := ?SECRET} | Rest]};
+malformed_contribution(alarm_severity, _Value, Events, [Alarm | Rest]) ->
+    {Events, [Alarm#{severity := invalid, specific_problem := ?SECRET} | Rest]}.
+
+event_table_unavailable() ->
+    try opendsc_log:event(<<"node.starting">>, #{}) of
+        _ -> false
+    catch
+        error:_ -> true
+    end.
+
+safe_catalogue_logs() ->
+    receive
+        {catalogue_fuzz_log, Bytes} ->
+            binary:match(Bytes, ?SECRET) =:= nomatch andalso
+                binary:match(Bytes, <<"node.starting">>) =:= nomatch andalso
+                binary:match(Bytes, <<"node.ready">>) =:= nomatch andalso
+                safe_catalogue_logs()
+    after 0 ->
+        true
+    end.
+
+load_catalogue_app(App) ->
+    case application:load(App) of
+        ok -> ok;
+        {error, {already_loaded, App}} -> ok
+    end.
+
+restore_catalogue_env({App, Key, {ok, Value}}) -> application:set_env(App, Key, Value);
+restore_catalogue_env({App, Key, undefined}) -> application:unset_env(App, Key).
 
 malformed_doic_inputs(_) ->
     Generator = proper_types:tuple([

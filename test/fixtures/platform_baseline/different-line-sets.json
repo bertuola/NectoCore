@@ -1,0 +1,12 @@
+{
+  "all": [{"case": "x"}],
+  "groups": {},
+  "cases": ["x"],
+  "coverage": {
+    "eunit": {"opendsc_sample": [{"line": 1, "hits": 1}]},
+    "common_test": {"opendsc_sample": [{"line": 2, "hits": 1}]}
+  },
+  "expected": {
+    "declared_case_count": 1
+  }
+}

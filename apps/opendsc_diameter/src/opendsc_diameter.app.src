@@ -1,0 +1,12 @@
+{application, opendsc_diameter, [
+    {description, "OpenDSC Diameter catalogue ownership"},
+    {vsn, "1.0.0"},
+    {licenses, ["Apache-2.0"]},
+    {applications, [kernel, stdlib]},
+    {env, [
+        {owner, diameter},
+        {event_providers, [opendsc_diameter_events]},
+        {alarm_providers, [opendsc_diameter_alarms]}
+    ]},
+    {modules, []}
+]}.

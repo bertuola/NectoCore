@@ -167,7 +167,7 @@ defmodule OpenDSC.Management.CLIReleaseTest do
                )
              )
 
-    refute File.dir?(Path.join(runtime_apps, "opendsc-0.1.0"))
+    assert Path.wildcard(Path.join(runtime_apps, "opendsc-*")) == []
 
     {backup_output, 0} =
       System.cmd("bash", [Path.join(@root, "scripts/build_backup_cli.sh"), @root],

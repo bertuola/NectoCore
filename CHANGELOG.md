@@ -2,15 +2,23 @@
 
 All notable changes to OpenDSC will be documented here.
 
-This project follows [Keep a Changelog] and [Semantic Versioning]. The first
-planned release covering F1 and F2 is `v0.1.0`; it has not yet been published.
-While the project remains in the 0.x series, each subsequent released
-increment is planned to increase the minor version.
+This project follows [Keep a Changelog] and [Semantic Versioning]. The
+requested `v1.0.0` parity baseline has not yet been published or tagged;
+acceptance and the existing release gates remain open.
 
 ## [Unreleased]
 
 ### Added
 
+- P1 splits event and alarm definitions between platform and Diameter providers,
+  validates their registrations before readiness, and retains legacy catalogue
+  views. Upgrade class: rolling restart; release validation remains open.
+- Platform parity baseline tooling and ADR 0023 establish the revision-bound
+  `v1.0.0` evidence format and the platform/Diameter dependency boundary.
+  The local parity report does not establish release readiness.
+- Application and relx release metadata aligned to `1.0.0` for the requested
+  parity baseline; this does not establish release readiness. Upgrade class:
+  rolling restart.
 - F14 topology-hiding implementation in progress: partner-scoped
   HMAC-SHA-256 pseudonyms, durable mapping scaffolding, protected key-ring
   primitives, payload-safe events and resolution-failure alarm health.
