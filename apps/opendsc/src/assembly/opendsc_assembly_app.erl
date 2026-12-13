@@ -19,7 +19,7 @@ application and supervision layout change requires a rolling restart.
 start(_, _) ->
     case prepare_catalogues() of
         {ok, Staging, Table} ->
-            ok = opendsc_log:publish_table(Staging, Table),
+            ok = opendsc_catalogue_coordinator:publish_table(Staging, Table),
             try
                 case opendsc_app:begin_boot() of
                     {ok, Bootstrap, Store, State} ->
@@ -103,12 +103,12 @@ stop_started(Pid) ->
 -doc "Register both owners for a standalone composed service without starting the node. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec register_catalogues() -> ok | {error, term()}.
 register_catalogues() ->
-    case opendsc_log:registered() of
+    case opendsc_catalogue_coordinator:registered() of
         true ->
             {error, already_registered};
         false ->
             case prepare_catalogues() of
-                {ok, Staging, Table} -> opendsc_log:publish_table(Staging, Table);
+                {ok, Staging, Table} -> opendsc_catalogue_coordinator:publish_table(Staging, Table);
                 {error, _} = Error -> Error
             end
     end.
@@ -121,7 +121,7 @@ prep_stop(State) ->
 stop(State) ->
     Result = opendsc_app:stop(State),
     _ = persistent_term:erase(?STARTED_KEY),
-    ok = opendsc_log:clear_table(),
+    ok = opendsc_catalogue_coordinator:clear(),
     Result.
 
 -doc "Return whether initial application bootstrap completed. Introduced in 0.1.0. Unreleased P1 addition.".
@@ -138,7 +138,7 @@ cleanup_failed({error, _} = Error) ->
 
 clear_failed() ->
     _ = persistent_term:erase(?STARTED_KEY),
-    opendsc_log:clear_table().
+    opendsc_catalogue_coordinator:clear().
 
 prepare_catalogues() ->
     case opendsc_app:catalogue_contribution() of

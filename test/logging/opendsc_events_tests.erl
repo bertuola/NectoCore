@@ -232,6 +232,39 @@ management_fields_do_not_bleed_into_other_events_test() ->
         [<<"backend.failed">>, <<"diameter.integration.error">>, <<"unknown.synthetic">>]
     ).
 
+unknown_event_and_malformed_correlation_baseline_test() ->
+    Secret = <<"synthetic-correlation-secret">>,
+    Event = opendsc_log:event(<<"unknown.synthetic">>, #{
+        trace_id => Secret,
+        span_id => Secret,
+        operation => Secret,
+        payload => Secret
+    }),
+    ?assertEqual(<<"unknown.synthetic">>, maps:get(event, Event)),
+    ?assertEqual(info, opendsc_log:level(<<"unknown.synthetic">>, #{})),
+    ?assertEqual(warning, opendsc_log:level(<<"diameter.peer.watchdog">>, #{new_state => down})),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)).
+
+sealed_table_builder_legacy_owners_test() ->
+    Provider = opendsc_log_events:definitions(),
+    Empty = #{version => 1, sealed => true, owners => #{
+        platform => #{events => []},
+        diameter => #{events => []},
+        ignored => #{events => [invalid]}
+    }},
+    ?assertMatch({ok, #{owners := #{platform := [], diameter := []}}},
+        opendsc_log:build_table(Empty)),
+    OnlyPlatform = Empty#{owners := #{platform => #{events => [Provider]}}},
+    ?assertEqual({error, {missing_owner, diameter}}, opendsc_log:build_table(OnlyPlatform)),
+    ?assertEqual({error, unsealed_catalogue}, opendsc_log:build_table(#{})),
+    Invalid = Empty#{owners := #{
+        platform => #{events => [Provider#{fields := invalid}]},
+        diameter => #{events => []}
+    }},
+    ?assertEqual(
+        {error, {invalid_event_contribution, platform}}, opendsc_log:build_table(Invalid)
+    ).
+
 management_identifier_bounds_test() ->
     lists:foreach(
         fun({Field, Valid, Invalid}) ->

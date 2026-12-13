@@ -10,9 +10,7 @@
 -spec format(#{level := atom(), msg := term(), meta := map()}, map()) -> iolist().
 format(#{level := Level, msg := Msg, meta := Meta}, _) ->
     Event = normalized_event(Msg, Meta),
-    Timestamp = timestamp(maps:get(time, Meta, undefined)),
-    Output = Event#{ts => Timestamp, level => Level},
-    [json:encode(safe(Output)), $\n].
+    plat_log_json_formatter:encode(Event, Level, maps:get(time, Meta, undefined)).
 
 normalized_event({report, #{'$opendsc_normalized' := _} = Event}, Meta) when
     is_map(Event)
@@ -57,39 +55,3 @@ registered_event(Name, Fields) ->
                 }
             }
     end.
-
-timestamp(Time) when is_integer(Time), Time >= 0, Time =< 253402300799999999 ->
-    rfc3339(Time);
-timestamp(_) ->
-    rfc3339(erlang:system_time(microsecond)).
-
-rfc3339(Time) ->
-    list_to_binary(
-        calendar:system_time_to_rfc3339(
-            Time,
-            [{unit, microsecond}, {offset, "Z"}]
-        )
-    ).
-
-safe(Map) when is_map(Map) ->
-    maps:from_list([{key_binary(Key), safe(Value)} || {Key, Value} <- maps:to_list(Map)]);
-safe(null) ->
-    null;
-safe(true) ->
-    true;
-safe(false) ->
-    false;
-safe(Atom) when is_atom(Atom) ->
-    atom_to_binary(Atom, utf8);
-safe(Binary) when is_binary(Binary) ->
-    Binary;
-safe(Number) when is_number(Number) ->
-    Number;
-safe(List) when is_list(List) ->
-    [safe(Value) || Value <- List];
-safe(_) ->
-    null.
-
-key_binary(Key) when is_atom(Key) -> atom_to_binary(Key, utf8);
-key_binary(Key) when is_binary(Key) -> Key;
-key_binary(_) -> <<"unknown">>.

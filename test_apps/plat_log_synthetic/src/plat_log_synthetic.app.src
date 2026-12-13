@@ -1,0 +1,6 @@
+{application, plat_log_synthetic, [
+    {description, "Isolated synthetic logging owner"},
+    {vsn, "1.0.0"},
+    {modules, []},
+    {applications, [kernel, stdlib, plat_log]}
+]}.

@@ -1,6 +1,38 @@
 -module(opendsc_catalogue_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+catalogue_unavailable_formatter_baseline_test() ->
+    {ok, #{staging := Staging, events := Events}} = opendsc_log:registered_snapshot(),
+    ?assert(opendsc_log:registered()),
+    ?assert(lists:member(reason, opendsc_log:allowed_fields())),
+    ?assertEqual(warning, opendsc_log:level(<<"diameter.peer.down">>, #{})),
+    ?assertEqual(info, opendsc_log:level(<<"unknown.synthetic">>, #{})),
+    try
+        ok = opendsc_log:clear_table(),
+        ?assertNot(opendsc_log:registered()),
+        ?assertEqual({error, not_registered}, opendsc_log:registered_snapshot()),
+        ?assertError(catalogue_not_registered, opendsc_log:allowed_fields()),
+        Secret = <<"synthetic-private-report">>,
+        Bytes = iolist_to_binary(opendsc_json_formatter:format(
+            #{
+                level => error,
+                msg => {report, #{event => <<"unsafe">>, payload => Secret}},
+                meta => #{time => 123456}
+            },
+            #{}
+        )),
+        Parsed = json:decode(Bytes),
+        ?assertEqual(<<"1970-01-01T00:00:00.123456Z">>, maps:get(<<"ts">>, Parsed)),
+        ?assertEqual(<<"runtime.report">>, maps:get(<<"event">>, Parsed)),
+        ?assertEqual(
+            <<"catalogue_unavailable">>,
+            maps:get(<<"category">>, maps:get(<<"reason">>, Parsed))
+        ),
+        ?assertEqual(nomatch, binary:match(Bytes, Secret))
+    after
+        ok = opendsc_log:publish_table(Staging, Events)
+    end.
+
 configuration_catalogue_contract_test_() ->
     {timeout, 120, fun() ->
         Escripter = os:find_executable("escript"),

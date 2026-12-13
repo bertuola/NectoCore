@@ -235,12 +235,11 @@ owner_record(View) ->
         event_id => maps:get(event_id, View)
     },
     Context =
-        case
-            {maps:find(target, View), maps:find(source, View), maps:find(sequence, View)}
-        of
+        case {maps:find(target, View), maps:find(source, View), maps:find(sequence, View)} of
             {{ok, Target}, {ok, Source}, {ok, Sequence}} ->
                 #{target => Target, source => Source, sequence => Sequence};
-            _ -> #{}
+            _ ->
+                #{}
         end,
     {Name, maps:merge(Record, Context)}.
 

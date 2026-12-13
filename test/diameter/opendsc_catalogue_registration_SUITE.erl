@@ -7,6 +7,8 @@
     staging_handoff/1,
     owner_loaders/1,
     event_table_handoff/1,
+    snapshot_publication_compatibility/1,
+    concurrent_snapshot_replacement/1,
     owner_specific_fields/1,
     incomplete_direct_contributions/1,
     malformed_alarm_handoffs/1,
@@ -57,6 +59,8 @@ all() ->
         staging_handoff,
         owner_loaders,
         event_table_handoff,
+        snapshot_publication_compatibility,
+        concurrent_snapshot_replacement,
         owner_specific_fields,
         incomplete_direct_contributions,
         malformed_alarm_handoffs,
@@ -383,6 +387,106 @@ owner_specific_fields(_) ->
         end
     end).
 
+snapshot_publication_compatibility(_) ->
+    with_applications(fun() ->
+        {ok, Platform} = opendsc_app:catalogue_contribution(),
+        {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
+        {ok, First} = nexgen_catalogue_staging:submit(
+            nexgen_catalogue_staging:new(), platform, Platform
+        ),
+        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Table} = opendsc_log:build_table(Stage),
+        Supplied = Table#{compatibility_marker => supplied},
+        try
+            ok = opendsc_log:publish_table(Stage, Supplied),
+            {ok, Snapshot} = opendsc_log:registered_snapshot(),
+            ?assertEqual(Supplied, maps:get(events, Snapshot)),
+            ?assertEqual(nexgen_alarm_catalogue:from_staging(Stage), maps:get(alarms, Snapshot)),
+            ?assertError(function_clause, opendsc_log:publish_table(#{}, Supplied)),
+            ?assertError(function_clause, opendsc_log:publish_table(Stage, #{})),
+            ?assertEqual({ok, Snapshot}, opendsc_log:registered_snapshot()),
+            ?assertEqual(
+                {error, invalid_contribution}, opendsc_log:replace_owner(platform, #{})
+            ),
+            ?assertEqual({ok, Snapshot}, opendsc_log:registered_snapshot())
+        after
+            ok = opendsc_log:clear_table()
+        end
+    end).
+
+concurrent_snapshot_replacement(_) ->
+    with_applications(fun() ->
+        {ok, Platform} = opendsc_app:catalogue_contribution(),
+        {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
+        [Provider] = maps:get(events, Platform),
+        [Alarms] = maps:get(alarms, Platform),
+        [_Removed | Remaining] = Alarms,
+        UpdatedProvider = Provider#{
+            fields := maps:get(fields, Provider) ++ [
+                {snapshot_field, <<"details.snapshot_field">>, <<"Snapshot field">>, operational}
+            ],
+            allowed_fields := maps:get(allowed_fields, Provider) ++ [snapshot_field]
+        },
+        Updated = Platform#{events := [UpdatedProvider], alarms := [Remaining]},
+        {ok, First} = nexgen_catalogue_staging:submit(
+            nexgen_catalogue_staging:new(), platform, Platform
+        ),
+        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Table} = opendsc_log:build_table(Stage),
+        try
+            ok = opendsc_log:publish_table(Stage, Table),
+            {ok, Original} = opendsc_log:registered_snapshot(),
+            ok = opendsc_log:replace_owner(platform, Updated),
+            {ok, Changed} = opendsc_log:registered_snapshot(),
+            ?assertNotEqual(maps:get(events, Original), maps:get(events, Changed)),
+            ?assertNotEqual(maps:get(alarms, Original), maps:get(alarms, Changed)),
+            Parent = self(),
+            {Reader, Monitor} = spawn_monitor(fun() ->
+                Parent ! {reader_ready, self()},
+                read_snapshots(Parent, [Original, Changed])
+            end),
+            try
+                receive {reader_ready, Reader} -> ok after 5000 -> error(reader_start_timeout) end,
+                lists:foreach(
+                    fun(Contribution) ->
+                        ok = opendsc_log:replace_owner(platform, Contribution),
+                        Reader ! {sample, self()},
+                        receive {sampled, Reader} -> ok after 5000 -> error(reader_timeout) end
+                    end,
+                    lists:flatten(lists:duplicate(10, [Platform, Updated]))
+                )
+            after
+                Reader ! stop
+            end,
+            receive
+                {'DOWN', Monitor, process, Reader, normal} -> ok;
+                {'DOWN', Monitor, process, Reader, Reason} -> error({snapshot_reader_failed, Reason})
+            after 5000 ->
+                error(reader_stop_timeout)
+            end
+        after
+            ok = opendsc_log:clear_table()
+        end
+    end).
+
+read_snapshots(Parent, Allowed) ->
+    {ok, Snapshot} = opendsc_log:registered_snapshot(),
+    case lists:member(Snapshot, Allowed) of
+        true -> ok;
+        false -> error(incomplete_snapshot)
+    end,
+    receive
+        {sample, Parent} ->
+            Parent ! {sampled, self()},
+            read_snapshots(Parent, Allowed);
+        stop ->
+            ok
+    after 0 ->
+        read_snapshots(Parent, Allowed)
+    end.
+
 event_table_handoff(_) ->
     with_applications(fun() ->
         {ok, Platform} = opendsc_app:catalogue_contribution(),
@@ -612,9 +716,10 @@ standalone_sampler(Config) ->
             Boot = filename:join([Root, "releases", "test", "start_clean.boot"]),
             Platform = filename:join([Root, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Root, "lib", "opendsc_diameter-test", "ebin"]),
+            Logging = filename:join([Root, "lib", "plat_log-test", "ebin"]),
             Crypto = filename:join([Root, "lib", "crypto-test", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Script, Erl, Boot, Platform, Diameter, Crypto
+                Script, Erl, Boot, Platform, Diameter, Logging, Crypto
             ]),
             {ok, _} = file:copy(
                 filename:join(
@@ -628,6 +733,7 @@ standalone_sampler(Config) ->
             ),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
+            ok = file:make_symlink(filename:join(code:lib_dir(plat_log), "ebin"), Logging),
             ok = file:make_symlink(filename:join(code:lib_dir(crypto), "ebin"), Crypto),
             Port = open_port({spawn_executable, "/bin/sh"}, [
                 binary,
@@ -643,6 +749,21 @@ standalone_sampler(Config) ->
                     <<"reason">> := #{<<"category">> := <<"sampler_startup_failed">>}
                 },
                 json:decode(string:trim(Bytes))
+            ),
+            ok = file:delete(Logging),
+            MissingPort = open_port({spawn_executable, "/bin/sh"}, [
+                binary,
+                exit_status,
+                stderr_to_stdout,
+                {env, [{"ERL_ROOTDIR", code:root_dir()}, {"ERL_AFLAGS", false}]},
+                {args, [Script, filename:join(Root, "history")]}
+            ]),
+            ?assertMatch(
+                #{
+                    <<"event">> := <<"alarm.disk_sampler.error">>,
+                    <<"reason">> := #{<<"category">> := <<"application_unavailable">>}
+                },
+                json:decode(string:trim(receive_sampler(MissingPort, <<>>)))
             )
         end)
     end).
@@ -664,12 +785,14 @@ standalone_backup_cli(Config) ->
             Release = filename:join(Root, "release"),
             Platform = filename:join([Release, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Release, "lib", "opendsc_diameter-test", "ebin"]),
+            Logging = filename:join([Release, "lib", "plat_log-test", "ebin"]),
             Support = filename:join([Release, "lib", "test-support", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Platform, Diameter, Support
+                Platform, Diameter, Logging, Support
             ]),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
+            ok = file:make_symlink(filename:join(code:lib_dir(plat_log), "ebin"), Logging),
             ok = file:make_symlink(filename:dirname(code:which(opendsc_test_hook)), Support),
             {ok, Store0} = opendsc_config_store:prepare(Fixture#{release_root => Release}),
             {ok, Operational, _} = opendsc_config_schema:decode(
@@ -1130,6 +1253,7 @@ catalogue_generator_fixture(Root) ->
     Repo = opendsc_config_test_support:repository_root(),
     Paths = [
         "scripts/gen_catalogues.escript",
+        "apps/plat_log/src/plat_log_catalogue.erl",
         "apps/opendsc/src/opendsc.app.src",
         "apps/opendsc/src/platform/nexgen_log_events.erl",
         "apps/opendsc/src/platform/nexgen_alarm_defs.erl",

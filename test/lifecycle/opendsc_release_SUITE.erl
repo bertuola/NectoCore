@@ -11,7 +11,8 @@
     successful_upgrade_waits_for_readiness/1,
     explicit_rollback_restores_exact_configuration/1,
     external_file_mappings_survive_until_rollback/1,
-    management_application_follows_core/1
+    management_application_follows_core/1,
+    declared_logging_runtime/1
 ]).
 
 suite() ->
@@ -24,8 +25,73 @@ all() ->
         successful_upgrade_waits_for_readiness,
         explicit_rollback_restores_exact_configuration,
         external_file_mappings_survive_until_rollback,
-        management_application_follows_core
+        management_application_follows_core,
+        declared_logging_runtime
     ].
+
+declared_logging_runtime(Config) ->
+    Root = filename:join(?config(priv_dir, Config), "declared-logging-runtime"),
+    ok = file:make_dir(Root),
+    Apps = dependency_closure([opendsc], []),
+    OtpLib = filename:join(code:root_dir(), "lib") ++ "/",
+    EbinPaths = [
+        copy_ebin(App, Directory, Root)
+     || {App, Directory} <- Apps,
+        not lists:prefix(OtpLib, Directory)
+    ],
+    Eval =
+        "case {application:load(plat_log), code:which(plat_log_catalogue)} of "
+        "{ok, Path} when is_list(Path) -> "
+        "{ok, Cwd} = file:get_cwd(), "
+        "case lists:prefix(Cwd ++ \"/\", filename:absname(Path)) of "
+        "true -> halt(0); false -> io:format(\"~tp ~tp\", [Path, Cwd]), halt(2) end; "
+        "_ -> halt(3) end.",
+    Erl = filename:join([code:root_dir(), "bin", "erl"]),
+    Args = ["-noshell", "-pa"] ++ EbinPaths ++ ["-eval", Eval],
+    Port = open_port({spawn_executable, Erl}, [
+        binary,
+        exit_status,
+        use_stdio,
+        stderr_to_stdout,
+        {cd, Root},
+        {env, [{"ERL_LIBS", false}, {"ERL_AFLAGS", false}, {"ERL_ZFLAGS", false}]},
+        {args, Args}
+    ]),
+    {Status, Output} = collect_port(Port, <<>>),
+    ?assertEqual({0, <<>>}, {Status, Output}).
+
+dependency_closure([], Seen) ->
+    Seen;
+dependency_closure([App | Rest], Seen) ->
+    case lists:keymember(App, 1, Seen) of
+        true ->
+            dependency_closure(Rest, Seen);
+        false ->
+            AppFile = code:where_is_file(atom_to_list(App) ++ ".app"),
+            true = is_list(AppFile),
+            Properties =
+                case file:consult(AppFile) of
+                    {ok, [{application, App, LoadedProperties}]} -> LoadedProperties;
+                    Error -> error({application_manifest_unavailable, App, AppFile, Error})
+                end,
+            Required = proplists:get_value(applications, Properties, []),
+            Included = proplists:get_value(included_applications, Properties, []),
+            Directory = filename:dirname(filename:dirname(AppFile)),
+            dependency_closure(Required ++ Included ++ Rest, [{App, Directory} | Seen])
+    end.
+
+copy_ebin(App, Directory, Root) ->
+    Source = filename:join(Directory, "ebin"),
+    Destination = filename:join([Root, atom_to_list(App), "ebin"]),
+    ok = filelib:ensure_dir(filename:join(Destination, "placeholder")),
+    {ok, Files} = file:list_dir(Source),
+    lists:foreach(
+        fun(File) ->
+            {ok, _} = file:copy(filename:join(Source, File), filename:join(Destination, File))
+        end,
+        Files
+    ),
+    Destination.
 
 management_application_follows_core(_Config) ->
     Root = opendsc_config_test_support:repository_root(),
