@@ -10,7 +10,7 @@ restores_state_after_success_and_failure_test() ->
         ok,
         opendsc_catalogue_test_bootstrap:run(opendsc_alarm_log_tests, fun() ->
             ?assert(opendsc_log:registered()),
-            ?assertMatch({ok, _}, nexgen_alarm_catalogue:lookup(peer_down)),
+            ?assertMatch({ok, _}, necto_alarm_catalogue:lookup(peer_down)),
             ok = application:set_env(opendsc, fixture_temporary, true),
             ok
         end)

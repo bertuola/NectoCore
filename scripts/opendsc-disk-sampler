@@ -70,7 +70,7 @@ set -- "$release_root"/lib/opendsc_diameter-*/ebin
 }
 diameter_ebin=$1
 
-set -- "$release_root"/lib/plat_log-*/ebin
+set -- "$release_root"/lib/necto_core-*/ebin
 [ "$#" -eq 1 ] && [ -d "$1" ] || {
     emit_failure application_unavailable
     exit 1

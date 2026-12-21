@@ -1,0 +1,14 @@
+plat_log	necto_core
+plat_log_catalogue	necto_log_catalogue
+plat_log_event	necto_log_event
+plat_log_json_formatter	necto_log_json_formatter
+nexgen_alarm_catalogue	necto_alarm_catalogue
+nexgen_alarm_defs	necto_alarm_defs
+nexgen_catalogue_loader	necto_catalogue_loader
+nexgen_catalogue_staging	necto_catalogue_staging
+nexgen_log_events	necto_log_events
+apps/plat_log/src/plat_log_catalogue.erl	apps/core/necto_core/src/necto_log_catalogue.erl
+apps/opendsc/src/platform/nexgen_log_events.erl	apps/core/necto_core/src/necto_log_events.erl
+apps/opendsc/src/platform/nexgen_alarm_defs.erl	apps/core/necto_core/src/necto_alarm_defs.erl
+apps/opendsc/src/platform/nexgen_catalogue_staging.erl	apps/core/necto_core/src/necto_catalogue_staging.erl
+apps/opendsc/src/platform/nexgen_catalogue_loader.erl	apps/core/necto_core/src/necto_catalogue_loader.erl

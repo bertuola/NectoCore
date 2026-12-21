@@ -22,9 +22,9 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   test "management runtime loads platform logging and uses the registered catalogue" do
-    assert {:module, :plat_log_catalogue} = Code.ensure_loaded(:plat_log_catalogue)
-    path = :plat_log_catalogue |> :code.which() |> List.to_string() |> Path.expand()
-    assert String.starts_with?(path, Path.expand(Mix.Project.build_path()) <> "/lib/plat_log/")
+    assert {:module, :necto_log_catalogue} = Code.ensure_loaded(:necto_log_catalogue)
+    path = :necto_log_catalogue |> :code.which() |> List.to_string() |> Path.expand()
+    assert String.starts_with?(path, Path.expand(Mix.Project.build_path()) <> "/lib/necto_core/")
     assert %{event: "node.ready", service: :opendsc} = :opendsc_log.event("node.ready", %{})
     assert :ok = Core.Erlang.emit_event("node.ready", %{})
   end

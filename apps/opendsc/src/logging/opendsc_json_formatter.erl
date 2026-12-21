@@ -10,7 +10,7 @@
 -spec format(#{level := atom(), msg := term(), meta := map()}, map()) -> iolist().
 format(#{level := Level, msg := Msg, meta := Meta}, _) ->
     Event = normalized_event(Msg, Meta),
-    plat_log_json_formatter:encode(Event, Level, maps:get(time, Meta, undefined)).
+    necto_log_json_formatter:encode(Event, Level, maps:get(time, Meta, undefined)).
 
 normalized_event({report, #{'$opendsc_normalized' := _} = Event}, Meta) when
     is_map(Event)

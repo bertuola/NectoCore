@@ -1,4 +1,4 @@
--module(nexgen_catalogue_staging).
+-module(necto_catalogue_staging).
 -moduledoc """
 Build a versioned, plain-data handoff for application catalogue contributions.
 
@@ -100,7 +100,7 @@ valid_contribution(_) ->
     false.
 
 valid_alarm_list(Alarms) ->
-    nexgen_catalogue_loader:validate_alarm_data(Alarms) =:= ok.
+    necto_catalogue_loader:validate_alarm_data(Alarms) =:= ok.
 
 -doc "Check that a term contains no executable or process-local values. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec is_plain_data(term()) -> boolean().

@@ -16,7 +16,7 @@ This module reads no configuration.
 -doc "Publish a sealed staging handoff and supplied event table as one snapshot. Introduced in 1.0.0.".
 -spec publish_table(map(), map()) -> ok.
 publish_table(#{version := 1, sealed := true} = Staging, #{version := 1, sealed := true} = Table) ->
-    Alarms = nexgen_alarm_catalogue:from_staging(Staging),
+    Alarms = necto_alarm_catalogue:from_staging(Staging),
     persistent_term:put(?CATALOGUE_KEY, #{staging => Staging, events => Table, alarms => Alarms}).
 
 -doc "Remove the composed catalogue snapshot. Introduced in 1.0.0.".
@@ -43,7 +43,7 @@ snapshot() ->
 replace_owner(Owner, Contribution) ->
     case snapshot() of
         {ok, #{staging := Staging}} ->
-            case nexgen_catalogue_staging:replace(Staging, Owner, Contribution) of
+            case necto_catalogue_staging:replace(Staging, Owner, Contribution) of
                 {ok, Updated} ->
                     case opendsc_log:build_table(Updated) of
                         {ok, Table} -> publish_table(Updated, Table);

@@ -1,5 +1,5 @@
 -module(opendsc_catalogue_conflicting_events).
--behaviour(nexgen_log_events).
+-behaviour(necto_log_events).
 -export([definitions/0]).
 
 definitions() ->

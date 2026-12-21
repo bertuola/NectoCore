@@ -1,4 +1,4 @@
--module(nexgen_alarm_catalogue).
+-module(necto_alarm_catalogue).
 -moduledoc """
 Plain-data alarm catalogue compilation and registered runtime validation.
 """.

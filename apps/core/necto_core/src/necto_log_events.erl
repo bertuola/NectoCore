@@ -1,4 +1,4 @@
--module(nexgen_log_events).
+-module(necto_log_events).
 -moduledoc """
 Contract for application-owned structured log-event definitions.
 """.

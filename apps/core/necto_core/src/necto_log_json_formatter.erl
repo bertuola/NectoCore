@@ -1,4 +1,4 @@
--module(plat_log_json_formatter).
+-module(necto_log_json_formatter).
 -moduledoc """
 Encode structured events with UTC microsecond timestamps as JSON lines.
 The caller supplies an already sanitized event and decides how runtime

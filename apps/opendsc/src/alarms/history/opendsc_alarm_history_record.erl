@@ -26,8 +26,8 @@ project(
 ) ->
     case
         lists:member(Kind, [raised, changed, cleared, acknowledged]) andalso
-            nexgen_alarm_catalogue:valid(Type, Object, Severity) andalso
-            nexgen_alarm_catalogue:valid_details(Details) andalso
+            necto_alarm_catalogue:valid(Type, Object, Severity) andalso
+            necto_alarm_catalogue:valid_details(Details) andalso
             valid_time(First) andalso valid_time(Last) andalso
             (Cleared =:= undefined orelse valid_time(Cleared)) andalso
             valid_definition(Type, EventType, Cause, Problem) andalso
@@ -87,7 +87,7 @@ durable_key(Type, Object) ->
     {Type, Object}.
 
 valid_definition(Type, EventType, Cause, Problem) ->
-    case nexgen_alarm_catalogue:lookup(Type) of
+    case necto_alarm_catalogue:lookup(Type) of
         {ok, #{
             event_type := EventType,
             probable_cause := Cause,

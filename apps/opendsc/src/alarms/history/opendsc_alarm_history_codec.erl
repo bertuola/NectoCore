@@ -230,9 +230,9 @@ valid_object(Type, {node, Name} = Object, _) when
     is_binary(Name) andalso opendsc_alarm_query:valid_filters(#{object => Object});
 valid_object(Type, {_, Id} = Object, Severity) when is_binary(Id) ->
     is_list(unicode:characters_to_list(Id)) andalso
-        nexgen_alarm_catalogue:valid(Type, Object, Severity);
+        necto_alarm_catalogue:valid(Type, Object, Severity);
 valid_object(Type, Object, Severity) ->
-    nexgen_alarm_catalogue:valid(Type, Object, Severity).
+    necto_alarm_catalogue:valid(Type, Object, Severity).
 
 valid_definition(Type, EventType, Cause, Problem) ->
     case historical_definition(Type, EventType) of
@@ -243,10 +243,10 @@ valid_definition(Type, EventType, Cause, Problem) ->
     end.
 
 historical_definition(sctp_parameters_inconsistent, <<"communicationsAlarm">>) ->
-    {ok, Definition} = nexgen_alarm_catalogue:lookup(sctp_parameters_inconsistent),
+    {ok, Definition} = necto_alarm_catalogue:lookup(sctp_parameters_inconsistent),
     {ok, Definition#{event_type => communicationsAlarm}};
 historical_definition(Type, _) ->
-    nexgen_alarm_catalogue:lookup(Type).
+    necto_alarm_catalogue:lookup(Type).
 
 valid_time(Time) ->
     is_integer(Time) andalso Time >= 0 andalso Time =< 16#7FFFFFFFFFFFFFFF.

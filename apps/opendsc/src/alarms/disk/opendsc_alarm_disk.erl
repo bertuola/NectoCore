@@ -58,7 +58,7 @@ discover_entries([{Id, Total, Available, Capacity} | Rest], Threshold, Seen, Fou
     Capacity =< 100
 ->
     Mount = mount_binary(Id),
-    case nexgen_alarm_catalogue:valid(disk_almost_full, {disk, Mount}, major) of
+    case necto_alarm_catalogue:valid(disk_almost_full, {disk, Mount}, major) of
         false ->
             {error, invalid_sample};
         true ->

@@ -1,5 +1,5 @@
-{application, plat_log, [
-    {description, "Reusable structured event logging"},
+{application, necto_core, [
+    {description, "NectoCore platform"},
     {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
     {applications, [kernel, stdlib]},

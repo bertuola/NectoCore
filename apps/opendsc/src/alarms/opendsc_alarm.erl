@@ -15,7 +15,7 @@ start_link() -> gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 -spec raise(atom(), term(), atom(), map()) -> ok | {error, atom()}.
 raise(Type, Object, Severity, Details) ->
     try
-        case nexgen_alarm_catalogue:valid_details(Details) of
+        case necto_alarm_catalogue:valid_details(Details) of
             true ->
                 submit(
                     Type,

@@ -38,7 +38,7 @@ within_interval(_, undefined, undefined) -> true;
 within_interval(Time, From, Until) -> Time >= From andalso Time < Until.
 
 valid_filter(type, Type) ->
-    nexgen_alarm_catalogue:lookup(Type) =/= error;
+    necto_alarm_catalogue:lookup(Type) =/= error;
 valid_filter(object, {peer, Id}) ->
     bounded_binary(Id, 255);
 valid_filter(object, {realm, Realm}) ->

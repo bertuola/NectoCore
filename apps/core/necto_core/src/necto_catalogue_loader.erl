@@ -1,4 +1,4 @@
--module(nexgen_catalogue_loader).
+-module(necto_catalogue_loader).
 -moduledoc """
 Validate and invoke an owner's explicitly supplied catalogue providers.
 
@@ -12,9 +12,9 @@ and provider but never contain provider results or exception payloads.
 -spec load(platform | diameter, term(), term(), term()) ->
     {ok, map()} | {error, term()}.
 load(Owner, {ok, Owner}, Events, Alarms) when Owner =:= platform; Owner =:= diameter ->
-    case load_list(Owner, event_providers, Events, nexgen_log_events) of
+    case load_list(Owner, event_providers, Events, necto_log_events) of
         {ok, EventData} ->
-            case load_list(Owner, alarm_providers, Alarms, nexgen_alarm_defs) of
+            case load_list(Owner, alarm_providers, Alarms, necto_alarm_defs) of
                 {ok, AlarmData} -> {ok, #{events => EventData, alarms => AlarmData}};
                 {error, _} = Error -> Error
             end;
@@ -27,7 +27,7 @@ load(Owner, _, _, _) ->
 -doc "Validate a plain event-provider contribution before table publication. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec validate_event_data(term()) -> ok | {error, invalid_event_data}.
 validate_event_data(Data) ->
-    case valid_result(event_providers, Data) andalso nexgen_catalogue_staging:is_plain_data(Data) of
+    case valid_result(event_providers, Data) andalso necto_catalogue_staging:is_plain_data(Data) of
         true -> ok;
         false -> {error, invalid_event_data}
     end.
@@ -35,7 +35,7 @@ validate_event_data(Data) ->
 -doc "Validate a plain alarm-provider contribution before table publication. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec validate_alarm_data(term()) -> ok | {error, invalid_alarm_data}.
 validate_alarm_data(Data) ->
-    case valid_result(alarm_providers, Data) andalso nexgen_catalogue_staging:is_plain_data(Data) of
+    case valid_result(alarm_providers, Data) andalso necto_catalogue_staging:is_plain_data(Data) of
         true -> ok;
         false -> {error, invalid_alarm_data}
     end.
@@ -74,7 +74,7 @@ load_modules(Owner, Kind, [Module | Rest], Behavior, Acc) ->
 provider_result(Module, Kind) ->
     try Module:definitions() of
         Data ->
-            case valid_result(Kind, Data) andalso nexgen_catalogue_staging:is_plain_data(Data) of
+            case valid_result(Kind, Data) andalso necto_catalogue_staging:is_plain_data(Data) of
                 true -> {ok, Data};
                 false -> error
             end

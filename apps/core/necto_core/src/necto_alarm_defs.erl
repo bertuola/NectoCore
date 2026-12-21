@@ -1,4 +1,4 @@
--module(nexgen_alarm_defs).
+-module(necto_alarm_defs).
 -moduledoc """
 Contract for application-owned alarm definitions.
 """.
