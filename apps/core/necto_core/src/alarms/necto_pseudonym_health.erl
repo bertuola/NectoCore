@@ -36,11 +36,15 @@ observe(Partner, Reason) ->
 -doc "Record a partner failure using explicit thresholds and a window in milliseconds. Introduced in 0.1.0.".
 -spec observe(term(), binary(), pos_integer(), pos_integer(), pos_integer()) ->
     normal | raised | clear | {error, term()}.
-observe(Partner, _Reason, RaiseThreshold, ClearThreshold, WindowMs)
-  when is_integer(RaiseThreshold), RaiseThreshold > 0,
-       is_integer(ClearThreshold), ClearThreshold > 0,
-       ClearThreshold < RaiseThreshold,
-       is_integer(WindowMs), WindowMs > 0 ->
+observe(Partner, _Reason, RaiseThreshold, ClearThreshold, WindowMs) when
+    is_integer(RaiseThreshold),
+    RaiseThreshold > 0,
+    is_integer(ClearThreshold),
+    ClearThreshold > 0,
+    ClearThreshold < RaiseThreshold,
+    is_integer(WindowMs),
+    WindowMs > 0
+->
     health_call(
         ?MODULE,
         {observe, Partner, RaiseThreshold, ClearThreshold, WindowMs}
@@ -88,12 +92,14 @@ handle_call(
     },
     case Count >= RaiseThreshold of
         true ->
-            case necto_alarm:raise(
-                pseudonym_resolution_failing,
-                {partner, Partner},
-                major,
-                #{reason => pseudonym_resolution_failures}
-            ) of
+            case
+                necto_alarm:raise(
+                    pseudonym_resolution_failing,
+                    {partner, Partner},
+                    major,
+                    #{reason => pseudonym_resolution_failures}
+                )
+            of
                 ok ->
                     RaisedState = Next#{raised := maps:put(Partner, true, Raised)},
                     {reply, raised, schedule_clear(Partner, Updated, Policy, RaisedState)};
@@ -123,9 +129,11 @@ handle_call(
 ) ->
     case maps:is_key(Partner, Raised) of
         true ->
-            case necto_alarm:clear(
-                pseudonym_resolution_failing, {partner, Partner}
-            ) of
+            case
+                necto_alarm:clear(
+                    pseudonym_resolution_failing, {partner, Partner}
+                )
+            of
                 ok ->
                     Cleared = State#{
                         failures := maps:remove(Partner, Failures),
@@ -160,9 +168,11 @@ handle_info(
             Next = State#{failures := maps:put(Partner, Recent, Failures)},
             case length(Recent) < ClearCount of
                 true ->
-                    case necto_alarm:clear(
-                        pseudonym_resolution_failing, {partner, Partner}
-                    ) of
+                    case
+                        necto_alarm:clear(
+                            pseudonym_resolution_failing, {partner, Partner}
+                        )
+                    of
                         ok ->
                             Cleared = Next#{
                                 raised := maps:remove(Partner, Raised),
@@ -209,8 +219,10 @@ code_change(_OldVersion, #{version := 1, failures := Failures} = Legacy, _Extra)
                     Partner,
                     Recent,
                     Policy,
-                    Acc#{policies :=
-                        maps:put(Partner, Policy, maps:get(policies, Acc))}
+                    Acc#{
+                        policies :=
+                            maps:put(Partner, Policy, maps:get(policies, Acc))
+                    }
                 )
             end,
             Base,
@@ -261,9 +273,11 @@ recent_failures(Failures, Now, WindowMs) ->
     [Timestamp || Timestamp <- Failures, Now - Timestamp =< WindowMs].
 
 clear_raised(Partner, State = #{raised := Raised, policies := Policies}) ->
-    case necto_alarm:clear(
-        pseudonym_resolution_failing, {partner, Partner}
-    ) of
+    case
+        necto_alarm:clear(
+            pseudonym_resolution_failing, {partner, Partner}
+        )
+    of
         ok ->
             Cleared = State#{
                 raised := maps:remove(Partner, Raised),
@@ -275,8 +289,15 @@ clear_raised(Partner, State = #{raised := Raised, policies := Policies}) ->
             {reply, {error, Reason}, retry_clear(Partner, Policy, State)}
     end.
 
-schedule_clear(Partner, Timestamps, Policy = #{clear_count := ClearCount,
-                                               window_ms := WindowMs}, State) ->
+schedule_clear(
+    Partner,
+    Timestamps,
+    Policy = #{
+        clear_count := ClearCount,
+        window_ms := WindowMs
+    },
+    State
+) ->
     Cancelled = cancel_timer(Partner, State),
     Now = erlang:monotonic_time(millisecond),
     Count = length(Timestamps),
