@@ -69,14 +69,14 @@ handle_call(
     Ttl > 0
 ->
     Key = store_key(OriginHost, EndToEnd),
-    case opendsc_state_store:get(Key) of
+    case necto_state_store:get(Key) of
         {ok, #{status := in_flight, waiters := Waiters} = Entry} ->
-            ok = opendsc_state_store:put(Key, Entry#{waiters := [Waiter | Waiters]}),
+            ok = necto_state_store:put(Key, Entry#{waiters := [Waiter | Waiters]}),
             {reply, joined, State};
         {ok, #{status := completed, answer := Answer, expires_at := Expiry}} when Expiry > Now ->
             {reply, {replay, Answer}, State};
         {ok, #{status := completed}} ->
-            ok = opendsc_state_store:delete(Key),
+            ok = necto_state_store:delete(Key),
             claim_new(Key, Now, Count - 1, State#{count := Count - 1});
         not_found ->
             claim_new(Key, Now, Count, State)
@@ -122,7 +122,7 @@ code_change(_OldVersion, State, _Extra) ->
 
 claim_new(Key, Now, Count, State) when Count < ?MAX_RECORDS ->
     Token = make_ref(),
-    ok = opendsc_state_store:put(Key, #{
+    ok = necto_state_store:put(Key, #{
         status => in_flight,
         token => Token,
         waiters => [],
@@ -136,7 +136,7 @@ claim_new(Key, Now, Count, State) ->
         {ok, _EvictedKey} ->
             opendsc_log:emit(<<"backend.duplicate.evicted">>, #{reason => capacity_eviction}),
             Token = make_ref(),
-            ok = opendsc_state_store:put(Key, #{
+            ok = necto_state_store:put(Key, #{
                 status => in_flight,
                 token => Token,
                 waiters => [],
@@ -146,9 +146,9 @@ claim_new(Key, Now, Count, State) ->
     end.
 
 complete_claim(Key, Token, Answer, Now, Ttl, State) ->
-    case opendsc_state_store:get(Key) of
+    case necto_state_store:get(Key) of
         {ok, #{status := in_flight, token := Token, waiters := Waiters}} ->
-            ok = opendsc_state_store:put(Key, #{
+            ok = necto_state_store:put(Key, #{
                 status => completed,
                 answer => Answer,
                 completed_at => Now,
@@ -167,7 +167,7 @@ evict_oldest_completed() ->
         ])
     of
         [{_CompletedAt, Key} | _] ->
-            ok = opendsc_state_store:delete(Key),
+            ok = necto_state_store:delete(Key),
             {ok, Key};
         [] ->
             none
@@ -176,12 +176,12 @@ evict_oldest_completed() ->
 store_entries() ->
     [
         {Key, Entry}
-     || {Key = {?KEY_PREFIX, _OriginHost, _EndToEnd}, Entry} <- opendsc_state_store:all()
+     || {Key = {?KEY_PREFIX, _OriginHost, _EndToEnd}, Entry} <- necto_state_store:all()
     ].
 
 clear_store() ->
     lists:foreach(
-        fun({Key, _Entry}) -> ok = opendsc_state_store:delete(Key) end,
+        fun({Key, _Entry}) -> ok = necto_state_store:delete(Key) end,
         store_entries()
     ).
 

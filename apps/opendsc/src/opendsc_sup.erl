@@ -41,7 +41,7 @@ init_for_platform(Platform, {Bootstrap, Store}) ->
                     #{bootstrap => Bootstrap, store => Store, require_guard => true}
                 ]}
         },
-        #{id => state_store, start => {opendsc_state_store_ets, start_link, []}},
+        #{id => state_store, start => {necto_state_store_ets, start_link, []}},
         #{
             id => pseudonym_keys,
             start => {opendsc_pseudonym_keys, start_link, [Bootstrap]}

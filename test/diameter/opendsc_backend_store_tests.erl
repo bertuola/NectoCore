@@ -86,7 +86,7 @@ all_in_flight_entries_reject_at_global_capacity_test() ->
     end).
 
 restart_discards_in_flight_and_completed_records_test() ->
-    {ok, StorePid} = opendsc_state_store_ets:start_link(),
+    {ok, StorePid} = necto_state_store_ets:start_link(),
     {ok, FirstBackendStore} = opendsc_backend_store:start_link(),
     try
         {claimed, Token} = claim(<<"peer.example.net">>, 1, self(), 1, 1000),
@@ -125,7 +125,7 @@ fill_in_flight(Count) ->
     ).
 
 with_store(Fun) ->
-    {ok, StorePid} = opendsc_state_store_ets:start_link(),
+    {ok, StorePid} = necto_state_store_ets:start_link(),
     {ok, BackendStorePid} = opendsc_backend_store:start_link(),
     try
         Fun()

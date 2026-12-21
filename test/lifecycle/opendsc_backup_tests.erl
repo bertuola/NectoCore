@@ -1243,7 +1243,7 @@ managed_backup_restores_after_manager_shutdown_test() ->
         KeyFiles = maps:get(pseudonym_key_files, Settings),
         Mappings = maps:get(pseudonym_store_file, Settings),
         with_pseudonym_store_path(Mappings, fun() ->
-            {ok, StorePid} = opendsc_state_store_ets:start_link(),
+            {ok, StorePid} = necto_state_store_ets:start_link(),
             PreviousRing = persistent_term:get({opendsc, pseudonym_key_ring}, undefined),
             try
                 ok = file:delete(Mappings),
@@ -1297,7 +1297,7 @@ managed_backup_restores_after_manager_shutdown_test() ->
                                 )
                             ),
                             ?assertEqual(OriginalMappings, read_private(Mappings)),
-                            {ok, RestoredStorePid} = opendsc_state_store_ets:start_link(),
+                            {ok, RestoredStorePid} = necto_state_store_ets:start_link(),
                             try
                                 BootstrapSettings = #{
                                     pseudonym_active_key_id => <<"k2">>,

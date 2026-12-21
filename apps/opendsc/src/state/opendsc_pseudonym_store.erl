@@ -91,18 +91,18 @@ reverse(Partner, KeyId, Token) ->
 -spec delete_expired(integer()) -> non_neg_integer().
 delete_expired(Now) ->
     Expired =
-        [Key || {Key, #{expires_at := Expires}} <- opendsc_state_store:all(),
+        [Key || {Key, #{expires_at := Expires}} <- necto_state_store:all(),
                 is_tuple(Key),
                 (element(1, Key) =:= pseudonym_forward orelse
                  element(1, Key) =:= pseudonym_reverse),
                 Expires < Now],
-    lists:foreach(fun(Key) -> ok = opendsc_state_store:delete(Key) end, Expired),
+    lists:foreach(fun(Key) -> ok = necto_state_store:delete(Key) end, Expired),
     length(Expired).
 
 -doc "Return mappings only from this namespace. Introduced in 0.1.0.".
 -spec all() -> [mapping_record()].
 all() ->
-    [Value || {Key, Value} <- opendsc_state_store:all(),
+    [Value || {Key, Value} <- necto_state_store:all(),
               is_tuple(Key),
               element(1, Key) =:= pseudonym_forward].
 
@@ -114,11 +114,11 @@ purge() ->
             case is_tuple(Key) andalso
                  ((element(1, Key) =:= pseudonym_forward) orelse
                   (element(1, Key) =:= pseudonym_reverse)) of
-                true -> ok = opendsc_state_store:delete(Key);
+                true -> ok = necto_state_store:delete(Key);
                 false -> ok
             end
         end,
-        opendsc_state_store:all()
+        necto_state_store:all()
     ),
     with_durable(fun(Dets) ->
         ok = dets:delete_all_objects(Dets)
@@ -169,7 +169,7 @@ restore_backup(Path) ->
     end.
 
 mapping_get(Key) ->
-    case opendsc_state_store:get(Key) of
+    case necto_state_store:get(Key) of
         not_found -> get_durable(Key);
         Result -> Result
     end.
@@ -244,10 +244,10 @@ delete_old_reverse(Dets, Key) ->
 cache_pair(ForwardKey, ReverseKey, OldReverseKey, Record) ->
     case OldReverseKey of
         undefined -> ok;
-        _ -> ok = opendsc_state_store:delete(OldReverseKey)
+        _ -> ok = necto_state_store:delete(OldReverseKey)
     end,
-    ok = opendsc_state_store:put(ForwardKey, Record),
-    ok = opendsc_state_store:put(ReverseKey, Record).
+    ok = necto_state_store:put(ForwardKey, Record),
+    ok = necto_state_store:put(ReverseKey, Record).
 
 get_durable(Key) ->
     with_durable(

@@ -373,9 +373,9 @@ with_store(Fun) ->
     PreviousPath = application:get_env(opendsc, pseudonym_store_file),
     ok = application:set_env(opendsc, pseudonym_store_file, Path),
     StoreState =
-        case whereis(opendsc_state_store_ets) of
+        case whereis(necto_state_store_ets) of
             undefined ->
-                {ok, Pid} = opendsc_state_store_ets:start_link(),
+                {ok, Pid} = necto_state_store_ets:start_link(),
                 {started, Pid};
             ExistingPid ->
                 {existing, ExistingPid}
