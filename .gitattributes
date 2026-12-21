@@ -1,8 +1,18 @@
+# NectoCore: store text with LF in the repository, whatever the checkout platform.
+* text=auto eol=lf
+
+# Scripts must keep LF to run on Linux.
+*.sh      text eol=lf
+*.escript text eol=lf
+*.py      text eol=lf
+
+# Binary files.
+*.pdf     binary
+*.png     binary
+*.pcapng  binary
+*.beam    binary
+
+# Kept from OpenDSC: files compared byte for byte by the locked validator.
 config/validator-build.config -text whitespace=cr-at-eol
 config/validator-win-x64.packages.lock.json -text
 config/validator-linux-x64.packages.lock.json -text
-scripts/ex_doc_strict.escript text eol=lf
-scripts/normalize_release_modes.sh text eol=lf
-scripts/prepare_release.sh text eol=lf
-scripts/prepare_validator.sh text eol=lf
-scripts/verify_pages_metadata.sh text eol=lf
