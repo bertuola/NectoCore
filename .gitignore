@@ -187,3 +187,4 @@ interop.local.env
 interop-evidence/
 *.pcap
 *.pcapng
+test_apps/*/rebar.lock
