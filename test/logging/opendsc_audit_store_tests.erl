@@ -46,7 +46,7 @@ with_store(Test) ->
         )
     ),
     Path = filename:join(Directory, "system.journal"),
-    {ok, #{uid := Uid}} = opendsc_alarm_disk_ipc:self_credentials(),
+    {ok, #{uid := Uid}} = necto_alarm_disk_ipc:self_credentials(),
     ok = file:make_dir(Directory),
     ok = file:change_mode(Directory, 8#700),
     ok = file:write_file(Path, <<"LPKSHHRH">>),
@@ -60,4 +60,4 @@ with_store(Test) ->
     end.
 
 check(Directory, Uid) ->
-    opendsc_audit_command:check_store_test(Directory, Uid).
+    necto_audit_command:check_store_test(Directory, Uid).

@@ -91,7 +91,7 @@ unobserved_receipt_and_invalid_request_are_explicit_test() ->
     with_transport(fun(Transport, _) ->
         ?assertEqual(
             {error, audit_timeout},
-            opendsc_audit_handler:write_test(
+            necto_audit_handler:write_test(
                 <<"audit.intent">>,
                 fields(),
                 get(audit_handler_deadline),
@@ -103,61 +103,61 @@ unobserved_receipt_and_invalid_request_are_explicit_test() ->
         ),
         ?assertEqual(
             {error, invalid_audit_record},
-            opendsc_audit_handler:write_test(
+            necto_audit_handler:write_test(
                 <<"audit.intent">>, maps:remove(actor_id, fields()), deadline(), Transport
             )
         ),
         ?assertEqual(
             {error, audit_timeout},
-            opendsc_audit_handler:write(
+            necto_audit_handler:write(
                 <<"audit.intent">>, fields(), erlang:monotonic_time(millisecond) - 1
             )
         )
     end).
 
 handler_rejects_alternate_sinks_and_ignores_non_audit_reports_test() ->
-    Config = #{config => #{}, formatter => {opendsc_json_formatter, #{}}},
-    ?assertEqual({ok, Config}, opendsc_audit_handler:adding_handler(Config)),
+    Config = #{config => #{}, formatter => {necto_json_formatter, #{}}},
+    ?assertEqual({ok, Config}, necto_audit_handler:adding_handler(Config)),
     ?assertEqual(
         {error, invalid_audit_handler},
-        opendsc_audit_handler:adding_handler(Config#{config => #{path => "/tmp/forbidden"}})
+        necto_audit_handler:adding_handler(Config#{config => #{path => "/tmp/forbidden"}})
     ),
-    ?assertEqual(ok, opendsc_audit_handler:log(#{msg => {string, "ignored"}}, Config)),
+    ?assertEqual(ok, necto_audit_handler:log(#{msg => {string, "ignored"}}, Config)),
     ?assertEqual(
         ok,
-        opendsc_audit_handler:log(
-            #{msg => {report, opendsc_log:event(<<"node.ready">>, #{})}}, Config
+        necto_audit_handler:log(
+            #{msg => {report, necto_log:event(<<"node.ready">>, #{})}}, Config
         )
     ).
 
 handler_installation_restores_preexisting_configuration_test() ->
-    Before = logger:get_handler_config(opendsc_audit),
+    Before = logger:get_handler_config(necto_audit),
     case Before of
-        {error, {not_found, opendsc_audit}} -> ok;
+        {error, {not_found, necto_audit}} -> ok;
         _ -> erlang:error(unexpected_existing_audit_handler)
     end,
     try
-        ?assertEqual(ok, opendsc_audit_handler:install()),
-        {ok, Installed} = logger:get_handler_config(opendsc_audit),
-        ?assertEqual(opendsc_audit_handler, maps:get(module, Installed)),
-        ?assertEqual(ok, opendsc_audit_handler:install()),
-        ?assertEqual(ok, opendsc_audit_handler:restore(Before)),
-        ?assertEqual(Before, logger:get_handler_config(opendsc_audit)),
-        ok = logger:add_handler(opendsc_audit, opendsc_capture_handler, #{
+        ?assertEqual(ok, necto_audit_handler:install()),
+        {ok, Installed} = logger:get_handler_config(necto_audit),
+        ?assertEqual(necto_audit_handler, maps:get(module, Installed)),
+        ?assertEqual(ok, necto_audit_handler:install()),
+        ?assertEqual(ok, necto_audit_handler:restore(Before)),
+        ?assertEqual(Before, logger:get_handler_config(necto_audit)),
+        ok = logger:add_handler(necto_audit, opendsc_capture_handler, #{
             config => #{owner => self()}
         }),
-        {ok, Existing} = logger:get_handler_config(opendsc_audit),
-        ?assertEqual({error, conflicting_audit_handler}, opendsc_audit_handler:install()),
-        ?assertEqual(ok, opendsc_audit_handler:restore({ok, Existing})),
-        ?assertEqual({ok, Existing}, logger:get_handler_config(opendsc_audit))
+        {ok, Existing} = logger:get_handler_config(necto_audit),
+        ?assertEqual({error, conflicting_audit_handler}, necto_audit_handler:install()),
+        ?assertEqual(ok, necto_audit_handler:restore({ok, Existing})),
+        ?assertEqual({ok, Existing}, logger:get_handler_config(necto_audit))
     after
-        logger:remove_handler(opendsc_audit)
+        logger:remove_handler(necto_audit)
     end.
 
 application_stop_restores_audit_and_default_logger_state_test() ->
     {ok, Default} = logger:get_handler_config(default),
     Primary = logger:get_primary_config(),
-    PreviousAudit = logger:get_handler_config(opendsc_audit),
+    PreviousAudit = logger:get_handler_config(necto_audit),
     State = #{
         logger => maps:get(formatter, Default),
         filters => maps:get(filters, Default, []),
@@ -165,10 +165,10 @@ application_stop_restores_audit_and_default_logger_state_test() ->
         audit_handler => PreviousAudit
     },
     try
-        ok = opendsc_log:configure(),
-        ok = opendsc_audit_handler:install(),
+        ok = necto_log:configure(),
+        ok = necto_audit_handler:install(),
         ok = opendsc_app:stop(State),
-        ?assertEqual(PreviousAudit, logger:get_handler_config(opendsc_audit)),
+        ?assertEqual(PreviousAudit, logger:get_handler_config(necto_audit)),
         {ok, Restored} = logger:get_handler_config(default),
         ?assertEqual(maps:get(formatter, Default), maps:get(formatter, Restored)),
         ?assertEqual(maps:get(filters, Default), maps:get(filters, Restored)),
@@ -176,25 +176,25 @@ application_stop_restores_audit_and_default_logger_state_test() ->
             maps:get(level, Primary), maps:get(level, logger:get_primary_config())
         )
     after
-        ok = opendsc_log:configure(),
+        ok = necto_log:configure(),
         ok = opendsc_app:stop(State)
     end.
 
 machine_id_is_canonical_and_bounded_test() ->
     Machine = binary:copy(<<"a">>, 32),
-    ?assertEqual({ok, Machine}, opendsc_audit_handler:machine_id_test(Machine)),
-    ?assertEqual({ok, Machine}, opendsc_audit_handler:machine_id_test(<<Machine/binary, "\n">>)),
+    ?assertEqual({ok, Machine}, necto_audit_handler:machine_id_test(Machine)),
+    ?assertEqual({ok, Machine}, necto_audit_handler:machine_id_test(<<Machine/binary, "\n">>)),
     rand:seed(exsplus, {15, 45, 29}),
     lists:foreach(
         fun(_) ->
             Bytes = list_to_binary([rand:uniform(256) - 1 || _ <- lists:seq(1, rand:uniform(80))]),
-            ?assertEqual({error, audit_failure}, opendsc_audit_handler:machine_id_test(Bytes))
+            ?assertEqual({error, audit_failure}, necto_audit_handler:machine_id_test(Bytes))
         end,
         lists:seq(1, 1000)
     ),
     lists:foreach(
         fun(Bad) ->
-            ?assertEqual({error, audit_failure}, opendsc_audit_handler:machine_id_test(Bad))
+            ?assertEqual({error, audit_failure}, necto_audit_handler:machine_id_test(Bad))
         end,
         [
             undefined,
@@ -236,7 +236,7 @@ with_transport(Test) ->
     end.
 
 write(Transport) ->
-    opendsc_audit_handler:write_test(
+    necto_audit_handler:write_test(
         <<"audit.intent">>, fields(), get(audit_handler_deadline), Transport
     ).
 

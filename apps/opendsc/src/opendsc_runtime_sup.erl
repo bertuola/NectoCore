@@ -21,7 +21,7 @@ start_link() ->
 -spec init([]) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init([]) ->
     Children = [
-        #{id => audit, start => {opendsc_audit_sup, start_link, []}, type => supervisor},
+        #{id => audit, start => {necto_audit_sup, start_link, []}, type => supervisor},
         #{id => service, start => {opendsc_service, start_link, []}, shutdown => infinity}
     ],
     {ok, {#{strategy => rest_for_one, intensity => 0, period => 10}, Children}}.

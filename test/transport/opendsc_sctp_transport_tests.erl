@@ -189,10 +189,10 @@ unknown_owner_path_observations_are_ignored_test() ->
 
 alarm_objects_are_valid_test() ->
     Object = {peer, <<"peer-1/127.0.0.3">>},
-    ?assert(opendsc_alarm_defs:valid(sctp_path_down, Object, minor)),
-    ?assert(opendsc_alarm_defs:valid_details(#{reason => sctp_path_down})),
+    ?assert(necto_alarm_defs:valid(sctp_path_down, Object, minor)),
+    ?assert(necto_alarm_defs:valid_details(#{reason => sctp_path_down})),
     ?assert(
-        opendsc_alarm_defs:valid(sctp_parameters_inconsistent, {peer, <<"peer-1">>}, warning)
+        necto_alarm_defs:valid(sctp_parameters_inconsistent, {peer, <<"peer-1">>}, warning)
     ).
 
 events() ->

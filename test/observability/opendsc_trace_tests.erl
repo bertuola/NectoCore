@@ -4,27 +4,27 @@
 -export([start_span/4, set_attribute/3, end_span/2]).
 
 span_context_propagates_and_restores_test() ->
-    ok = opendsc_trace:test_start_provider(),
-    ?assertEqual(#{}, opendsc_trace:current_ids()),
-    opendsc_trace:with_span(<<"opendsc.request">>, #{<<"stage">> => request}, fun(_) ->
-        RootIds = opendsc_trace:current_ids(),
+    ok = necto_trace:test_start_provider(),
+    ?assertEqual(#{}, necto_trace:current_ids()),
+    necto_trace:with_span(<<"opendsc.request">>, #{<<"stage">> => request}, fun(_) ->
+        RootIds = necto_trace:current_ids(),
         ?assertMatch(#{trace_id := _, span_id := _}, RootIds),
         TraceId = maps:get(trace_id, RootIds),
         RootSpan = maps:get(span_id, RootIds),
         ?assertEqual(32, byte_size(TraceId)),
         ?assertEqual(16, byte_size(RootSpan)),
-        opendsc_trace:with_span(
+        necto_trace:with_span(
             <<"opendsc.validation">>,
             #{<<"stage">> => validation},
             fun(_) ->
-                ChildIds = opendsc_trace:current_ids(),
+                ChildIds = necto_trace:current_ids(),
                 ?assertEqual(TraceId, maps:get(trace_id, ChildIds)),
                 ?assertNotEqual(RootSpan, maps:get(span_id, ChildIds)),
                 Parent = self(),
-                Context = opendsc_trace:current_context(),
+                Context = necto_trace:current_context(),
                 _ = spawn(fun() ->
-                    opendsc_trace:with_context(Context, fun() ->
-                        Parent ! {worker_trace_ids, opendsc_trace:current_ids()}
+                    necto_trace:with_context(Context, fun() ->
+                        Parent ! {worker_trace_ids, necto_trace:current_ids()}
                     end)
                 end),
                 receive
@@ -35,35 +35,35 @@ span_context_propagates_and_restores_test() ->
                 end
             end
         ),
-        Event = opendsc_log:event(<<"diameter.routing.selected">>, #{}),
+        Event = necto_log:event(<<"diameter.routing.selected">>, #{}),
         ?assertEqual(TraceId, maps:get(trace_id, maps:get(details, Event))),
         ?assertEqual(RootSpan, maps:get(span_id, maps:get(details, Event)))
     end),
-    ?assertEqual(#{}, opendsc_trace:current_ids()).
+    ?assertEqual(#{}, necto_trace:current_ids()).
 
 span_exception_restores_context_test() ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     ?assertError(
         deliberate_failure,
-        opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
-            ?assert(maps:is_key(trace_id, opendsc_trace:current_ids())),
+        necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            ?assert(maps:is_key(trace_id, necto_trace:current_ids())),
             erlang:error(deliberate_failure)
         end)
     ),
-    ?assertEqual(#{}, opendsc_trace:current_ids()).
+    ?assertEqual(#{}, necto_trace:current_ids()).
 
 stalled_provider_does_not_block_or_repeat_callback_test_() ->
     {timeout, 10, fun stalled_provider_does_not_block_or_repeat_callback/0}.
 
 stalled_provider_does_not_block_or_repeat_callback() ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     Provider = whereis(otel_tracer_provider_opendsc_trace_provider),
     ok = sys:suspend(Provider),
     try
         Start = erlang:monotonic_time(millisecond),
         ?assertEqual(
             unchanged,
-            opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
                 self() ! trace_callback_executed,
                 unchanged
             end)
@@ -82,14 +82,14 @@ stalled_provider_does_not_block_or_repeat_callback() ->
     end.
 
 unregistered_provider_does_not_change_callback_test() ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     Name = otel_tracer_provider_opendsc_trace_provider,
     Provider = whereis(Name),
     true = unregister(Name),
     try
         ?assertEqual(
             unchanged,
-            opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
                 self() ! trace_callback_executed,
                 unchanged
             end)
@@ -100,14 +100,14 @@ unregistered_provider_does_not_change_callback_test() ->
     end.
 
 tracing_failure_preserves_callback_result_and_exception_test() ->
-    ok = opendsc_trace:test_start_provider(),
-    Key = {opendsc_trace, tracer},
+    ok = necto_trace:test_start_provider(),
+    Key = {necto_trace, tracer},
     Tracer = persistent_term:get(Key),
     try
         persistent_term:put(Key, {?MODULE, start_failure}),
         ?assertEqual(
             unchanged,
-            opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
                 self() ! trace_callback_executed,
                 unchanged
             end)
@@ -116,7 +116,7 @@ tracing_failure_preserves_callback_result_and_exception_test() ->
         persistent_term:put(Key, {?MODULE, end_failure}),
         ?assertEqual(
             {answer_message, 3002},
-            opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
                 self() ! trace_callback_executed,
                 {answer_message, 3002}
             end)
@@ -124,13 +124,13 @@ tracing_failure_preserves_callback_result_and_exception_test() ->
         assert_callback_once(),
         ?assertError(
             deliberate_failure,
-            opendsc_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
+            necto_trace:with_span(<<"opendsc.request">>, #{}, fun(_) ->
                 self() ! trace_callback_executed,
                 error(deliberate_failure)
             end)
         ),
         assert_callback_once(),
-        ?assertEqual(#{}, opendsc_trace:current_ids())
+        ?assertEqual(#{}, necto_trace:current_ids())
     after
         persistent_term:put(Key, Tracer)
     end.
@@ -165,7 +165,7 @@ assert_callback_once() ->
     end.
 
 attributes_reject_unbounded_or_sensitive_values_test() ->
-    Safe = opendsc_trace:test_safe_attributes(#{
+    Safe = necto_trace:test_safe_attributes(#{
         <<"peer.id">> => <<"configured-peer">>,
         <<"application">> => s6a,
         <<"command">> => update_location,
@@ -189,15 +189,15 @@ attributes_reject_unbounded_or_sensitive_values_test() ->
     ),
     ?assertEqual(
         #{<<"application">> => <<"configured-app">>},
-        opendsc_trace:test_safe_attributes(#{<<"application">> => <<"configured-app">>})
+        necto_trace:test_safe_attributes(#{<<"application">> => <<"configured-app">>})
     ),
     ?assertEqual(
         #{},
-        opendsc_trace:test_safe_attributes(#{<<"application">> => <<"raw application data">>})
+        necto_trace:test_safe_attributes(#{<<"application">> => <<"raw application data">>})
     ).
 
 exporter_diagnostics_use_bounded_failure_categories_test() ->
-    Event = opendsc_trace:test_report_export_unavailable(secret_unavailable),
+    Event = necto_trace:test_report_export_unavailable(secret_unavailable),
     ?assertEqual(
         secret_unavailable,
         maps:get(category, maps:get(reason, Event))

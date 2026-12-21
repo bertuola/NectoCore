@@ -220,15 +220,15 @@ start_f5_test_runtime() ->
 start_f5_test_runtime(Root) ->
     History = filename:join(Root, "history.bin"),
     Release = code:root_dir(),
-    {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
-    Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
+    {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
+    Unit = necto_alarm_disk_cgroup:unit_name(Lock),
     Socket = filename:join(Root, ".opendsc-disk-sample.sock"),
     Runtime = #{root => Root, history => History, lock => Lock, unit => Unit, socket => Socket},
     try
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -1581,7 +1581,7 @@ doic_overlapping_peer_alarm(C) ->
     Parent = self(),
     Peer = <<"hss.example.net">>,
     {ok, SaslApps} = application:ensure_all_started(sasl),
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(
         #{
             alarm_history_limit => 10,
             environment_discovery => false,
@@ -1646,15 +1646,15 @@ doic_overlapping_peer_alarm(C) ->
             #{state_version := 6, doic_alarm_peers := #{Peer := true}},
             sys:get_state(opendsc_registry)
         ),
-        OldManager = whereis(opendsc_alarm),
+        OldManager = whereis(necto_alarm),
         ManagerMonitor = monitor(process, OldManager),
-        exit(whereis(opendsc_alarm_store), kill),
+        exit(whereis(necto_alarm_store), kill),
         receive
             {'DOWN', ManagerMonitor, process, OldManager, _} -> ok
         after 2000 -> ct:fail(alarm_manager_restart_timeout)
         end,
         _ = supervisor:which_children(AlarmSup),
-        ?assert(is_pid(whereis(opendsc_alarm))),
+        ?assert(is_pid(whereis(necto_alarm))),
         await_peer_overload_alarm(Peer, true, 300),
         _ = drain_observations(),
         {ok, applied} = opendsc_registry:doic_apply(
@@ -1736,7 +1736,7 @@ await_peer_overload_alarm(_, _, 0) ->
             )}
     );
 await_peer_overload_alarm(Peer, Expected, Attempts) ->
-    Alarms = opendsc_alarm:active(),
+    Alarms = necto_alarm:active(),
     ?assert(is_list(Alarms)),
     Active = lists:any(
         fun(Alarm) -> maps:get(key, Alarm) =:= {peer_overloaded, {peer, Peer}} end,
@@ -5053,7 +5053,7 @@ init_runtime_test(TestCase, C) ->
     put(test_transport, Transport),
     {ok, _} = application:ensure_all_started(diameter),
     {ok, _} = application:ensure_all_started(telemetry),
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     PreviousSystemdFormatter = application:get_env(systemd, auto_formatter),
     ok = application:set_env(systemd, auto_formatter, false),
     {ok, SystemdApps} = application:ensure_all_started(systemd),
@@ -6100,7 +6100,7 @@ assert_alarm_state(Key, Expected) ->
 assert_alarm_state(_, _, 0) ->
     ct:fail({alarm_state_timeout});
 assert_alarm_state(Key, Expected, Remaining) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         Active when is_list(Active) ->
             Present = lists:any(fun(Alarm) -> maps:get(key, Alarm, undefined) =:= Key end, Active),
             case Present =:= Expected of
@@ -6205,18 +6205,18 @@ start_routing_test_audit_owner() ->
     Child = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(_, _, _) -> ok end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, Child),
+    {ok, _} = supervisor:start_child(necto_audit_sup, Child),
     ok.
 
 snapshot_env() ->

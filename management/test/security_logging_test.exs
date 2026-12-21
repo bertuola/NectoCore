@@ -32,9 +32,9 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
     end
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_log.emit(name, fields)
   end
 
   setup context do
@@ -46,12 +46,12 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
       id: :audit,
       restart: :temporary,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
                send(caller, {:journal, name, fields})
-               :opendsc_log.emit(name, fields)
+               :necto_log.emit(name, fields)
 
                if fail_outcome and name == "audit.outcome",
                  do: {:error, :synthetic_journal_failure},
@@ -68,7 +68,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
 
   test "one-time delivery never enters shared-format diagnostics or audit envelopes" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         reply = request(@bearer, %{"user_id" => "user", "role" => "viewer"})
         assert reply.status == 201
         assert JSON.decode!(reply.resp_body)["token"] == @issued
@@ -96,7 +96,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
   @tag fail_outcome: true
   test "failed outcome synchronization suppresses the issued secret without replaying the effect" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         reply = request(@bearer, %{"user_id" => "user", "role" => "viewer"})
         assert reply.status == 504
         assert JSON.decode!(reply.resp_body)["outcome"] == "uncertain"
@@ -114,7 +114,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
 
   test "malformed authentication and unknown body fields cannot reflect secrets or run an effect" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         reply = request(@private, %{"payload" => @private})
         assert reply.status == 401
 
@@ -134,7 +134,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
 
   test "oversized request bodies cannot reflect private input in responses or audit diagnostics" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         conn =
           conn(:post, "/v1/tokens", @private <> String.duplicate("x", 64))
           |> Map.put(:scheme, :https)

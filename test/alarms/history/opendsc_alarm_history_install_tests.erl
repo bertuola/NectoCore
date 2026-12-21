@@ -21,17 +21,17 @@ platform_test_() ->
             [
                 ?_assertEqual(
                     {error, unsupported_platform},
-                    opendsc_alarm_history_install:replace("history", "release", 1)
+                    necto_alarm_history_install:replace("history", "release", 1)
                 )
             ]
     end.
 
 successful_replacement() ->
     with_history([frame(1), frame(2), frame(3)], fun(Path, Release, Directory) ->
-        ?assertEqual({ok, 2}, opendsc_alarm_history_install:replace(Path, Release, 2)),
+        ?assertEqual({ok, 2}, necto_alarm_history_install:replace(Path, Release, 2)),
         {ok, File} = file:open(Path, [read, raw, binary]),
         try
-            {ok, State} = opendsc_alarm_history_scan:scan(File, 2),
+            {ok, State} = necto_alarm_history_scan:scan(File, 2),
             ?assertEqual([2, 3], [Seq || {Seq, _} <- maps:get(window, State)])
         after
             ok = file:close(File)
@@ -50,7 +50,7 @@ failures_before_rename_preserve_original() ->
                 end,
                 ?assertMatch(
                     {error, _},
-                    opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook)
+                    necto_alarm_history_install:replace_test(Path, Release, 1, Hook)
                 ),
                 ?assertEqual({ok, Before}, file:read_file(Path)),
                 ?assertEqual(["history"], files(Directory))
@@ -74,7 +74,7 @@ uncertain_directory_sync_preserves_backup() ->
             (_) -> ok
         end,
         {error, {durability_unknown, injected, Backup}} =
-            opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook),
+            necto_alarm_history_install:replace_test(Path, Release, 1, Hook),
         ?assertEqual({ok, Before}, file:read_file(Backup)),
         ?assertEqual(2, length(files(Directory)))
     end).
@@ -87,32 +87,32 @@ interrupted_replacement_is_reconciled() ->
             (_) -> ok
         end,
         {error, {durability_unknown, injected, _}} =
-            opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook),
-        ?assertEqual({ok, recovered}, opendsc_alarm_history_install:recover(Path, Release)),
+            necto_alarm_history_install:replace_test(Path, Release, 1, Hook),
+        ?assertEqual({ok, recovered}, necto_alarm_history_install:recover(Path, Release)),
         ?assertEqual({ok, Before}, file:read_file(Path)),
         ?assertEqual(["history"], files(Directory)),
-        ?assertEqual({ok, clean}, opendsc_alarm_history_install:recover(Path, Release))
+        ?assertEqual({ok, clean}, necto_alarm_history_install:recover(Path, Release))
     end).
 
 uncommitted_temp_and_hardlink_are_reconciled() ->
     with_history([frame(1), frame(2)], fun(Path, Release, Directory) ->
-        {Temp, Backup} = opendsc_alarm_history_install:artifact_paths_test(Path),
+        {Temp, Backup} = necto_alarm_history_install:artifact_paths_test(Path),
         {ok, Before} = file:read_file(Path),
         ok = file:write_file(Temp, <<"incomplete temporary">>),
         ok = file:change_mode(Temp, 8#600),
         ok = file:make_link(Path, Backup),
-        ?assertEqual({ok, recovered}, opendsc_alarm_history_install:recover(Path, Release)),
+        ?assertEqual({ok, recovered}, necto_alarm_history_install:recover(Path, Release)),
         ?assertEqual({ok, Before}, file:read_file(Path)),
         ?assertEqual(["history"], files(Directory))
     end).
 
 uncommitted_temp_without_backup_is_reconciled() ->
     with_history([frame(1)], fun(Path, Release, Directory) ->
-        {Temp, _} = opendsc_alarm_history_install:artifact_paths_test(Path),
+        {Temp, _} = necto_alarm_history_install:artifact_paths_test(Path),
         {ok, Before} = file:read_file(Path),
         ok = file:write_file(Temp, <<"incomplete temporary">>),
         ok = file:change_mode(Temp, 8#600),
-        ?assertEqual({ok, recovered}, opendsc_alarm_history_install:recover(Path, Release)),
+        ?assertEqual({ok, recovered}, necto_alarm_history_install:recover(Path, Release)),
         ?assertEqual({ok, Before}, file:read_file(Path)),
         ?assertEqual(["history"], files(Directory))
     end).
@@ -133,7 +133,7 @@ worker_crash_windows_are_reconciled() ->
                         (_) ->
                             ok
                     end,
-                    opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook)
+                    necto_alarm_history_install:replace_test(Path, Release, 1, Hook)
                 end),
                 receive
                     {reached, Pid} -> ok
@@ -144,7 +144,7 @@ worker_crash_windows_are_reconciled() ->
                     {'DOWN', Ref, process, Pid, killed} -> ok
                 after 5000 -> error({kill_timeout, Stage})
                 end,
-                ?assertEqual({ok, recovered}, opendsc_alarm_history_install:recover(Path, Release)),
+                ?assertEqual({ok, recovered}, necto_alarm_history_install:recover(Path, Release)),
                 ?assertEqual({ok, Before}, file:read_file(Path)),
                 ?assertEqual(["history"], files(Directory))
             end)
@@ -159,10 +159,10 @@ damaged_current_is_not_overwritten_during_recovery() ->
             (_) -> ok
         end,
         {error, {durability_unknown, injected, Backup}} =
-            opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook),
+            necto_alarm_history_install:replace_test(Path, Release, 1, Hook),
         {ok, Original} = file:read_file(Backup),
         ok = file:write_file(Path, <<"damaged">>),
-        ?assertMatch({error, _}, opendsc_alarm_history_install:recover(Path, Release)),
+        ?assertMatch({error, _}, necto_alarm_history_install:recover(Path, Release)),
         ?assertEqual({ok, <<"damaged">>}, file:read_file(Path)),
         ?assertEqual({ok, Original}, file:read_file(Backup))
     end).
@@ -174,13 +174,13 @@ incompatible_current_is_not_overwritten_during_recovery() ->
             (_) -> ok
         end,
         {error, {durability_unknown, injected, Backup}} =
-            opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook),
+            necto_alarm_history_install:replace_test(Path, Release, 1, Hook),
         {ok, Original} = file:read_file(Backup),
         Changed = [<<"OpenDSC alarm history", 0, 1, 7:128>>, frame(2, 500)],
         ok = file:write_file(Path, Changed),
         ?assertEqual(
             {error, incompatible_recovery_history},
-            opendsc_alarm_history_install:recover(Path, Release)
+            necto_alarm_history_install:recover(Path, Release)
         ),
         ?assertEqual({ok, iolist_to_binary(Changed)}, file:read_file(Path)),
         ?assertEqual({ok, Original}, file:read_file(Backup))
@@ -199,7 +199,7 @@ changed_target_is_not_overwritten() ->
         end,
         ?assertEqual(
             {error, target_changed},
-            opendsc_alarm_history_install:replace_test(Path, Release, 1, Hook)
+            necto_alarm_history_install:replace_test(Path, Release, 1, Hook)
         ),
         ?assertEqual({ok, <<"new-owner-data">>}, file:read_file(Path)),
         ?assertEqual(true, lists:member("history.displaced", files(Directory)))
@@ -208,7 +208,7 @@ changed_target_is_not_overwritten() ->
 corrupt_input_is_not_overwritten() ->
     with_history([frame(1), <<0, 0>>], fun(Path, Release, Directory) ->
         {ok, Before} = file:read_file(Path),
-        ?assertMatch({error, _}, opendsc_alarm_history_install:replace(Path, Release, 1)),
+        ?assertMatch({error, _}, necto_alarm_history_install:replace(Path, Release, 1)),
         ?assertEqual({ok, Before}, file:read_file(Path)),
         ?assertEqual(["history"], files(Directory))
     end).
@@ -232,10 +232,10 @@ frame(Sequence, Time) ->
         last_changed => Time,
         cleared_at => undefined
     },
-    {ok, Json} = opendsc_alarm_history_codec:encode(
+    {ok, Json} = necto_alarm_history_codec:encode(
         Sequence, #{transition => raised, alarm => Alarm}
     ),
-    {ok, Bytes} = opendsc_alarm_history_frame:encode(Json),
+    {ok, Bytes} = necto_alarm_history_frame:encode(Json),
     Bytes.
 
 with_history(Frames, Fun) ->

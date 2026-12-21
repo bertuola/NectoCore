@@ -6,7 +6,7 @@ installation_and_restoration_test() ->
     try
         ok = gen_event:add_handler(Events, alarm_handler, []),
         ok = gen_event:sync_notify(Events, {set_alarm, {existing, description}}),
-        {ok, Adapter} = opendsc_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
+        {ok, Adapter} = necto_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
         try
             ?assertEqual({initial_alarms, [{existing, description}]}, receive_forwarded()),
             ok = gen_event:sync_notify(Events, {set_alarm, {next, description}}),
@@ -26,10 +26,10 @@ removed_handler_is_reinstalled_test() ->
     {ok, Events} = gen_event:start_link({local, opendsc_alarm_test_events}),
     try
         ok = gen_event:add_handler(Events, alarm_handler, []),
-        {ok, Adapter} = opendsc_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
+        {ok, Adapter} = necto_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
         try
             ?assertEqual({initial_alarms, []}, receive_forwarded()),
-            ok = gen_event:delete_handler(Events, opendsc_alarm_handler, []),
+            ok = gen_event:delete_handler(Events, necto_alarm_handler, []),
             wait_for_handler(Events, 100),
             ?assertEqual({initial_alarms, []}, receive_forwarded()),
             ok = gen_event:sync_notify(Events, {set_alarm, {next, description}}),
@@ -44,7 +44,7 @@ removed_handler_is_reinstalled_test() ->
 event_manager_restart_is_detected_test() ->
     {ok, Events} = gen_event:start_link({local, opendsc_alarm_test_events}),
     ok = gen_event:add_handler(Events, alarm_handler, []),
-    {ok, Adapter} = opendsc_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
+    {ok, Adapter} = necto_alarm_adapter:start_link(opendsc_alarm_test_events, self()),
     try
         ?assertEqual({initial_alarms, []}, receive_forwarded()),
         ok = gen_event:stop(Events),
@@ -63,7 +63,7 @@ event_manager_restart_is_detected_test() ->
     end.
 
 wait_for_handler(Events, Attempts) when Attempts > 0 ->
-    case lists:member(opendsc_alarm_handler, gen_event:which_handlers(Events)) of
+    case lists:member(necto_alarm_handler, gen_event:which_handlers(Events)) of
         true ->
             ok;
         false ->

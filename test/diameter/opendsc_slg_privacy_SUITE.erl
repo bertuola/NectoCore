@@ -110,7 +110,7 @@ unknown_and_malformed_captures_fail_closed(Config) ->
     ).
 
 diagnostic_exports_exclude_sl_g_markers(_Config) ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     with_exporter(fun() ->
         with_log_capture(fun() ->
             discard_exported_spans(),
@@ -122,7 +122,7 @@ diagnostic_exports_exclude_sl_g_markers(_Config) ->
                 <<"slg-payload-marker">>
             ],
             SessionHash = binary:copy(<<"c">>, 64),
-            opendsc_trace:with_span(
+            necto_trace:with_span(
                 <<"opendsc.request">>,
                 #{
                     <<"peer.id">> => <<"configured-gmlc">>,
@@ -137,7 +137,7 @@ diagnostic_exports_exclude_sl_g_markers(_Config) ->
                     <<"payload">> => lists:nth(5, Markers)
                 },
                 fun(_Span) ->
-                    opendsc_log:emit(<<"diameter.validation.failed">>, #{
+                    necto_log:emit(<<"diameter.validation.failed">>, #{
                         application_id => 16777255,
                         command_code => 8388620,
                         result_code => 5005,
@@ -156,7 +156,7 @@ diagnostic_exports_exclude_sl_g_markers(_Config) ->
             ?assertNotEqual(nomatch, binary:match(SpanBytes, SessionHash)),
             Log = receive_privacy_log(),
             assert_markers_absent(Log, Markers),
-            Dimensions = opendsc_metrics:normalize_dimensions(
+            Dimensions = necto_metrics:normalize_dimensions(
                 #{
                     peer_id => <<"configured-gmlc">>,
                     application => <<"slg">>,

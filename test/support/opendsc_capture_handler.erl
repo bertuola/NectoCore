@@ -6,5 +6,5 @@ changing_config(_Mode, _Old, New) -> {ok, New}.
 removing_handler(_) -> ok.
 log(Event, #{config := #{owner := Owner} = Config}) ->
     Tag = maps:get(tag, Config, json_log),
-    Owner ! {Tag, iolist_to_binary(opendsc_json_formatter:format(Event, #{}))},
+    Owner ! {Tag, iolist_to_binary(necto_json_formatter:format(Event, #{}))},
     ok.

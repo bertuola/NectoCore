@@ -1396,7 +1396,7 @@ publish_restore_journal(StateDir, Journal, BackupId) ->
                                 ok ->
                                     case cleanup_restore_transaction(StateDir, Committed) of
                                         ok ->
-                                            ok = opendsc_log:emit(
+                                            ok = necto_log:emit(
                                                 <<"node.restore_completed">>,
                                                 #{phase => restore, outcome => committed}
                                             ),
@@ -2810,7 +2810,7 @@ publish_backup(Output, ReleaseRoot, RepositoryRoot, Artifact, Manifest) ->
                                 ok ->
                                     case sync_directory(filename:dirname(OutputPath)) of
                                         ok ->
-                                            ok = opendsc_log:emit(<<"node.backup_created">>, #{
+                                            ok = necto_log:emit(<<"node.backup_created">>, #{
                                                 phase => backup,
                                                 outcome => created
                                             }),

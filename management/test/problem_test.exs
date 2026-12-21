@@ -75,7 +75,7 @@ defmodule OpenDSC.Management.ProblemTest do
     secret = "synthetic-bearer-and-payload"
 
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         response =
           Plug.Test.conn(:get, "/")
           |> Problem.respond({:unexpected_core_exception, %{payload: secret}})
@@ -162,7 +162,7 @@ defmodule OpenDSC.Management.ProblemTest do
 
   test "invalid core correlation is a visible server error rather than reflected metadata" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         response =
           Plug.Test.conn(:post, "/")
           |> Problem.from_core(
@@ -179,7 +179,7 @@ defmodule OpenDSC.Management.ProblemTest do
 
   test "invalid validation metadata is explicit and cannot disclose strings or arbitrary fields" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         for reason <- [
               %{field: "private-reason-marker", reason: :invalid_field},
               %{field: :peers, reason: "private-reason-marker"},
@@ -210,7 +210,7 @@ defmodule OpenDSC.Management.ProblemTest do
            ]
 
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         response = rejected(List.duplicate(reason, 25_000))
         assert response.status == 502
         body = JSON.decode!(response.resp_body)
@@ -258,7 +258,7 @@ defmodule OpenDSC.Management.ProblemTest do
   property "arbitrary binary reason values cannot masquerade as core-owned diagnostic labels" do
     check all(bytes <- binary(max_length: 128), max_runs: 200) do
       log =
-        capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+        capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
           response = rejected([%{field: :peers, reason: "private-reason-marker" <> bytes}])
           assert response.status == 500
           refute response.resp_body =~ "private-reason-marker"
@@ -270,7 +270,7 @@ defmodule OpenDSC.Management.ProblemTest do
 
   test "oversized error metadata cannot erase uncertainty or audit correlation" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         response =
           Plug.Test.conn(:post, "/")
           |> Problem.from_core(

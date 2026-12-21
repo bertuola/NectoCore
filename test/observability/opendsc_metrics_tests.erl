@@ -8,7 +8,7 @@ unknown_dimensions_are_collapsed_test() ->
         applications => [<<"s6a">>],
         commands => [<<"ulr">>]
     },
-    Dimensions = opendsc_metrics:normalize_dimensions(
+    Dimensions = necto_metrics:normalize_dimensions(
         #{peer_id => <<"network-peer">>, application => 16777251, command => 316},
         Allowlist
     ),
@@ -33,7 +33,7 @@ configured_dimensions_are_allowlisted_test() ->
             application => <<"s6a">>,
             command => <<"ulr">>
         },
-        opendsc_metrics:normalize_dimensions(
+        necto_metrics:normalize_dimensions(
             #{peer_id => <<"peer-a">>, application => <<"s6a">>, command => <<"ulr">>},
             Allowlist
         )
@@ -43,7 +43,7 @@ result_code_classes_are_fixed_test() ->
     ?assertEqual(
         [<<"2xxx">>, <<"3xxx">>, <<"4xxx">>, <<"5xxx">>, <<"unknown">>, <<"unknown">>],
         [
-            opendsc_metrics:result_code_class(Code)
+            necto_metrics:result_code_class(Code)
          || Code <- [2001, 3002, 4001, 5001, 1999, <<"5001">>]
         ]
     ).
@@ -58,24 +58,24 @@ retired_dimensions_do_not_survive_configuration_projection_test() ->
     Fields = #{peer_id => <<"peer-old">>, application => <<"s6a">>, command => <<"ulr">>},
     ?assertEqual(
         <<"peer-old">>,
-        maps:get(peer_id, opendsc_metrics:normalize_dimensions(Fields, OldAllowlist))
+        maps:get(peer_id, necto_metrics:normalize_dimensions(Fields, OldAllowlist))
     ),
     ?assertEqual(
         <<"unknown">>,
-        maps:get(peer_id, opendsc_metrics:normalize_dimensions(Fields, CurrentAllowlist))
+        maps:get(peer_id, necto_metrics:normalize_dimensions(Fields, CurrentAllowlist))
     ).
 
 command_names_come_from_active_dictionary_requests_test() ->
     Modules = #{16777251 => #{alias => s6a, dictionary => opendsc_s6a}},
-    ?assertEqual({ok, [<<"air">>, <<"ulr">>]}, opendsc_metrics:command_names(Modules)),
-    ?assertEqual({ok, []}, opendsc_metrics:command_names(#{})),
+    ?assertEqual({ok, [<<"air">>, <<"ulr">>]}, necto_metrics:command_names(Modules)),
+    ?assertEqual({ok, []}, necto_metrics:command_names(#{})),
     ?assertEqual(
         {error, invalid_dictionary},
-        opendsc_metrics:command_names(#{1 => #{alias => broken, dictionary => opendsc_metrics}})
+        necto_metrics:command_names(#{1 => #{alias => broken, dictionary => necto_metrics}})
     ).
 
 dimensions_never_retain_request_payload_fields_test() ->
-    Dimensions = opendsc_metrics:normalize_dimensions(
+    Dimensions = necto_metrics:normalize_dimensions(
         #{
             peer_id => <<"peer-a">>,
             application => <<"s6a">>,
@@ -198,7 +198,7 @@ unrouted_rejections_emit_one_bounded_metric_per_stage_test() ->
                             ok
                         end;
                     _ ->
-                        Class = opendsc_metrics:result_code_class(Code),
+                        Class = necto_metrics:result_code_class(Code),
                         Tags = Unknown#{result_code_class => Class},
                         ?assertMatch(
                             {metric, [opendsc, diameter, answer], #{count := 1}, Tags},

@@ -14,16 +14,16 @@ linux_client_test_() ->
 
 unavailable_service() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         ?assertEqual(
             {error, service_unavailable},
-            opendsc_alarm_disk_client:request(Lock, probe, 1000)
+            necto_alarm_disk_client:request(Lock, probe, 1000)
         )
     end).
 
 reject_fake_service() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Path = filename:join(filename:dirname(Lock), ".opendsc-disk-sample.sock"),
         {ok, Listener} = socket:open(local, stream, default),
         try
@@ -38,7 +38,7 @@ reject_fake_service() ->
             end),
             ?assertEqual(
                 {error, service_authentication_failed},
-                opendsc_alarm_disk_client:request(Lock, probe, 1000)
+                necto_alarm_disk_client:request(Lock, probe, 1000)
             ),
             receive
                 {fake_request, {error, closed}} -> ok;
@@ -53,5 +53,5 @@ reject_fake_service() ->
 
 invalid_request_test() ->
     ?assertEqual(
-        {error, invalid_request}, opendsc_alarm_disk_client:request("/tmp/lock", sample, 0)
+        {error, invalid_request}, necto_alarm_disk_client:request("/tmp/lock", sample, 0)
     ).

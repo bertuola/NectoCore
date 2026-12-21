@@ -268,7 +268,7 @@ generate_key(KeyId) ->
 rotate(#{keys := Keys} = Ring, KeyId) ->
     case maps:is_key(KeyId, Keys) of
         true ->
-            _ = opendsc_log:emit(<<"topology.key_rotated">>, #{
+            _ = necto_log:emit(<<"topology.key_rotated">>, #{
                 key_id => KeyId,
                 reason => active_key_selected
             }),

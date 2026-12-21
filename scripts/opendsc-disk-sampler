@@ -75,7 +75,7 @@ set -- "$release_root"/lib/necto_core-*/ebin
     emit_failure application_unavailable
     exit 1
 }
-logging_ebin=$1
+core_ebin=$1
 
 eval_code='Load = fun(App) ->
     case application:load(App) of
@@ -90,16 +90,16 @@ case {Load(opendsc), Load(opendsc_diameter)} of
             ok ->
                 case application:ensure_all_started(crypto) of
                     {ok, _} ->
-                        case opendsc_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
+                        case necto_alarm_disk_service:start(os:getenv("OPENDSC_ALARM_HISTORY_PATH")) of
                             {error, Reason} ->
-                                opendsc_alarm_disk_service:report_failure(Reason),
+                                necto_alarm_disk_service:report_failure(Reason),
                                 halt(1);
                             _Other ->
-                                opendsc_alarm_disk_service:report_failure(sampler_stopped),
+                                necto_alarm_disk_service:report_failure(sampler_stopped),
                                 halt(1)
                         end;
                     {error, _Reason} ->
-                        opendsc_alarm_disk_service:report_failure(crypto_start_failed),
+                        necto_alarm_disk_service:report_failure(crypto_start_failed),
                         halt(1)
                 end;
             {error, RegistrationError} ->
@@ -113,4 +113,4 @@ case {Load(opendsc), Load(opendsc_diameter)} of
 end.'
 
 export OPENDSC_ALARM_HISTORY_PATH=$history_path
-exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$diameter_ebin" -pa "$logging_ebin" -pa "$crypto_ebin" -eval "$eval_code"
+exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$diameter_ebin" -pa "$core_ebin" -pa "$crypto_ebin" -eval "$eval_code"

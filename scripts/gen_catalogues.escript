@@ -42,8 +42,8 @@ load_registries(Root) ->
         fun(Module) -> load_registry(Root, Module) end,
         [
             necto_log_events, necto_alarm_defs, necto_catalogue_staging, necto_log_catalogue,
-            necto_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
-            opendsc_diameter_events, opendsc_diameter_alarms, opendsc_log
+            necto_catalogue_loader, necto_log_events, necto_alarm_defs,
+            opendsc_diameter_events, opendsc_diameter_alarms, necto_log
         ]
     ).
 
@@ -100,7 +100,7 @@ catalogue_data(Root) ->
             {error, Reason} -> fail(2, "Invalid alarm catalogue: ~tp", [Reason])
         end,
     Table =
-        case opendsc_log:build_table(Stage) of
+        case necto_log:build_table(Stage) of
             {ok, T} -> T;
             {error, Reason2} -> fail(2, "Invalid event catalogue: ~tp", [Reason2])
         end,
@@ -228,7 +228,7 @@ write_compat(ScriptRoot, Root, Data) ->
         {error, _} -> fail(2, "Cannot load erlfmt from ~ts; prepare the locked build tools", [Formatter])
     end,
     Source = io_lib:format(
-        "-module(opendsc_catalogue_compat).~n"
+        "-module(necto_catalogue_compat).~n"
         "-moduledoc \"Generated immutable compatibility catalogue; do not edit by hand.\".~n"
         "-export([snapshot/0]).~n"
         "-doc \"Return the generated merged owner catalogue. Introduced in 0.1.0. Unreleased P1 addition.\".~n"
@@ -241,7 +241,7 @@ write_compat(ScriptRoot, Root, Data) ->
             {ok, Text, []} -> unicode:characters_to_binary(Text);
             Error -> fail(2, "Cannot format compatibility catalogue: ~tp", [Error])
         end,
-    Path = filename:join([Root, "apps", "opendsc", "src", "platform", "opendsc_catalogue_compat.erl"]),
+    Path = filename:join([Root, "apps", "core", "necto_core", "src", "platform", "necto_catalogue_compat.erl"]),
     ok = filelib:ensure_dir(Path),
     write_output(Path, Formatted).
 

@@ -5,7 +5,7 @@ complete_authenticated_ack_test() ->
     with_peer(
         fun(Socket) -> ok = socket:send(Socket, <<"SYNCED\n">>, 1000) end,
         fun(Path, Uid) ->
-            ?assertEqual(ok, opendsc_audit_sync:sync_test(Path, deadline(1000), Uid))
+            ?assertEqual(ok, necto_audit_sync:sync_test(Path, deadline(1000), Uid))
         end
     ).
 
@@ -15,7 +15,7 @@ wrong_peer_never_confirms_sync_test() ->
         fun(Path, Uid) ->
             ?assertEqual(
                 {error, audit_failure},
-                opendsc_audit_sync:sync_test(Path, deadline(1000), Uid + 1)
+                necto_audit_sync:sync_test(Path, deadline(1000), Uid + 1)
             )
         end
     ).
@@ -28,7 +28,7 @@ malformed_or_missing_ack_never_confirms_sync_test() ->
                 fun(Path, Uid) ->
                     ?assertEqual(
                         {error, audit_failure},
-                        opendsc_audit_sync:sync_test(Path, deadline(1000), Uid)
+                        necto_audit_sync:sync_test(Path, deadline(1000), Uid)
                     )
                 end
             )
@@ -50,7 +50,7 @@ malformed_ack_corpus_test_() ->
                     fun(Path, Uid) ->
                         ?assertEqual(
                             {error, audit_failure},
-                            opendsc_audit_sync:sync_test(Path, deadline(1000), Uid)
+                            necto_audit_sync:sync_test(Path, deadline(1000), Uid)
                         )
                     end
                 )
@@ -69,21 +69,21 @@ ack_deadline_is_not_reset_between_fragments_test() ->
         fun(Path, Uid) ->
             ?assertEqual(
                 {error, audit_timeout},
-                opendsc_audit_sync:sync_test(Path, deadline(100), Uid)
+                necto_audit_sync:sync_test(Path, deadline(100), Uid)
             )
         end
     ).
 
 absent_broker_and_expired_deadline_test() ->
     Path = abstract_path(),
-    {ok, #{uid := Uid}} = opendsc_alarm_disk_ipc:self_credentials(),
+    {ok, #{uid := Uid}} = necto_alarm_disk_ipc:self_credentials(),
     ?assertEqual(
         {error, audit_failure},
-        opendsc_audit_sync:sync_test(Path, deadline(1000), Uid)
+        necto_audit_sync:sync_test(Path, deadline(1000), Uid)
     ),
-    ?assertEqual({error, audit_timeout}, opendsc_audit_sync:sync(deadline(-1))),
-    ?assertEqual({error, invalid_request}, opendsc_audit_sync:sync(infinity)),
-    ?assertEqual({error, invalid_request}, opendsc_audit_sync:sync(deadline(400000))).
+    ?assertEqual({error, audit_timeout}, necto_audit_sync:sync(deadline(-1))),
+    ?assertEqual({error, invalid_request}, necto_audit_sync:sync(infinity)),
+    ?assertEqual({error, invalid_request}, necto_audit_sync:sync(deadline(400000))).
 
 with_peer(Serve, Test) ->
     {ok, Listener} = socket:open(local, stream, default),
@@ -103,7 +103,7 @@ with_peer(Serve, Test) ->
         end
     end),
     try
-        {ok, #{uid := Uid}} = opendsc_alarm_disk_ipc:self_credentials(),
+        {ok, #{uid := Uid}} = necto_alarm_disk_ipc:self_credentials(),
         Test(Path, Uid)
     after
         socket:close(Listener),

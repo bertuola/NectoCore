@@ -5,14 +5,14 @@ pagination_preserves_exact_cursor_without_skips_test() ->
     Rows = rows(5),
     Query = query(Rows),
     {ok, #{items := First, next_cursor := <<"cursor-2">>}} =
-        opendsc_audit_reader:page(Query, sender(), #{limit => 2}, deadline()),
+        necto_audit_reader:page(Query, sender(), #{limit => 2}, deadline()),
     ?assertEqual([id(1), id(2)], [maps:get(event_id, View) || View <- First]),
     {ok, #{items := Second, next_cursor := <<"cursor-4">>}} =
-        opendsc_audit_reader:page(
+        necto_audit_reader:page(
             Query, sender(), #{limit => 2, cursor => <<"cursor-2">>}, deadline()
         ),
     ?assertEqual([id(3), id(4)], [maps:get(event_id, View) || View <- Second]),
-    {ok, #{items := [Last], next_cursor := null}} = opendsc_audit_reader:page(
+    {ok, #{items := [Last], next_cursor := null}} = necto_audit_reader:page(
         Query, sender(), #{limit => 2, cursor => <<"cursor-4">>}, deadline()
     ),
     ?assertEqual(id(5), maps:get(event_id, Last)).
@@ -27,7 +27,7 @@ missing_or_nearest_cursor_is_not_complete_history_test() ->
             end,
             ?assertEqual(
                 {error, invalid_request},
-                opendsc_audit_reader:page(
+                necto_audit_reader:page(
                     Query, sender(), #{cursor => <<"vacuumed">>}, deadline()
                 )
             ),
@@ -39,7 +39,7 @@ missing_or_nearest_cursor_is_not_complete_history_test() ->
 errors_and_malformed_rows_never_become_empty_success_test() ->
     lists:foreach(
         fun(Result) ->
-            Reply = opendsc_audit_reader:page(
+            Reply = necto_audit_reader:page(
                 fun(_, _) -> Result end, sender(), #{}, deadline()
             ),
             ?assertMatch({error, _}, Reply)
@@ -72,7 +72,7 @@ cursor_vacuumed_during_continuation_is_rejected_test() ->
     end,
     ?assertEqual(
         {error, invalid_request},
-        opendsc_audit_reader:page(Query, sender(), #{cursor => <<"cursor-1">>}, deadline())
+        necto_audit_reader:page(Query, sender(), #{cursor => <<"cursor-1">>}, deadline())
     ).
 
 invalid_options_and_expired_deadlines_never_query_test() ->
@@ -81,7 +81,7 @@ invalid_options_and_expired_deadlines_never_query_test() ->
         fun(Options) ->
             ?assertEqual(
                 {error, invalid_request},
-                opendsc_audit_reader:page(Query, sender(), Options, deadline())
+                necto_audit_reader:page(Query, sender(), Options, deadline())
             )
         end,
         [
@@ -98,7 +98,7 @@ invalid_options_and_expired_deadlines_never_query_test() ->
     ),
     ?assertEqual(
         {error, audit_timeout},
-        opendsc_audit_reader:page(
+        necto_audit_reader:page(
             Query, sender(), #{}, erlang:monotonic_time(millisecond) - 1
         )
     ).
@@ -109,18 +109,18 @@ invalid_sender_and_late_query_are_rejected_test() ->
         fun(Sender) ->
             ?assertEqual(
                 {error, invalid_request},
-                opendsc_audit_reader:page(Query, Sender, #{}, deadline())
+                necto_audit_reader:page(Query, Sender, #{}, deadline())
             ),
             ?assertEqual(
                 {error, invalid_request},
-                opendsc_audit_reader:recover(Query, Sender, deadline())
+                necto_audit_reader:recover(Query, Sender, deadline())
             )
         end,
         [#{}, (sender())#{pid => 123}, (sender())#{uid => -1}, (sender())#{unit => <<>>}]
     ),
     ?assertEqual(
         {error, audit_timeout},
-        opendsc_audit_reader:page(
+        necto_audit_reader:page(
             fun(_, _) -> receive
                 after 30 -> {ok, <<>>}
                 end end,
@@ -131,7 +131,7 @@ invalid_sender_and_late_query_are_rejected_test() ->
     ).
 
 recovery_uses_historical_pids_and_reconstructs_only_allowlisted_metadata_test() ->
-    {ok, Records} = opendsc_audit_reader:recover(query(rows(103)), sender(), deadline()),
+    {ok, Records} = necto_audit_reader:recover(query(rows(103)), sender(), deadline()),
     ?assertEqual(103, length(Records)),
     [{<<"audit.intent">>, First} | _] = Records,
     ?assertEqual(
@@ -147,7 +147,7 @@ recovery_preserves_sequenced_context_and_legacy_boundary_test() ->
         {<<"audit.intent">>, Legacy},
         {<<"audit.intent">>, First},
         {<<"audit.intent">>, Third}
-    ]} = opendsc_audit_reader:recover(query(Rows), sender(), deadline()),
+    ]} = necto_audit_reader:recover(query(Rows), sender(), deadline()),
     ?assertNot(maps:is_key(target, Legacy)),
     ?assertNot(maps:is_key(source, Legacy)),
     ?assertNot(maps:is_key(sequence, Legacy)),
@@ -179,7 +179,7 @@ recovery_preserves_every_stage_role_and_result_test() ->
                     {Name,
                         Fields#{target => <<"configuration">>, source => <<"local">>, sequence => 1}}
                 ]},
-                opendsc_audit_reader:recover(
+                necto_audit_reader:recover(
                     query([row(1, Name, Fields)]), sender(), deadline()
                 )
             )
@@ -191,11 +191,11 @@ duplicate_cursors_and_excess_query_rows_are_rejected_test() ->
     [Row] = rows(1),
     ?assertEqual(
         {error, audit_failure},
-        opendsc_audit_reader:page(query([Row, Row]), sender(), #{}, deadline())
+        necto_audit_reader:page(query([Row, Row]), sender(), #{}, deadline())
     ),
     ?assertEqual(
         {error, audit_failure},
-        opendsc_audit_reader:page(
+        necto_audit_reader:page(
             fun(_, _) -> {ok, output(rows(3))} end, sender(), #{limit => 1}, deadline()
         )
     ).
@@ -207,7 +207,7 @@ malformed_journal_batches_are_bounded_test() ->
             Bytes = list_to_binary([rand:uniform(256) - 1 || _ <- lists:seq(1, rand:uniform(512))]),
             ?assertEqual(
                 {error, audit_failure},
-                opendsc_audit_reader:page(
+                necto_audit_reader:page(
                     fun(_, _) -> {ok, Bytes} end, sender(), #{}, deadline()
                 )
             )
@@ -253,9 +253,9 @@ row(N, Name, Fields) ->
             maps:is_key(target, Fields) andalso maps:is_key(source, Fields) andalso
                 maps:is_key(sequence, Fields)
         of
-            true -> opendsc_audit_codec:encode(Name, Fields, 0);
+            true -> necto_audit_codec:encode(Name, Fields, 0);
             false ->
-                opendsc_audit_codec:encode(
+                necto_audit_codec:encode(
                     Name,
                     maps:merge(
                         #{

@@ -26,7 +26,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
             ?assertMatch(
                 [
                     #{
-                        start := {opendsc_alarm_sup, start_link, []}
+                        start := {necto_alarm_sup, start_link, []}
                     }
                 ],
                 AlarmChildren
@@ -63,7 +63,7 @@ runtime_supervisor_restarts_audit_and_service_together_test() ->
     ?assertMatch(#{strategy := rest_for_one, intensity := 0}, Flags),
     ?assertMatch(
         [
-            #{id := audit, start := {opendsc_audit_sup, start_link, []}, type := supervisor},
+            #{id := audit, start := {necto_audit_sup, start_link, []}, type := supervisor},
             #{id := service, start := {opendsc_service, start_link, []}, shutdown := infinity}
         ],
         Children

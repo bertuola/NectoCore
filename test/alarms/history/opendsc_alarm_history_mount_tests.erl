@@ -8,7 +8,7 @@ release_subdirectory_bind_alias_test() ->
     >>,
     ?assertEqual(
         {error, inside_release},
-        opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+        necto_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
     ).
 
 nested_release_mount_alias_test() ->
@@ -19,7 +19,7 @@ nested_release_mount_alias_test() ->
     >>,
     ?assertEqual(
         {error, inside_release},
-        opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+        necto_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
     ).
 
 release_file_bind_alias_test() ->
@@ -29,16 +29,16 @@ release_file_bind_alias_test() ->
     >>,
     ?assertEqual(
         {error, inside_release},
-        opendsc_alarm_history_mount:check(<<"/srv/history/file">>, <<"/opt/release">>, Info)
+        necto_alarm_history_mount:check(<<"/srv/history/file">>, <<"/opt/release">>, Info)
     ).
 
 same_filesystem_siblings_are_distinct_test() ->
     Info = <<"10 1 8:1 / / rw - ext4 /dev/x rw\n">>,
     ?assertEqual(
-        ok, opendsc_alarm_history_mount:check(<<"/var/history">>, <<"/opt/release">>, Info)
+        ok, necto_alarm_history_mount:check(<<"/var/history">>, <<"/opt/release">>, Info)
     ),
     ?assertEqual(
-        ok, opendsc_alarm_history_mount:check(<<"/opt/release-old">>, <<"/opt/release">>, Info)
+        ok, necto_alarm_history_mount:check(<<"/opt/release-old">>, <<"/opt/release">>, Info)
     ).
 
 escaped_mount_paths_test() ->
@@ -48,7 +48,7 @@ escaped_mount_paths_test() ->
     >>,
     ?assertEqual(
         {error, inside_release},
-        opendsc_alarm_history_mount:check(<<"/srv/hist dir">>, <<"/opt/release">>, Info)
+        necto_alarm_history_mount:check(<<"/srv/hist dir">>, <<"/opt/release">>, Info)
     ).
 
 unrelated_network_namespace_mount_test() ->
@@ -57,15 +57,15 @@ unrelated_network_namespace_mount_test() ->
         "11 10 0:4 net:[4026533000] /run/netns/f8 rw - nsfs nsfs rw\n"
     >>,
     ?assertEqual(
-        ok, opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+        ok, necto_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
     ),
     ?assertEqual(
         {error, ambiguous_mount},
-        opendsc_alarm_history_mount:check(<<"/run/netns/f8">>, <<"/opt/release">>, Info)
+        necto_alarm_history_mount:check(<<"/run/netns/f8">>, <<"/opt/release">>, Info)
     ),
     ?assertEqual(
         {error, ambiguous_mount},
-        opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/run/netns">>, Info)
+        necto_alarm_history_mount:check(<<"/srv/history">>, <<"/run/netns">>, Info)
     ).
 
 unrelated_mount_namespace_mount_test() ->
@@ -74,17 +74,17 @@ unrelated_mount_namespace_mount_test() ->
         "11 10 0:5 mnt:[4026532749] /run/snapd/ns/lxd.mnt rw - nsfs nsfs rw\n"
     >>,
     ?assertEqual(
-        ok, opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+        ok, necto_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
     ),
     ?assertEqual(
         {error, ambiguous_mount},
-        opendsc_alarm_history_mount:check(
+        necto_alarm_history_mount:check(
             <<"/run/snapd/ns/lxd.mnt">>, <<"/opt/release">>, Info
         )
     ),
     ?assertEqual(
         {error, ambiguous_mount},
-        opendsc_alarm_history_mount:check(
+        necto_alarm_history_mount:check(
             <<"/srv/history">>, <<"/run/snapd/ns">>, Info
         )
     ).
@@ -94,7 +94,7 @@ ambiguous_or_malformed_topology_fails_closed_test() ->
         fun(Info) ->
             ?assertEqual(
                 {error, ambiguous_mount},
-                opendsc_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
+                necto_alarm_history_mount:check(<<"/srv/history">>, <<"/opt/release">>, Info)
             )
         end,
         [

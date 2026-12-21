@@ -5,7 +5,7 @@
 definitions() ->
     Definitions =
         case application:get_env(opendsc_catalogue_test, duplicate_source, platform) of
-            platform -> opendsc_log_events:definitions();
+            platform -> necto_log_events:definitions();
             diameter -> opendsc_diameter_events:definitions()
         end,
     #{events := [Event | _]} = Definitions,

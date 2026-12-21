@@ -7,20 +7,20 @@ generated_malformed_frames_and_json_test() ->
         fun(_) ->
             Size = rand:uniform(129) - 1,
             Bytes = list_to_binary([rand:uniform(256) - 1 || _ <- lists:seq(1, Size)]),
-            ?assertMatch({error, _}, opendsc_alarm_history_frame:decode(Bytes)),
-            ?assertEqual({error, invalid_record}, opendsc_alarm_history_codec:decode(Bytes))
+            ?assertMatch({error, _}, necto_alarm_history_frame:decode(Bytes)),
+            ?assertEqual({error, invalid_record}, necto_alarm_history_codec:decode(Bytes))
         end,
         lists:seq(1, 2000)
     ).
 
 all_single_byte_payload_mutations_fail_integrity_test() ->
     Payload = <<"{\"sequence\":12345}">>,
-    {ok, Frame} = opendsc_alarm_history_frame:encode(Payload),
+    {ok, Frame} = necto_alarm_history_frame:encode(Payload),
     lists:foreach(
         fun(Index) ->
             <<Before:Index/binary, Byte, After/binary>> = Frame,
             Mutated = <<Before/binary, (Byte bxor 1), After/binary>>,
-            ?assertEqual({error, corrupt}, opendsc_alarm_history_frame:decode(Mutated))
+            ?assertEqual({error, corrupt}, necto_alarm_history_frame:decode(Mutated))
         end,
         lists:seq(4, 4 + byte_size(Payload) - 1)
     ).
@@ -29,16 +29,16 @@ generated_oversized_and_truncated_frames_test() ->
     lists:foreach(
         fun(Size) ->
             ?assertEqual(
-                {error, record_too_large}, opendsc_alarm_history_frame:decode(<<Size:32>>)
+                {error, record_too_large}, necto_alarm_history_frame:decode(<<Size:32>>)
             )
         end,
         lists:seq(65537, 65792)
     ),
     lists:foreach(
         fun(Size) ->
-            {ok, Frame} = opendsc_alarm_history_frame:encode(binary:copy(<<"x">>, Size)),
+            {ok, Frame} = necto_alarm_history_frame:encode(binary:copy(<<"x">>, Size)),
             Prefix = binary:part(Frame, 0, byte_size(Frame) - 1),
-            ?assertEqual({error, truncated}, opendsc_alarm_history_frame:decode(Prefix))
+            ?assertEqual({error, truncated}, necto_alarm_history_frame:decode(Prefix))
         end,
         lists:seq(1, 256)
     ).
@@ -59,7 +59,7 @@ generated_invalid_header_test() ->
                 ok = file:write_file(Path, Header),
                 {ok, File} = file:open(Path, [read, raw, binary]),
                 try
-                    ?assertEqual({error, invalid_header}, opendsc_alarm_history_scan:scan(File, 1))
+                    ?assertEqual({error, invalid_header}, necto_alarm_history_scan:scan(File, 1))
                 after
                     ok = file:close(File)
                 end
@@ -75,9 +75,9 @@ generated_invalid_filters_test() ->
     lists:foreach(
         fun(_) ->
             Bytes = list_to_binary([rand:uniform(256) - 1 || _ <- lists:seq(1, 8)]),
-            ?assertNot(opendsc_alarm_query:valid_filters(#{Bytes => Bytes})),
-            ?assertNot(opendsc_alarm_query:valid_filters(#{type => Bytes})),
-            ?assertNot(opendsc_alarm_query:valid_filters(#{transition => Bytes}))
+            ?assertNot(necto_alarm_query:valid_filters(#{Bytes => Bytes})),
+            ?assertNot(necto_alarm_query:valid_filters(#{type => Bytes})),
+            ?assertNot(necto_alarm_query:valid_filters(#{transition => Bytes}))
         end,
         lists:seq(1, 1000)
     ).
@@ -89,11 +89,11 @@ generated_invalid_query_and_cursor_test() ->
             Options = #{from => 0, until => 10, limit => 1, N => ignored},
             ?assertEqual(
                 {error, invalid_query},
-                opendsc_alarm_history_page:query(undefined, Options, Key)
+                necto_alarm_history_page:query(undefined, Options, Key)
             ),
             ?assertEqual(
                 {error, invalid_query},
-                opendsc_alarm_history_page:query(
+                necto_alarm_history_page:query(
                     undefined, #{from => N, until => N, limit => 1}, Key
                 )
             )
@@ -119,7 +119,7 @@ generated_invalid_query_and_cursor_test() ->
                     Invalid = <<Payload/binary, (Byte bxor 1), Rest/binary>>,
                     ?assertEqual(
                         {error, invalid_query},
-                        opendsc_alarm_history_page:query(
+                        necto_alarm_history_page:query(
                             File, #{from => 0, until => 10, limit => 1, cursor => Invalid}, Key
                         )
                     )

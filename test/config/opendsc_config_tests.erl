@@ -5735,10 +5735,10 @@ with_test_audit(Fun) ->
             ]
         }
     ],
-    {ok, Audit} = opendsc_audit:start_link(#{
+    {ok, Audit} = necto_audit:start_link(#{
         write => fun(_, _, _) -> ok end,
         recover => fun(_) -> {ok, []} end,
-        sequence => opendsc_audit:sequence_test()
+        sequence => necto_audit:sequence_test()
     }),
     unlink(Audit),
     persistent_term:put({?MODULE, test_credentials}, {Token, Users}),
@@ -6048,13 +6048,13 @@ alarm_events(Type) ->
     ].
 
 with_alarm_unavailable(Fun) ->
-    Pid = whereis(opendsc_alarm),
+    Pid = whereis(necto_alarm),
     ?assert(is_pid(Pid)),
-    true = unregister(opendsc_alarm),
+    true = unregister(necto_alarm),
     try
         Fun()
     after
-        true = register(opendsc_alarm, Pid)
+        true = register(necto_alarm, Pid)
     end.
 
 wait_for_alarm_events(Type, Expected, Attempts) when Attempts > 0 ->

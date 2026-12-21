@@ -6,7 +6,7 @@ reconciliation_reconstructs_separate_high_mounts_test() ->
     with_owner(Sampler, fun(Store) ->
         ok = gen_server:call(Store, reconcile_markers),
         await_active(Store, 2),
-        Keys = lists:sort([Key || #{key := Key} <- opendsc_alarm_store:active()]),
+        Keys = lists:sort([Key || #{key := Key} <- necto_alarm_store:active()]),
         ?assertEqual(
             [
                 {disk_almost_full, {disk, <<"/f5-a">>}},
@@ -33,7 +33,7 @@ failed_discovery_retries_without_raising_test() ->
             {attempt, 1} -> ok
         after 3000 -> error(no_sample)
         end,
-        ?assertEqual([], opendsc_alarm_store:active()),
+        ?assertEqual([], necto_alarm_store:active()),
         receive
             {attempt, 2} -> ok
         after 3000 -> error(no_retry)
@@ -75,7 +75,7 @@ native_clear_invalidates_whole_disk_snapshot_test() ->
         after 3000 -> error(no_retry)
         end,
         await_discovery_done(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 event_manager_restart_discards_old_disk_snapshot_test() ->
@@ -104,14 +104,14 @@ event_manager_restart_discards_old_disk_snapshot_test() ->
         ok = supervisor:terminate_child(sasl_safe_sup, alarm_handler),
         {ok, New} = supervisor:restart_child(sasl_safe_sup, alarm_handler),
         ?assertNotEqual(Old, New),
-        ok = gen_event:add_handler(New, opendsc_alarm_handler, {mirror, Store}),
+        ok = gen_event:add_handler(New, necto_alarm_handler, {mirror, Store}),
         Worker ! release,
         receive
             {attempt, 2, _} -> ok
         after 3000 -> error(no_retry)
         end,
         await_discovery_done(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 pinned_linux_native_dedup_reconstruction_test_() ->
@@ -137,22 +137,22 @@ pinned_linux_native_dedup_reconstruction() ->
         _ = disksup:get_disk_data(),
         ?assertNot(lists:keymember(NativeId, 1, alarm_handler:get_alarms())),
         opendsc_alarm_disk_test_support:with_service(fun(Context) ->
-            {ok, Mounts} = opendsc_alarm_disk_snapshot:sample(5000, Context),
+            {ok, Mounts} = necto_alarm_disk_snapshot:sample(5000, Context),
             ?assert(lists:member(unicode:characters_to_binary(Mount), Mounts)),
-            {ok, Store} = opendsc_alarm_store:start_link(#{
+            {ok, Store} = necto_alarm_store:start_link(#{
                 alarm_history_limit => 100,
                 alarm_disk_clear_threshold => 0.0,
                 environment_disk_lock_context => Context,
                 environment_disk_discovery => true,
                 environment_retry_ms => 50
             }),
-            ok = gen_event:add_handler(alarm_handler, opendsc_alarm_handler, {mirror, Store}),
+            ok = gen_event:add_handler(alarm_handler, necto_alarm_handler, {mirror, Store}),
             try
                 ok = gen_server:call(Store, reconcile_markers),
                 await_key({disk_almost_full, {disk, unicode:characters_to_binary(Mount)}}, 300)
             after
                 gen_server:stop(Store),
-                ok = gen_event:delete_handler(alarm_handler, opendsc_alarm_handler, []),
+                ok = gen_event:delete_handler(alarm_handler, necto_alarm_handler, []),
                 clear_test_markers()
             end
         end)
@@ -167,7 +167,7 @@ pinned_linux_native_dedup_reconstruction() ->
 clear_test_markers() ->
     lists:foreach(
         fun
-            ({{opendsc_alarm, _, _} = Id, _}) ->
+            ({{necto_alarm, _, _} = Id, _}) ->
                 ok = gen_event:sync_notify(alarm_handler, {clear_alarm, Id});
             (_) ->
                 ok
@@ -178,7 +178,7 @@ clear_test_markers() ->
 await_key(_, 0) ->
     error(disk_not_reconstructed);
 await_key(Key, N) ->
-    case lists:any(fun(#{key := K}) -> K =:= Key end, opendsc_alarm_store:active()) of
+    case lists:any(fun(#{key := K}) -> K =:= Key end, necto_alarm_store:active()) of
         true ->
             ok;
         false ->
@@ -188,23 +188,23 @@ await_key(Key, N) ->
 
 with_owner(Sampler, Fun) ->
     {ok, _} = application:ensure_all_started(sasl),
-    {ok, Store} = opendsc_alarm_store:start_link(#{
+    {ok, Store} = necto_alarm_store:start_link(#{
         alarm_history_limit => 10,
         environment_sampler => Sampler,
         environment_disk_discovery => true,
         environment_retry_ms => 50
     }),
-    ok = gen_event:add_handler(alarm_handler, opendsc_alarm_handler, {mirror, Store}),
+    ok = gen_event:add_handler(alarm_handler, necto_alarm_handler, {mirror, Store}),
     try
         Fun(Store)
     after
         gen_server:stop(Store),
-        ok = gen_event:delete_handler(alarm_handler, opendsc_alarm_handler, []),
+        ok = gen_event:delete_handler(alarm_handler, necto_alarm_handler, []),
         lists:foreach(
             fun(Mount) ->
                 ok = gen_event:sync_notify(alarm_handler, {clear_alarm, {disk_almost_full, Mount}}),
                 ok = gen_event:sync_notify(alarm_handler, {
-                    clear_alarm, {opendsc_alarm, disk_almost_full, {disk, list_to_binary(Mount)}}
+                    clear_alarm, {necto_alarm, disk_almost_full, {disk, list_to_binary(Mount)}}
                 })
             end,
             ["/f5-a", "/f5-b"]
@@ -215,7 +215,7 @@ await_active(Store, Count) -> await_active(Store, Count, 100).
 await_active(_, _, 0) ->
     error(active_timeout);
 await_active(Store, Count, N) ->
-    case length(opendsc_alarm_store:active()) of
+    case length(necto_alarm_store:active()) of
         Count ->
             ok;
         _ ->

@@ -533,7 +533,7 @@ parameter_alarm_added_and_removed(Config) ->
     ?assertNot(parameter_alarm(<<"in">>)),
     ?assertEqual(
         {error, invalid_alarm},
-        opendsc_alarm:raise(
+        necto_alarm:raise(
             sctp_parameters_inconsistent,
             {peer, <<"in">>},
             warning,
@@ -673,7 +673,7 @@ parameter_alarm_store_restart(Config) ->
             Token, {apply, Before, inconsistent_document(In, Port, Users)}
         ),
         ?assert(parameter_alarm(<<"in">>)),
-        Store = whereis(opendsc_alarm_store),
+        Store = whereis(necto_alarm_store),
         Monitor = monitor(process, Store),
         exit(Store, kill),
         receive
@@ -689,13 +689,13 @@ parameter_alarm_store_restart(Config) ->
     end.
 
 without_alarm(Fun) ->
-    Pid = whereis(opendsc_alarm),
+    Pid = whereis(necto_alarm),
     ?assert(is_pid(Pid)),
-    true = unregister(opendsc_alarm),
+    true = unregister(necto_alarm),
     try
         Fun()
     after
-        true = register(opendsc_alarm, Pid)
+        true = register(necto_alarm, Pid)
     end.
 
 await_parameter_alarm(Expected, Deadline) ->
@@ -739,7 +739,7 @@ inconsistent_sets() ->
     #{<<"inconsistent">> => #{<<"path_max_retrans">> => 3, <<"assoc_max_retrans">> => 10}}.
 
 parameter_alarm(Id) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         {error, unavailable} ->
             unavailable;
         Alarms ->
@@ -1090,18 +1090,18 @@ start_test_audit_owner() ->
     Child = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(_, _, _) -> ok end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, Child),
+    {ok, _} = supervisor:start_child(necto_audit_sup, Child),
     ok.
 
 sctp_listener(Port) ->
@@ -2173,7 +2173,7 @@ watchdog_failure_reopen(Config) ->
         [Owner] = opendsc_registry:routing_owners(<<"out">>),
         ?assertMatch({ok, _}, opendsc_registry:path_context(Owner, Remote)),
         await_protocol_alarms(false, erlang:monotonic_time(millisecond) + 5000),
-        History = opendsc_alarm:history(100),
+        History = necto_alarm:history(100),
         ?assert(is_list(History)),
         lists:foreach(
             fun(Key) ->
@@ -2188,7 +2188,7 @@ watchdog_failure_reopen(Config) ->
     end).
 
 await_protocol_alarms(Expected, Deadline) ->
-    Alarms = opendsc_alarm:active(),
+    Alarms = necto_alarm:active(),
     ?assert(is_list(Alarms)),
     Keys = [{peer_down, {peer, <<"out">>}}, {realm_unreachable, {realm, <<"example.net">>}}],
     Matches = lists:all(
@@ -2671,7 +2671,7 @@ await_duplicate_alarm(Deadline) ->
                 (_) ->
                     false
             end,
-            opendsc_alarm:active()
+            necto_alarm:active()
         )
     of
         true ->
@@ -3093,7 +3093,7 @@ assert_no_peer_failure_alarms() ->
                 (_) ->
                     false
             end,
-            opendsc_alarm:active()
+            necto_alarm:active()
         )
     ).
 
@@ -3612,7 +3612,7 @@ await_json_event(Event, Deadline) ->
     end.
 
 path_alarm(Object) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         Alarms when is_list(Alarms) ->
             lists:any(
                 fun
@@ -3645,7 +3645,7 @@ await_path_alarm(Object, Expected, Deadline, Timeout) ->
     end.
 
 await_path_history(Object, Deadline) ->
-    Result = opendsc_alarm:history_query(#{
+    Result = necto_alarm:history_query(#{
         from => 0,
         until => 16#7FFFFFFFFFFFFFFF,
         limit => 100,

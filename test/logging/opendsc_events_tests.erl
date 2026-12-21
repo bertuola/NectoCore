@@ -5,9 +5,9 @@ event_registry_contract_test_() ->
     {timeout, 30, fun event_registry_contract/0}.
 
 event_registry_contract() ->
-    Definitions = opendsc_log_events:events(),
+    Definitions = necto_log_events:events(),
     Names = [maps:get(name, Definition) || Definition <- Definitions],
-    AllowedFields = opendsc_log_events:allowed_fields(),
+    AllowedFields = necto_log_events:allowed_fields(),
     ?assertEqual(expected_events(), Names),
     ?assertEqual(length(Names), length(lists:usort(Names))),
     lists:foreach(
@@ -31,49 +31,49 @@ event_registry_contract() ->
             ),
             ?assertEqual(
                 {ok, Definition},
-                opendsc_log_events:lookup(maps:get(name, Definition))
+                necto_log_events:lookup(maps:get(name, Definition))
             )
         end,
         Definitions
     ),
-    ?assertEqual(error, opendsc_log_events:lookup(<<"unknown.synthetic">>)),
+    ?assertEqual(error, necto_log_events:lookup(<<"unknown.synthetic">>)),
     ?assertEqual(
         lists:sort(source_event_names()),
         lists:sort(Names)
     ),
     ?assertEqual(
-        opendsc_log_events:common_fields(),
-        [Field || {Field, _Meaning} <- opendsc_log_events:common_field_definitions()]
+        necto_log_events:common_fields(),
+        [Field || {Field, _Meaning} <- necto_log_events:common_field_definitions()]
     ),
     ?assert(
         lists:all(
             fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0 end,
-            opendsc_log_events:common_field_definitions()
+            necto_log_events:common_field_definitions()
         )
     ),
     ?assert(
         lists:all(
             fun({Field, _Path, _Meaning, Sensitivity}) ->
-                opendsc_log_events:sensitivity(Field) =:= Sensitivity
+                necto_log_events:sensitivity(Field) =:= Sensitivity
             end,
-            opendsc_log_events:field_definitions()
+            necto_log_events:field_definitions()
         )
     ),
     ?assertEqual(
         [info, warning, warning, warning],
         [
-            opendsc_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => State})
+            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => State})
          || State <- [okay, suspect, down, reopened]
         ]
     ),
-    ?assertEqual(info, opendsc_log_events:level(<<"unknown.synthetic">>, #{})).
+    ?assertEqual(info, necto_log_events:level(<<"unknown.synthetic">>, #{})).
 
 capture_events_and_trace_correlation_are_allowlisted_test() ->
     Secret = <<"synthetic-capture-path-and-packet-secret">>,
     CaptureId = binary:copy(<<"a">>, 32),
     TraceId = binary:copy(<<"b">>, 32),
     SpanId = binary:copy(<<"c">>, 16),
-    Started = opendsc_log:event(<<"capture.started">>, #{
+    Started = necto_log:event(<<"capture.started">>, #{
         capture_id => CaptureId,
         peer_id => <<"configured-peer">>,
         masking_mode => masked,
@@ -99,12 +99,12 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
     ),
     lists:foreach(
         fun({Name, Fields, Expected}) ->
-            {ok, Definition} = opendsc_log_events:lookup(Name),
+            {ok, Definition} = necto_log_events:lookup(Name),
             ?assertEqual(
                 lists:sort(Expected),
                 lists:sort([Field || {Field, _} <- maps:get(fields, Definition)])
             ),
-            Event = opendsc_log:event(Name, Fields),
+            Event = necto_log:event(Name, Fields),
             ?assertEqual(
                 nomatch,
                 binary:match(term_to_binary(Event), Secret)
@@ -123,7 +123,7 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
             }
         ]
     ),
-    Invalid = opendsc_log:event(<<"capture.started">>, #{
+    Invalid = necto_log:event(<<"capture.started">>, #{
         capture_id => CaptureId,
         trace_id => binary:copy(<<"A">>, 32),
         span_id => <<0:128>>,
@@ -142,28 +142,28 @@ event_preservation_and_privacy_test() ->
         lists:foreach(
             fun(Definition) ->
                 Name = maps:get(name, Definition),
-                ok = opendsc_log:emit(
+                ok = necto_log:emit(
                     Name,
                     #{reason => tested, packet => Secret, session_id => Secret}
                 ),
                 {_Event, Bytes} = receive_log_event(Name),
                 ?assertEqual(nomatch, binary:match(Bytes, Secret))
             end,
-            opendsc_log_events:events()
+            necto_log_events:events()
         ),
         ?assertEqual(
             info,
-            opendsc_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => okay})
+            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => okay})
         ),
         ?assertEqual(
             warning,
-            opendsc_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => suspect})
+            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => suspect})
         )
     end).
 
 backend_event_privacy_test() ->
     Secret = <<"synthetic-backend-subscriber-secret">>,
-    Event = opendsc_log:event(<<"backend.failed">>, #{
+    Event = necto_log:event(<<"backend.failed">>, #{
         backend_id => <<"test-hss">>,
         application_id => 16777251,
         reason => backend_crashed,
@@ -191,8 +191,8 @@ management_event_fields_and_privacy_test() ->
     },
     lists:foreach(
         fun(Name) ->
-            {ok, _} = opendsc_log_events:lookup(Name),
-            Event = opendsc_log:event(Name, Fields#{
+            {ok, _} = necto_log_events:lookup(Name),
+            Event = necto_log:event(Name, Fields#{
                 token => Secret,
                 token_digest => Secret,
                 key => Secret,
@@ -204,7 +204,7 @@ management_event_fields_and_privacy_test() ->
                 role => Secret
             }),
             Bytes = iolist_to_binary(
-                opendsc_json_formatter:format(
+                necto_json_formatter:format(
                     #{level => info, msg => {report, Event}, meta => #{time => 0}}, #{}
                 )
             ),
@@ -216,7 +216,7 @@ management_event_fields_and_privacy_test() ->
         end,
         management_events()
     ),
-    ?assertEqual(warning, opendsc_log_events:level(<<"authorization.denied">>, #{})).
+    ?assertEqual(warning, necto_log_events:level(<<"authorization.denied">>, #{})).
 
 management_fields_do_not_bleed_into_other_events_test() ->
     Secret = <<"synthetic-reserved-management-secret">>,
@@ -226,7 +226,7 @@ management_fields_do_not_bleed_into_other_events_test() ->
     ]),
     lists:foreach(
         fun(Name) ->
-            Event = opendsc_log:event(Name, Fields),
+            Event = necto_log:event(Name, Fields),
             ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret))
         end,
         [<<"backend.failed">>, <<"diameter.integration.error">>, <<"unknown.synthetic">>]
@@ -234,45 +234,45 @@ management_fields_do_not_bleed_into_other_events_test() ->
 
 unknown_event_and_malformed_correlation_baseline_test() ->
     Secret = <<"synthetic-correlation-secret">>,
-    Event = opendsc_log:event(<<"unknown.synthetic">>, #{
+    Event = necto_log:event(<<"unknown.synthetic">>, #{
         trace_id => Secret,
         span_id => Secret,
         operation => Secret,
         payload => Secret
     }),
     ?assertEqual(<<"unknown.synthetic">>, maps:get(event, Event)),
-    ?assertEqual(info, opendsc_log:level(<<"unknown.synthetic">>, #{})),
-    ?assertEqual(warning, opendsc_log:level(<<"diameter.peer.watchdog">>, #{new_state => down})),
+    ?assertEqual(info, necto_log:level(<<"unknown.synthetic">>, #{})),
+    ?assertEqual(warning, necto_log:level(<<"diameter.peer.watchdog">>, #{new_state => down})),
     ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)).
 
 sealed_table_builder_legacy_owners_test() ->
-    Provider = opendsc_log_events:definitions(),
+    Provider = necto_log_events:definitions(),
     Empty = #{version => 1, sealed => true, owners => #{
         platform => #{events => []},
         diameter => #{events => []},
         ignored => #{events => [invalid]}
     }},
     ?assertMatch({ok, #{owners := #{platform := [], diameter := []}}},
-        opendsc_log:build_table(Empty)),
+        necto_log:build_table(Empty)),
     OnlyPlatform = Empty#{owners := #{platform => #{events => [Provider]}}},
-    ?assertEqual({error, {missing_owner, diameter}}, opendsc_log:build_table(OnlyPlatform)),
-    ?assertEqual({error, unsealed_catalogue}, opendsc_log:build_table(#{})),
+    ?assertEqual({error, {missing_owner, diameter}}, necto_log:build_table(OnlyPlatform)),
+    ?assertEqual({error, unsealed_catalogue}, necto_log:build_table(#{})),
     Invalid = Empty#{owners := #{
         platform => #{events => [Provider#{fields := invalid}]},
         diameter => #{events => []}
     }},
     ?assertEqual(
-        {error, {invalid_event_contribution, platform}}, opendsc_log:build_table(Invalid)
+        {error, {invalid_event_contribution, platform}}, necto_log:build_table(Invalid)
     ).
 
 management_identifier_bounds_test() ->
     lists:foreach(
         fun({Field, Valid, Invalid}) ->
-            Event = opendsc_log:event(<<"audit.intent">>, #{Field => Valid}),
+            Event = necto_log:event(<<"audit.intent">>, #{Field => Valid}),
             ?assertEqual(Valid, maps:get(Field, maps:get(details, Event))),
             lists:foreach(
                 fun(Value) ->
-                    Rejected = opendsc_log:event(<<"audit.intent">>, #{Field => Value}),
+                    Rejected = necto_log:event(<<"audit.intent">>, #{Field => Value}),
                     ?assertEqual(#{}, maps:get(details, Rejected))
                 end,
                 Invalid
@@ -306,7 +306,7 @@ management_malformed_fields_test_() ->
                         4 -> [Secret]
                     end,
                 Input = maps:from_list([{Field, Bad} || Field <- Fields]),
-                Event = opendsc_log:event(<<"audit.intent">>, Input),
+                Event = necto_log:event(<<"audit.intent">>, Input),
                 ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
                 ?assertEqual(#{}, maps:get(details, Event)),
                 ?assertEqual(null, maps:get(category, maps:get(reason, Event)))
@@ -328,8 +328,8 @@ screening_event_privacy_and_fields_test() ->
     Secret = <<"synthetic-sensitive-avp-value">>,
     lists:foreach(
         fun({Name, Fields, Expected}) ->
-            {ok, _} = opendsc_log_events:lookup(Name),
-            Event = opendsc_log:event(Name, Fields#{
+            {ok, _} = necto_log_events:lookup(Name),
+            Event = necto_log:event(Name, Fields#{
                 packet => Secret,
                 payload => Secret,
                 session_id => Secret,
@@ -385,15 +385,15 @@ screening_event_privacy_and_fields_test() ->
                 }}
         ]
     ),
-    ?assertEqual(debug, opendsc_log_events:level(<<"diameter.policy.modified">>, #{})),
-    Invalid = opendsc_log:event(<<"diameter.validation.failed">>, #{
+    ?assertEqual(debug, necto_log_events:level(<<"diameter.policy.modified">>, #{})),
+    Invalid = necto_log:event(<<"diameter.validation.failed">>, #{
         validation_stage => Secret, avp_code => Secret, avp_vendor_id => -1, result_code => Secret
     }),
     ?assertEqual(nomatch, binary:match(term_to_binary(Invalid), Secret)),
     ?assertEqual(#{}, maps:get(details, Invalid)),
     lists:foreach(
         fun({Name, Fields}) ->
-            Event = opendsc_log:event(Name, Fields),
+            Event = necto_log:event(Name, Fields),
             ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
             ?assertEqual(#{}, maps:get(details, Event))
         end,
@@ -412,26 +412,26 @@ sctp_parameter_event_contract_test() ->
     Fields = Params#{sctp_parameter_set => <<"default">>, path_count => 2},
     lists:foreach(
         fun(Name) ->
-            {ok, Definition} = opendsc_log_events:lookup(Name),
+            {ok, Definition} = necto_log_events:lookup(Name),
             ?assertEqual(
                 lists:sort(maps:keys(Fields)),
                 lists:sort([Key || {Key, _} <- maps:get(fields, Definition)])
             ),
-            Event = opendsc_log:event(Name, Fields),
+            Event = necto_log:event(Name, Fields),
             ?assertEqual(Fields, maps:get(details, Event))
         end,
         [<<"diameter.sctp.association_up">>, <<"diameter.sctp.parameters_inconsistent">>]
     ),
-    ?assertEqual(warning, opendsc_log_events:level(<<"diameter.sctp.association_down">>, #{})).
+    ?assertEqual(warning, necto_log_events:level(<<"diameter.sctp.association_down">>, #{})).
 
 configuration_event_fields_and_outcomes_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                {ok, Definition} = opendsc_log_events:lookup(Name),
+                {ok, Definition} = necto_log_events:lookup(Name),
                 Defined = [Field || {Field, _} <- maps:get(fields, Definition)],
                 ?assertEqual([], maps:keys(Fields) -- Defined),
-                ok = opendsc_log:emit(Name, Fields),
+                ok = necto_log:emit(Name, Fields),
                 {Event, _} = receive_log_event(Name),
                 maps:foreach(
                     fun(Field, Value) ->
@@ -444,7 +444,7 @@ configuration_event_fields_and_outcomes_test() ->
         ),
         lists:foreach(
             fun(Outcome) ->
-                ok = opendsc_log:emit(<<"config.apply_failed">>, #{
+                ok = necto_log:emit(<<"config.apply_failed">>, #{
                     version => 2,
                     phase => warm,
                     reason => transport_start_failed,
@@ -457,7 +457,7 @@ configuration_event_fields_and_outcomes_test() ->
         ),
         ?assertEqual(
             error,
-            opendsc_log_events:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
+            necto_log_events:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
         )
     end).
 
@@ -465,7 +465,7 @@ configuration_events_retain_only_valid_local_identities_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                ok = opendsc_log:emit(Name, Fields#{
+                ok = necto_log:emit(Name, Fields#{
                     origin_host => <<"dra.example.net">>, origin_realm => <<"example.net">>
                 }),
                 {Event, _} = receive_log_event(Name),
@@ -473,7 +473,7 @@ configuration_events_retain_only_valid_local_identities_test() ->
                 ?assertEqual(<<"example.net">>, event_field(origin_realm, Event)),
                 lists:foreach(
                     fun(Invalid) ->
-                        ok = opendsc_log:emit(Name, Fields#{
+                        ok = necto_log:emit(Name, Fields#{
                             origin_host => Invalid, origin_realm => Invalid
                         }),
                         {Rejected, _} = receive_log_event(Name),
@@ -510,22 +510,22 @@ required_lifecycle_event_contract_test() ->
             ]
         ]
     ),
-    ?assertEqual(info, opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => drained})),
+    ?assertEqual(info, necto_log_events:level(<<"node.drain_completed">>, #{outcome => drained})),
     ?assertEqual(
         warning,
-        opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => deadline_expired})
+        necto_log_events:level(<<"node.drain_completed">>, #{outcome => deadline_expired})
     ),
     ?assertEqual(
         error,
-        opendsc_log_events:level(<<"node.drain_completed">>, #{outcome => disconnect_failed})
+        necto_log_events:level(<<"node.drain_completed">>, #{outcome => disconnect_failed})
     ),
     ?assertEqual(
         info,
-        opendsc_log_events:level(<<"node.upgrade_completed">>, #{outcome => succeeded})
+        necto_log_events:level(<<"node.upgrade_completed">>, #{outcome => succeeded})
     ),
     ?assertEqual(
         error,
-        opendsc_log_events:level(<<"node.rollback_performed">>, #{outcome => failed})
+        necto_log_events:level(<<"node.rollback_performed">>, #{outcome => failed})
     ).
 
 lifecycle_event_values_are_bounded_test() ->
@@ -561,7 +561,7 @@ lifecycle_event_values_are_bounded_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                ok = opendsc_log:emit(Name, Fields),
+                ok = necto_log:emit(Name, Fields),
                 {Event, _Bytes} = receive_log_event(Name),
                 maps:foreach(
                     fun(Field, Value) ->
@@ -573,13 +573,13 @@ lifecycle_event_values_are_bounded_test() ->
             Cases
         ),
         Marker = <<"unbounded-lifecycle-value-secret-payload">>,
-        ok = opendsc_log:emit(<<"node.starting">>, #{phase => Marker, outcome => Marker}),
+        ok = necto_log:emit(<<"node.starting">>, #{phase => Marker, outcome => Marker}),
         {Event, Bytes} = receive_log_event(<<"node.starting">>),
         ?assertEqual(nomatch, binary:match(Bytes, Marker)),
         Details = maps:get(<<"details">>, Event),
         ?assertEqual(false, maps:is_key(<<"phase">>, Details)),
         ?assertEqual(false, maps:is_key(<<"outcome">>, Details)),
-        ok = opendsc_log:emit(<<"node.drain_completed">>, #{
+        ok = necto_log:emit(<<"node.drain_completed">>, #{
             phase => complete,
             outcome => unexpected
         }),
@@ -590,7 +590,7 @@ lifecycle_event_values_are_bounded_test() ->
             false,
             maps:is_key(<<"outcome">>, maps:get(<<"details">>, DrainEvent))
         ),
-        ok = opendsc_log:emit(<<"node.peer_disconnect_sent">>, #{
+        ok = necto_log:emit(<<"node.peer_disconnect_sent">>, #{
             phase => disconnecting,
             outcome => sent,
             disconnect_cause => 3
@@ -600,7 +600,7 @@ lifecycle_event_values_are_bounded_test() ->
     end).
 
 lookup_event(Name) ->
-    {ok, Definition} = opendsc_log_events:lookup(Name),
+    {ok, Definition} = necto_log_events:lookup(Name),
     Definition.
 
 configuration_events_reject_unbounded_fields_test() ->
@@ -622,7 +622,7 @@ configuration_events_reject_unbounded_fields_test() ->
             fun({Name, Fields}) ->
                 lists:foreach(
                     fun(Probe) ->
-                        ok = opendsc_log:emit(Name, maps:merge(Fields, Probe)),
+                        ok = necto_log:emit(Name, maps:merge(Fields, Probe)),
                         {_Event, Bytes} = receive_log_event(Name),
                         ?assertEqual(nomatch, binary:match(Bytes, Marker), {Name, maps:keys(Probe)})
                     end,
@@ -687,7 +687,7 @@ event_field(Field, Event) ->
     lists:foldl(
         fun(Key, Object) -> maps:get(Key, Object) end,
         Event,
-        binary:split(opendsc_log_events:field_path(Field), <<".">>, [global])
+        binary:split(necto_log_events:field_path(Field), <<".">>, [global])
     ).
 
 json_value(Value) when is_boolean(Value) -> Value;

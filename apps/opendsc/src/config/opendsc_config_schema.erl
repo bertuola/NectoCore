@@ -819,7 +819,7 @@ schema() ->
                 required,
                 <<"Private absolute directory outside release artifacts; no NUL">>,
                 [
-                    opendsc_audit,
+                    necto_audit,
                     opendsc_backup,
                     opendsc_config,
                     opendsc_config_migration,
@@ -925,7 +925,7 @@ schema() ->
                 none,
                 optional,
                 <<"HTTPS collector endpoint without userinfo or fragment; requires a secret reference">>,
-                [opendsc_trace]
+                [necto_trace]
             )
         ),
         manager_reader(
@@ -935,7 +935,7 @@ schema() ->
                 none,
                 optional,
                 <<"Uppercase environment-variable reference required with otlp_endpoint; reference only, not secret value">>,
-                [opendsc_trace]
+                [necto_trace]
             )
         ),
         manager_reader(
@@ -1072,7 +1072,7 @@ schema() ->
             <<"ms">>,
             5000,
             <<"100 through 300000">>,
-            [opendsc_audit]
+            [necto_audit]
         ),
         bootstrap_schema(
             alarm_startup_grace_ms,
@@ -1080,7 +1080,7 @@ schema() ->
             <<"ms">>,
             60000,
             <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
+            [necto_alarm_conditions, opendsc_config]
         ),
         bootstrap_schema(
             alarm_raise_debounce_ms,
@@ -1088,7 +1088,7 @@ schema() ->
             <<"ms">>,
             30000,
             <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
+            [necto_alarm_conditions, opendsc_config]
         ),
         bootstrap_schema(
             alarm_clear_debounce_ms,
@@ -1096,7 +1096,7 @@ schema() ->
             <<"ms">>,
             30000,
             <<"0 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
+            [necto_alarm_conditions, opendsc_config]
         ),
         bootstrap_schema(
             alarm_duplicate_quiet_ms,
@@ -1104,7 +1104,7 @@ schema() ->
             <<"ms">>,
             300000,
             <<"1 through 86400000">>,
-            [opendsc_alarm_conditions, opendsc_config]
+            [necto_alarm_conditions, opendsc_config]
         ),
         bootstrap_schema(
             alarm_history_limit,
@@ -1112,7 +1112,7 @@ schema() ->
             none,
             1000,
             <<"1 through 100000">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+            [necto_alarm_store, necto_alarm_sup, opendsc_config]
         ),
         bootstrap_schema(
             alarm_history_disk_limit,
@@ -1120,7 +1120,7 @@ schema() ->
             none,
             100000,
             <<"1 through 1000000 and at least alarm_history_limit">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+            [necto_alarm_store, necto_alarm_sup, opendsc_config]
         ),
         bootstrap_schema(
             alarm_history_path,
@@ -1128,7 +1128,7 @@ schema() ->
             none,
             required,
             <<"Private Linux path outside the release">>,
-            [opendsc_alarm_store, opendsc_alarm_sup, opendsc_config]
+            [necto_alarm_store, necto_alarm_sup, opendsc_config]
         ),
         bootstrap_schema(
             alarm_memory_clear_threshold,
@@ -1136,7 +1136,7 @@ schema() ->
             none,
             0.6,
             <<"0 through 1 and less than the os_mon raise threshold">>,
-            [opendsc_alarm_store, opendsc_config]
+            [necto_alarm_store, opendsc_config]
         ),
         bootstrap_schema(
             alarm_disk_clear_threshold,
@@ -1144,7 +1144,7 @@ schema() ->
             none,
             0.7,
             <<"0 through 1 and less than the os_mon raise threshold">>,
-            [opendsc_alarm_store, opendsc_config]
+            [necto_alarm_store, opendsc_config]
         ),
         peer_schema(
             <<"peers[].id">>,
@@ -1153,8 +1153,8 @@ schema() ->
             required,
             <<"At most 4096 bytes without NUL; unique within the file; duplicates and unknown fields reject the complete document">>,
             [
-                opendsc_alarm_store,
-                opendsc_alarm_sup,
+                necto_alarm_store,
+                necto_alarm_sup,
                 opendsc_capture,
                 opendsc_config,
                 opendsc_registry,
@@ -1280,7 +1280,7 @@ schema() ->
                 none,
                 <<"SCTP only; one or two distinct addresses of one family; exclusive with address; count must equal local_addresses">>,
                 [
-                    opendsc_alarm_store,
+                    necto_alarm_store,
                     opendsc_config,
                     opendsc_registry,
                     opendsc_sctp_transport,
@@ -1306,7 +1306,7 @@ schema() ->
                 tcp,
                 <<"tcp or sctp">>,
                 [
-                    opendsc_alarm_store,
+                    necto_alarm_store,
                     opendsc_capture,
                     opendsc_config,
                     opendsc_config_store,
@@ -1384,8 +1384,8 @@ schema() ->
             [],
             <<"Optional array; non-array fails whole-file validation">>,
             [
-                opendsc_alarm_conditions,
-                opendsc_alarm_sup,
+                necto_alarm_conditions,
+                necto_alarm_sup,
                 opendsc_config,
                 opendsc_diameter_cb,
                 opendsc_registry,
@@ -1409,8 +1409,8 @@ schema() ->
             required,
             <<"Case-insensitive realm key; same Application-Id may have distinct ordered match expressions">>,
             [
-                opendsc_alarm_conditions,
-                opendsc_alarm_sup,
+                necto_alarm_conditions,
+                necto_alarm_sup,
                 opendsc_config,
                 opendsc_registry,
                 opendsc_routing,
@@ -1424,7 +1424,7 @@ schema() ->
             optional,
             <<"Legacy alternative to peers; exact id of a retained valid peer">>,
             [
-                opendsc_alarm_conditions,
+                necto_alarm_conditions,
                 opendsc_config,
                 opendsc_diameter_cb,
                 opendsc_registry,
@@ -1455,7 +1455,7 @@ schema() ->
             required_with_peer_id_alternative,
             <<"Nonempty; at most four named-route candidates; unique exact retained peer IDs">>,
             [
-                opendsc_alarm_conditions,
+                necto_alarm_conditions,
                 opendsc_config,
                 opendsc_diameter_cb,
                 opendsc_registry,
@@ -2780,7 +2780,7 @@ state_directory(Value) ->
 
 protected_path(Value, Setting) ->
     ensure(
-        opendsc_alarm_history_path:validate_syntax(Value) =:= ok, Setting, invalid_path
+        necto_alarm_history_path:validate_syntax(Value) =:= ok, Setting, invalid_path
     ),
     Directory = filename:split(unicode:characters_to_binary(Value)),
     ApplicationRoot = code:lib_dir(opendsc),
@@ -2859,7 +2859,7 @@ alarm_history(Input, ReleaseRoot) ->
                 error ->
                     history_config_error(missing_field);
                 {ok, Path} ->
-                    case opendsc_alarm_history_path:validate(Path, ReleaseRoot) of
+                    case necto_alarm_history_path:validate(Path, ReleaseRoot) of
                         ok ->
                             {ok, #{
                                 alarm_history_path => Path,

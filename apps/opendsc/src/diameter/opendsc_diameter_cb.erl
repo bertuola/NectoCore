@@ -238,7 +238,7 @@ handle_answer(_, _, _, _) -> {error, requests_disabled}.
 handle_error(Reason, _, _, _) -> {error, Reason}.
 -doc "Diameter handle_request/3 callback: reject application requests with 3002, preserve mandatory protocol errors and proxy AVPs, and emit only a payload-free rejection event. Introduced in 0.1.0.".
 handle_request(#diameter_packet{} = Packet, Service, {Owner, _Caps} = Peer) ->
-    opendsc_trace:with_span(
+    necto_trace:with_span(
         <<"opendsc.request">>,
         trace_root_attributes(Owner, Packet),
         fun(_) -> handle_unrouted_request(Packet, Service, Peer) end
@@ -651,7 +651,7 @@ doic_report_event(Owner, Context, Outcome, Reason) ->
     end.
 
 doic_boundary_error(Reason) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
 
 doic_boundary_error(Reason, Owner, Context) ->
     Fields =
@@ -660,11 +660,11 @@ doic_boundary_error(Reason, Owner, Context) ->
                 selected := {Owner, PeerId},
                 doic_peer_context := {Owner, PeerId, PeerContext}
             } when is_map(PeerContext) ->
-                maps:with([transport_protocol | opendsc_log:common_fields()], PeerContext);
+                maps:with([transport_protocol | necto_log:common_fields()], PeerContext);
             _ ->
                 #{}
         end,
-    opendsc_log:emit(<<"diameter.integration.error">>, Fields#{reason => Reason}).
+    necto_log:emit(<<"diameter.integration.error">>, Fields#{reason => Reason}).
 
 -doc "Return a call failure to the ingress adapter. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _) -> {error, Reason}.
@@ -767,7 +767,7 @@ bounded_topology_reason(_) -> resolution_failed.
 
 report_topology_failure(Packet, Owner, Reason) ->
     SafeReason = bounded_topology_reason(Reason),
-    _ = opendsc_log:emit(<<"topology.pseudonym_unresolvable">>, #{
+    _ = necto_log:emit(<<"topology.pseudonym_unresolvable">>, #{
         partner_id => partner_id(Owner),
         application_id => packet_application_id(Packet),
         avp_category => host_identity,
@@ -777,7 +777,7 @@ report_topology_failure(Packet, Owner, Reason) ->
         resolution_failed ->
             ok;
         _ ->
-            _ = opendsc_pseudonym_health:observe(
+            _ = necto_pseudonym_health:observe(
                 partner_id(Owner), atom_to_binary(SafeReason, utf8)
             ),
             ok
@@ -803,7 +803,7 @@ handle_request(
         } = Caps},
     CallbackState
 ) ->
-    opendsc_trace:with_span(
+    necto_trace:with_span(
         <<"opendsc.request">>,
         trace_root_attributes(Owner, Packet),
         fun(_) ->
@@ -868,7 +868,7 @@ handle_routed_request(
                             ok = opendsc_lifecycle:complete_request(RequestRef, error),
                             request_answer(Packet, Caps, 3002, Owner);
                         {error, _Reason} ->
-                            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                            necto_log:emit(<<"diameter.integration.error">>, #{
                                 reason => shutdown_failed
                             }),
                             request_answer(Packet, Caps, 3002, Owner)
@@ -915,7 +915,7 @@ metric_dimensions_snapshot(Owner, ApplicationId, CommandCode) ->
             case maps:find(ApplicationId, Modules) of
                 {ok, #{alias := Application, dictionary := Dictionary}} ->
                     Command = metric_command(Dictionary, CommandCode),
-                    opendsc_metrics:normalize_dimensions(
+                    necto_metrics:normalize_dimensions(
                         #{peer_id => PeerId, application => Application, command => Command},
                         #{
                             peer_ids => [maps:get(id, Peer) || Peer <- Peers],
@@ -927,14 +927,14 @@ metric_dimensions_snapshot(Owner, ApplicationId, CommandCode) ->
                         }
                     );
                 error ->
-                    opendsc_metrics:normalize_dimensions(#{}, Unknown)
+                    necto_metrics:normalize_dimensions(#{}, Unknown)
             end;
         _ ->
-            opendsc_metrics:normalize_dimensions(#{}, Unknown)
+            necto_metrics:normalize_dimensions(#{}, Unknown)
     end.
 
 unknown_metric_dimensions() ->
-    opendsc_metrics:normalize_dimensions(#{}, #{
+    necto_metrics:normalize_dimensions(#{}, #{
         peer_ids => [],
         applications => [],
         commands => []
@@ -953,7 +953,7 @@ metric_command(Dictionary, CommandCode) ->
 emit_answer_metrics(discard, _Dimensions, _Started) ->
     ok;
 emit_answer_metrics(Result, Dimensions, Started) ->
-    ResultClass = opendsc_metrics:result_code_class(metric_result_code(Result)),
+    ResultClass = necto_metrics:result_code_class(metric_result_code(Result)),
     Tags = Dimensions#{result_code_class => ResultClass},
     telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
     Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,
@@ -1003,7 +1003,7 @@ handle_admitted_request(
     NodeType = request_node_type(Packet, Owner, Captured),
     ValidationMode = request_validation_mode(Packet, Owner, Captured),
     Role = request_validation_role(Packet, H, Captured),
-    Validation = opendsc_trace:with_span(
+    Validation = necto_trace:with_span(
         <<"opendsc.validation">>,
         #{<<"stage">> => validation},
         fun(_) -> validate_application_request(Packet, H, NodeType, Captured, Role) end
@@ -1164,7 +1164,7 @@ handle_validated_request(
                             {Plan, Revisions, Roles, PartnerPolicies, Peers, Backends} = Captured,
                             case ingress_allowed(Owner, Revisions) of
                                 true ->
-                                    opendsc_trace:with_span(
+                                    necto_trace:with_span(
                                         <<"opendsc.route">>,
                                         #{<<"stage">> => route},
                                         fun(_) ->
@@ -1490,7 +1490,7 @@ route_request(
                     screened ->
                         allow;
                     check_screening ->
-                        opendsc_trace:with_span(
+                        necto_trace:with_span(
                             <<"opendsc.screening">>,
                             #{<<"stage">> => screening},
                             fun(_) ->
@@ -1584,7 +1584,7 @@ route_screened_request(
         )
     of
         {ok, Backend} ->
-            opendsc_trace:with_span(
+            necto_trace:with_span(
                 <<"opendsc.backend">>,
                 #{<<"stage">> => backend},
                 fun(_) ->
@@ -1620,7 +1620,7 @@ route_screened_request(
                     Attempts1 = restrict_sh_pnr_targets(
                         Attempts, Envelope, H, Routes, Peers
                     ),
-                    {Eligible, Denied} = opendsc_trace:with_span(
+                    {Eligible, Denied} = necto_trace:with_span(
                         <<"opendsc.screening">>,
                         #{<<"stage">> => screening},
                         fun(_) ->
@@ -2092,7 +2092,7 @@ record_backend_health_failure(Backend, Failure) ->
         ok ->
             ok;
         {error, Reason} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => alarm_transition_failed
             }),
             _ = Reason,
@@ -2100,7 +2100,7 @@ record_backend_health_failure(Backend, Failure) ->
     end.
 
 emit_backend_event(Backend, Name, Fields) ->
-    opendsc_log:emit(Name, Fields#{backend_id => maps:get(id, Backend)}).
+    necto_log:emit(Name, Fields#{backend_id => maps:get(id, Backend)}).
 
 result_class({answer, _}) ->
     complete_answer;
@@ -2555,7 +2555,7 @@ attempt(Service, Request, [Pool | Rest], Context0, Tried, First, Trigger) ->
                     {_, opendsc_cx_r19, false} -> Request;
                     _ -> mark_retry(Request)
                 end,
-            Result0 = opendsc_trace:with_span(
+            Result0 = necto_trace:with_span(
                 <<"opendsc.relay.attempt">>,
                 #{
                     <<"stage">> => relay_attempt,
@@ -2577,7 +2577,7 @@ attempt(Service, Request, [Pool | Rest], Context0, Tried, First, Trigger) ->
                     end
                 end
             ),
-            Result = opendsc_trace:with_span(
+            Result = necto_trace:with_span(
                 <<"opendsc.proxy">>,
                 #{<<"stage">> => proxy},
                 fun(_) -> validate_doic_aware_answer(Result0, C, Request) end
@@ -2985,9 +2985,9 @@ attempt_timeout(Pool, Context) ->
 
 diameter_call(Service, Request, Peer, Context, Timeout, RequestRef) ->
     Parent = self(),
-    TraceContext = opendsc_trace:current_context(),
+    TraceContext = necto_trace:current_context(),
     {Pid, Monitor} = spawn_monitor(fun() ->
-        opendsc_trace:with_context(TraceContext, fun() ->
+        necto_trace:with_context(TraceContext, fun() ->
             CallbackContext = Context#{trace_context => TraceContext},
             Extra =
                 case maps:get(hosted_service, CallbackContext, false) of
@@ -3008,7 +3008,7 @@ diameter_call(Service, Request, Peer, Context, Timeout, RequestRef) ->
     await_diameter_call(Pid, Monitor, RequestRef, Deadline).
 
 with_callback_trace(#{trace_context := TraceContext}, Fun) ->
-    opendsc_trace:with_context(TraceContext, Fun);
+    necto_trace:with_context(TraceContext, Fun);
 with_callback_trace(_Context, Fun) ->
     Fun().
 
@@ -3215,7 +3215,7 @@ registry_capture_peer_id(Owner) ->
         _ -> undefined
     catch
         exit:_Reason ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => capture_peer_lookup_failed
             }),
             undefined

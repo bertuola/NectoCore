@@ -4,25 +4,25 @@
 bounded_command_results_test() ->
     ?assertEqual(
         {ok, <<"fixture\n">>},
-        opendsc_audit_command:run_test("/usr/bin/printf", ["fixture\\n"], deadline(1000))
+        necto_audit_command:run_test("/usr/bin/printf", ["fixture\\n"], deadline(1000))
     ),
     ?assertEqual(
         {error, audit_failure},
-        opendsc_audit_command:run_test("/usr/bin/false", [], deadline(1000))
+        necto_audit_command:run_test("/usr/bin/false", [], deadline(1000))
     ),
     ?assertEqual(
         {error, audit_timeout},
-        opendsc_audit_command:run_test("/usr/bin/sleep", ["0.5"], deadline(100))
+        necto_audit_command:run_test("/usr/bin/sleep", ["0.5"], deadline(100))
     ),
     ?assertEqual(
         {error, audit_timeout},
-        opendsc_audit_command:run_test("/usr/bin/true", [], deadline(-1))
+        necto_audit_command:run_test("/usr/bin/true", [], deadline(-1))
     ).
 
 oversized_output_is_not_a_partial_success_test() ->
     ?assertEqual(
         {error, audit_output_too_large},
-        opendsc_audit_command:run_test(
+        necto_audit_command:run_test(
             "/usr/bin/head", ["-c", "1048577", "/dev/zero"], deadline(1000)
         )
     ).
@@ -32,14 +32,14 @@ invalid_deadlines_and_arguments_test() ->
         fun(Deadline) ->
             ?assertEqual(
                 {error, invalid_request},
-                opendsc_audit_command:run_test("/usr/bin/true", [], Deadline)
+                necto_audit_command:run_test("/usr/bin/true", [], Deadline)
             )
         end,
         [undefined, infinity, deadline(400000)]
     ),
     ?assertEqual(
         {error, invalid_request},
-        opendsc_audit_command:query(["--vacuum-size=1"], deadline(1000))
+        necto_audit_command:query(["--vacuum-size=1"], deadline(1000))
     ).
 
 deadline(Wait) ->
@@ -48,12 +48,12 @@ deadline(Wait) ->
 query_requires_exact_safe_scope_and_bounds_test() ->
     Args = args(),
     ?assertEqual(
-        {error, audit_timeout}, opendsc_audit_command:query(Args, deadline(-1))
+        {error, audit_timeout}, necto_audit_command:query(Args, deadline(-1))
     ),
     lists:foreach(
         fun(Bad) ->
             ?assertEqual(
-                {error, invalid_request}, opendsc_audit_command:query(Bad, deadline(-1))
+                {error, invalid_request}, necto_audit_command:query(Bad, deadline(-1))
             )
         end,
         [
@@ -94,7 +94,7 @@ malformed_query_options_are_rejected_without_execution_test() ->
             Prefix = lists:nth(rand:uniform(length(Prefixes)), Prefixes),
             Raw = [rand:uniform(256) - 1 || _ <- lists:seq(1, rand:uniform(64))],
             Base = [Arg || Arg <- args(), not lists:prefix(Prefix, Arg)],
-            Result = opendsc_audit_command:query([Prefix ++ Raw | Base], Expired),
+            Result = necto_audit_command:query([Prefix ++ Raw | Base], Expired),
             ?assert(lists:member(Result, [{error, invalid_request}, {error, audit_timeout}]))
         end,
         lists:seq(1, 1000)

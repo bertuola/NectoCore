@@ -289,7 +289,7 @@ capture_configuration() ->
     end.
 
 report_configuration_failure() ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{
+    necto_log:emit(<<"diameter.integration.error">>, #{
         reason => capture_configuration_failed
     }).
 
@@ -483,7 +483,7 @@ start_files(PeerId, OwnerId, Mode, DurationMs, Peer, State) ->
                 ok ->
                     Timer = erlang:send_after(DurationMs, self(), {expire, CaptureId}),
                     Active = Capture#{bytes_written := byte_size(Header), timer := Timer},
-                    _ = opendsc_log:emit(<<"capture.started">>, #{
+                    _ = necto_log:emit(<<"capture.started">>, #{
                         capture_id => CaptureId,
                         peer_id => PeerId,
                         masking_mode => Mode,
@@ -657,7 +657,7 @@ finish_capture(Capture, Reason, State) ->
     case write_sidecar(Completed, Sidecar, State) of
         ok ->
             _ = persistent_term:erase({?MODULE, active_peer}),
-            _ = opendsc_log:emit(<<"capture.stopped">>, #{
+            _ = necto_log:emit(<<"capture.stopped">>, #{
                 capture_id => maps:get(capture_id, Capture),
                 peer_id => maps:get(peer_id, Capture),
                 reason => Reason
@@ -917,13 +917,13 @@ delete_if_present(Path) ->
     end.
 
 emit_deleted(CaptureId, Reason, true) ->
-    _ = opendsc_log:emit(<<"capture.deleted">>, #{
+    _ = necto_log:emit(<<"capture.deleted">>, #{
         capture_id => CaptureId,
         reason => Reason
     }),
     ok;
 emit_deleted(CaptureId, Reason, false) ->
-    _ = opendsc_log:emit(<<"capture.deleted">>, #{
+    _ = necto_log:emit(<<"capture.deleted">>, #{
         capture_id => CaptureId,
         reason => {delete_failed, Reason}
     }),

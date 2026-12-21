@@ -842,7 +842,7 @@ child_case(seeded_administrator_authenticates, Fixture) ->
     ),
     {ok, Actor} = opendsc_config:authenticate(Token),
     ?assertMatch(#{user_id := <<"admin">>, token_id := <<"seed">>, role := administrator}, Actor),
-    ?assertEqual(undefined, whereis(opendsc_audit)),
+    ?assertEqual(undefined, whereis(necto_audit)),
     Before = snapshot(),
     Ref = listener_ref(maps:get(ports, Fixture), b),
     Primary = bytes(maps:get(diameter_file, Fixture)),
@@ -893,19 +893,19 @@ child_case(audit_owner_does_not_authorize_direct_mutation, Fixture) ->
     AuditChild = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(_, _, _) -> ok end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, Audit} = supervisor:start_child(opendsc_audit_sup, AuditChild),
-    ?assertEqual(Audit, whereis(opendsc_audit)),
+    {ok, Audit} = supervisor:start_child(necto_audit_sup, AuditChild),
+    ?assertEqual(Audit, whereis(necto_audit)),
     Operation = {set_peer_enabled, <<"in">>, false},
     ?assertMatch({error, _}, opendsc_config:apply(Version, Seed)),
     ?assertMatch({error, _}, opendsc_config:update(Version, Operation, Actor)),
@@ -922,7 +922,7 @@ child_case(audit_owner_does_not_authorize_direct_mutation, Fixture) ->
     },
     ?assertMatch(
         {audited, {error, _}, _},
-        opendsc_audit:execute(
+        necto_audit:execute(
             Context,
             fun() ->
                 {opendsc_config:update(Version, Operation, Actor), denied, Version}
@@ -959,18 +959,18 @@ child_case(local_apply_requires_synchronized_audit, Fixture) ->
     AuditChild = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => Write,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    {ok, _} = supervisor:start_child(necto_audit_sup, AuditChild),
     ?assert(erlang:function_exported(opendsc_config, command, 2)),
     ?assertMatch(
         {ok, #{outcome := applied, version := New}} when New =:= Version + 1,
@@ -1021,21 +1021,21 @@ child_case(local_credential_change_preserves_final_administrator, Fixture) ->
     AuditChild = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(Name, Fields, _) ->
                         Parent ! {audit_write, Name, Fields},
                         ok
                     end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    {ok, _} = supervisor:start_child(necto_audit_sup, AuditChild),
     ?assert(erlang:function_exported(opendsc_config, command, 2)),
     Rejected = opendsc_config:command(
         Token, {update, Version, {revoke_token, <<"seed">>}}
@@ -2725,7 +2725,7 @@ child_case(warm_condition_membership, Fixture) ->
         await(fun() ->
             condition_alarm(peer_down, Peer) andalso condition_alarm(realm_unreachable, Realm)
         end),
-        Store = whereis(opendsc_alarm_store),
+        Store = whereis(necto_alarm_store),
         Monitor = erlang:monitor(process, Store),
         exit(Store, kill),
         receive
@@ -2734,8 +2734,8 @@ child_case(warm_condition_membership, Fixture) ->
             error(alarm_store_did_not_stop)
         end,
         await(fun() ->
-            NewStore = whereis(opendsc_alarm_store),
-            is_pid(NewStore) andalso NewStore =/= Store andalso is_pid(whereis(opendsc_alarm))
+            NewStore = whereis(necto_alarm_store),
+            is_pid(NewStore) andalso NewStore =/= Store andalso is_pid(whereis(necto_alarm))
         end),
         await(fun() ->
             condition_alarm(peer_down, Peer) andalso condition_alarm(realm_unreachable, Realm)
@@ -2759,10 +2759,10 @@ child_case(warm_condition_membership, Fixture) ->
                     not condition_alarm(duplicate_peer_connection, Peer) andalso
                     not condition_alarm(realm_unreachable, Realm)
             end),
-            ?assertEqual({error, invalid_alarm}, opendsc_alarm:raise(peer_down, Peer, major, #{})),
+            ?assertEqual({error, invalid_alarm}, necto_alarm:raise(peer_down, Peer, major, #{})),
             ?assertEqual(
                 {error, invalid_alarm},
-                opendsc_alarm:raise(realm_unreachable, Realm, critical, #{})
+                necto_alarm:raise(realm_unreachable, Realm, critical, #{})
             )
         end),
         relay(A, B)
@@ -2854,8 +2854,8 @@ child_case(warm_condition_hot_route, Fixture) ->
 child_case(warm_condition_retry, Fixture) ->
     with_runtime(Fixture, alarm_test_settings(), fun(_Ports, Before, A, B) ->
         Peer = {peer, <<"c">>},
-        Alarm = whereis(opendsc_alarm),
-        true = unregister(opendsc_alarm),
+        Alarm = whereis(necto_alarm),
+        true = unregister(necto_alarm),
         try
             {ok, #{version := Added}} = test_apply(
                 maps:get(version, Before), document([a, b, c])
@@ -2864,7 +2864,7 @@ child_case(warm_condition_retry, Fixture) ->
             {ok, _} = test_apply(Added, document([a, b])),
             ok = opendsc_registry:service_event(condition_barrier)
         after
-            true = register(opendsc_alarm, Alarm)
+            true = register(necto_alarm, Alarm)
         end,
         timer:sleep(1300),
         ?assertNot(condition_alarm(peer_down, Peer)),
@@ -2873,12 +2873,12 @@ child_case(warm_condition_retry, Fixture) ->
         ),
         await(fun() -> condition_alarm(peer_down, Peer) end),
         _ = logs(),
-        true = unregister(opendsc_alarm),
+        true = unregister(necto_alarm),
         try
             {ok, _} = test_apply(AddedAgain, document([a, b])),
             await_condition_delivery_failure(now_ms() + 3000)
         after
-            true = register(opendsc_alarm, Alarm)
+            true = register(necto_alarm, Alarm)
         end,
         await(fun() -> not condition_alarm(peer_down, Peer) end),
         relay(A, B)
@@ -3893,14 +3893,14 @@ child_case(capture_supervised_restart, Fixture) ->
 child_case(audit_supervisor_restarts_runtime, Fixture) ->
     with_runtime(Fixture, fun(Ports, _Before, A, B) ->
         Config = whereis(opendsc_config),
-        Audit = whereis(opendsc_audit_sup),
+        Audit = whereis(necto_audit_sup),
         Service = whereis(opendsc_service),
         Capture = whereis(opendsc_capture),
         exit(Audit, kill),
         dpr(A),
         dpr(B),
         await(fun() ->
-            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+            is_pid(whereis(necto_audit_sup)) andalso whereis(necto_audit_sup) =/= Audit andalso
                 is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
                 is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
         end),
@@ -3913,19 +3913,19 @@ child_case(audit_supervisor_restarts_runtime, Fixture) ->
     end);
 child_case(audit_owner_restarts_runtime, Fixture) ->
     with_runtime(Fixture, fun(Ports, _Before, A, B) ->
-        ok = supervisor:terminate_child(opendsc_audit_sup, audit),
+        ok = supervisor:terminate_child(necto_audit_sup, audit),
         ok = start_fixture_audit(permanent),
         Config = whereis(opendsc_config),
-        Audit = whereis(opendsc_audit_sup),
+        Audit = whereis(necto_audit_sup),
         Service = whereis(opendsc_service),
         Capture = whereis(opendsc_capture),
-        Owner = whereis(opendsc_audit),
+        Owner = whereis(necto_audit),
         true = is_pid(Owner),
         exit(Owner, kill),
         dpr(A),
         dpr(B),
         await(fun() ->
-            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+            is_pid(whereis(necto_audit_sup)) andalso whereis(necto_audit_sup) =/= Audit andalso
                 is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
                 is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
         end),
@@ -3939,12 +3939,12 @@ child_case(audit_owner_restarts_runtime, Fixture) ->
 child_case(service_crash_restarts_runtime, Fixture) ->
     with_runtime(Fixture, fun(Ports, _Before, _A, _B) ->
         Config = whereis(opendsc_config),
-        Audit = whereis(opendsc_audit_sup),
+        Audit = whereis(necto_audit_sup),
         Service = whereis(opendsc_service),
         Capture = whereis(opendsc_capture),
         exit(Service, kill),
         await(fun() ->
-            is_pid(whereis(opendsc_audit_sup)) andalso whereis(opendsc_audit_sup) =/= Audit andalso
+            is_pid(whereis(necto_audit_sup)) andalso whereis(necto_audit_sup) =/= Audit andalso
                 is_pid(whereis(opendsc_service)) andalso whereis(opendsc_service) =/= Service andalso
                 is_pid(whereis(opendsc_capture)) andalso whereis(opendsc_capture) =/= Capture
         end),
@@ -4308,18 +4308,18 @@ start_fixture_audit(Restart) ->
     AuditChild = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(_, _, _) -> ok end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => Restart,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    case whereis(opendsc_audit_sup) of
+    case whereis(necto_audit_sup) of
         undefined ->
             {error, audit_supervisor_missing};
         Sup ->
@@ -4691,18 +4691,18 @@ seeded_audit_fixture(Fixture, InitialSeed, Write, Overrides) ->
     AuditChild = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => Write,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, AuditChild),
+    {ok, _} = supervisor:start_child(necto_audit_sup, AuditChild),
     {Token, Digest, Seed, Version, Before}.
 
 seed_document(Ids, Ports) ->
@@ -5473,7 +5473,7 @@ alarm(Code) ->
             (_) ->
                 false
         end,
-        opendsc_alarm:active()
+        necto_alarm:active()
     ).
 
 condition_alarm(Type, Object) ->
@@ -5482,7 +5482,7 @@ condition_alarm(Type, Object) ->
             (#{key := {T, O}}) -> T =:= Type andalso O =:= Object;
             (_) -> false
         end,
-        opendsc_alarm:active()
+        necto_alarm:active()
     ).
 
 logs() ->

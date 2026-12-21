@@ -33,9 +33,9 @@ defmodule OpenDSC.Management.OperationsTest do
     end
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_log.emit(name, fields)
   end
 
   defmodule BodyAdapter do
@@ -87,7 +87,7 @@ defmodule OpenDSC.Management.OperationsTest do
       start_supervised!(%{
         id: :audit,
         start:
-          {:opendsc_audit, :start_link,
+          {:necto_audit, :start_link,
            [
              %{
                write: writer,
@@ -181,7 +181,7 @@ defmodule OpenDSC.Management.OperationsTest do
     GenServer.stop(owner)
 
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         for operation <- ["not-an-operation", "getLiveness", "listAuditHistory"] do
           assert Operations.execute(operation, [], fn _, _ -> flunk("anonymous effect") end,
                    provider: Provider
@@ -200,7 +200,7 @@ defmodule OpenDSC.Management.OperationsTest do
 
   test "authenticated role denials are durable and emit safe shared-format events" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         assert {:audited, {:error, :forbidden}, id} =
                  Operations.execute(
                    "removePeer",
@@ -278,7 +278,7 @@ defmodule OpenDSC.Management.OperationsTest do
     end
 
     {:ok, failing_owner} =
-      :opendsc_audit.start_link(%{
+      :necto_audit.start_link(%{
         write: writer,
         recover: fn _ -> {:ok, []} end,
         sequence: OpenDSC.Management.TestServices.audit_sequence()
@@ -443,7 +443,7 @@ defmodule OpenDSC.Management.OperationsTest do
     caller = self()
 
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         for {token, operation, status} <- [
               {@admin, "patchConfiguration", 400},
               {@viewer, "patchConfiguration", 403},
@@ -490,7 +490,7 @@ defmodule OpenDSC.Management.OperationsTest do
 
   test "body failures are audited without resource effects or leaked adapter exceptions" do
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         for {body, mode, options, status} <- [
               {~s({"a":1,"a":2}), :normal, [], 400},
               {~s({"nested":{}}), :normal, [json_max_depth: 1], 400},
@@ -759,7 +759,7 @@ defmodule OpenDSC.Management.OperationsTest do
       |> Plug.Conn.put_req_header("if-match", ~s("5"))
 
     log =
-      capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+      capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
         for projection <- [
               fn _, _ -> raise "private-projection-payload" end,
               fn _, _ -> exit({:private, "private-projection-payload"}) end,
@@ -814,7 +814,7 @@ defmodule OpenDSC.Management.OperationsTest do
           fn -> throw({:synthetic_throw, "synthetic-provider-secret"}) end
         ] do
       log =
-        capture_log([formatter: {:opendsc_json_formatter, %{}}], fn ->
+        capture_log([formatter: {:necto_json_formatter, %{}}], fn ->
           assert Operations.execute(
                    "getRoutes",
                    headers(@viewer),
@@ -868,7 +868,7 @@ defmodule OpenDSC.Management.OperationsTest do
         end
 
         {:ok, admitted} =
-          :opendsc_audit.start_link(%{
+          :necto_audit.start_link(%{
             write: writer,
             recover: fn _ -> {:ok, []} end,
             sequence: OpenDSC.Management.TestServices.audit_sequence()

@@ -239,14 +239,14 @@ transition_alarm(BackendId, Action, Events, Current, State) ->
     end.
 
 alarm_transition(BackendId, raise) ->
-    opendsc_alarm:raise(
+    necto_alarm:raise(
         backend_failing,
         {backend, BackendId},
         major,
         #{reason => backend_failures}
     );
 alarm_transition(BackendId, clear) ->
-    opendsc_alarm:clear(backend_failing, {backend, BackendId}).
+    necto_alarm:clear(backend_failing, {backend, BackendId}).
 
 put_if_needed(_BackendId, [], false, _Thresholds, Acc) ->
     Acc;
@@ -262,5 +262,5 @@ schedule_tick() ->
     ok.
 
 log_transition_error(_Reason) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => alarm_transition_failed}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => alarm_transition_failed}),
     ok.

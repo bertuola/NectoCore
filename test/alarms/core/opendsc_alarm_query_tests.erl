@@ -2,9 +2,9 @@
 -include_lib("eunit/include/eunit.hrl").
 
 filter_validation_test() ->
-    ?assert(opendsc_alarm_query:valid_filters(#{})),
+    ?assert(necto_alarm_query:valid_filters(#{})),
     ?assert(
-        opendsc_alarm_query:valid_filters(#{
+        necto_alarm_query:valid_filters(#{
             type => peer_down,
             object => {peer, <<"peer-1">>},
             severity => major,
@@ -12,11 +12,11 @@ filter_validation_test() ->
             transition => acknowledged
         })
     ),
-    ?assert(opendsc_alarm_query:valid_filters(#{object => {realm, <<"example.net">>}})),
-    ?assert(opendsc_alarm_query:valid_filters(#{object => {node, 'old@node'}})),
-    ?assert(opendsc_alarm_query:valid_filters(#{object => {node, <<"old@node">>}})),
+    ?assert(necto_alarm_query:valid_filters(#{object => {realm, <<"example.net">>}})),
+    ?assert(necto_alarm_query:valid_filters(#{object => {node, 'old@node'}})),
+    ?assert(necto_alarm_query:valid_filters(#{object => {node, <<"old@node">>}})),
     lists:foreach(
-        fun(Filters) -> ?assertNot(opendsc_alarm_query:valid_filters(Filters)) end,
+        fun(Filters) -> ?assertNot(necto_alarm_query:valid_filters(Filters)) end,
         [
             not_a_map,
             #{unknown => value},
@@ -42,9 +42,9 @@ node_filter_preserves_historical_name_test() ->
             last_changed => 200
         }
     },
-    ?assert(opendsc_alarm_query:matches(Record, 0, 1000, #{object => {node, 'old@node'}})),
-    ?assert(opendsc_alarm_query:matches(Record, 0, 1000, #{object => {node, <<"old@node">>}})),
-    ?assertNot(opendsc_alarm_query:matches(Record, 0, 1000, #{object => {node, 'new@node'}})).
+    ?assert(necto_alarm_query:matches(Record, 0, 1000, #{object => {node, 'old@node'}})),
+    ?assert(necto_alarm_query:matches(Record, 0, 1000, #{object => {node, <<"old@node">>}})),
+    ?assertNot(necto_alarm_query:matches(Record, 0, 1000, #{object => {node, 'new@node'}})).
 
 exact_filters_and_half_open_range_test() ->
     Record = #{
@@ -63,12 +63,12 @@ exact_filters_and_half_open_range_test() ->
         event_type => communicationsAlarm,
         transition => acknowledged
     },
-    ?assert(opendsc_alarm_query:matches(Record, 200, 201, Filters)),
-    ?assertNot(opendsc_alarm_query:matches(Record, 199, 200, Filters)),
-    ?assertNot(opendsc_alarm_query:matches(Record, 201, 202, Filters)),
+    ?assert(necto_alarm_query:matches(Record, 200, 201, Filters)),
+    ?assertNot(necto_alarm_query:matches(Record, 199, 200, Filters)),
+    ?assertNot(necto_alarm_query:matches(Record, 201, 202, Filters)),
     lists:foreach(
         fun(Other) ->
-            ?assertNot(opendsc_alarm_query:matches(Record, 0, 1000, maps:merge(Filters, Other)))
+            ?assertNot(necto_alarm_query:matches(Record, 0, 1000, maps:merge(Filters, Other)))
         end,
         [
             #{type => realm_unreachable},

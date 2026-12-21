@@ -4,14 +4,14 @@
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 lockless_entry_points_fail_closed_test() ->
-    ?assertEqual({error, invalid_timeout}, opendsc_alarm_disk_snapshot:sample(0)),
-    ?assertEqual({error, lock_required}, opendsc_alarm_disk_snapshot:sample(1000)),
-    ?assertEqual({error, invalid_timeout}, opendsc_alarm_disk_snapshot:sample(0, unused)),
+    ?assertEqual({error, invalid_timeout}, necto_alarm_disk_snapshot:sample(0)),
+    ?assertEqual({error, lock_required}, necto_alarm_disk_snapshot:sample(1000)),
+    ?assertEqual({error, invalid_timeout}, necto_alarm_disk_snapshot:sample(0, unused)),
     ?assertEqual(
-        {error, lock_required}, opendsc_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 0.7, 1000)
+        {error, lock_required}, necto_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 0.7, 1000)
     ),
     ?assertEqual(
-        {error, invalid_threshold}, opendsc_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 1.1, 1000)
+        {error, invalid_threshold}, necto_alarm_disk_snapshot:sample_clear(<<"/mnt">>, 1.1, 1000)
     ).
 
 snapshot_serializes_effective_threshold_test() ->
@@ -24,7 +24,7 @@ snapshot_serializes_effective_threshold_test() ->
         end
     end,
     _Caller = spawn(fun() ->
-        Parent ! {result, opendsc_alarm_disk_snapshot:sample(Server, 1000, Sampler)}
+        Parent ! {result, necto_alarm_disk_snapshot:sample(Server, 1000, Sampler)}
     end),
     try
         SamplerPid =
@@ -65,13 +65,13 @@ expired_snapshot_does_not_run_sampler_test() ->
         end,
         ?assertEqual(
             {error, timeout},
-            opendsc_alarm_disk_snapshot:sample(Server, 50, fun(_) -> Parent ! sampled end)
+            necto_alarm_disk_snapshot:sample(Server, 50, fun(_) -> Parent ! sampled end)
         ),
         lists:foreach(
             fun(_) ->
                 ?assertEqual(
                     {error, monitor_busy},
-                    opendsc_alarm_disk_snapshot:sample(Server, 100, fun(_) -> Parent ! sampled end)
+                    necto_alarm_disk_snapshot:sample(Server, 100, fun(_) -> Parent ! sampled end)
                 )
             end,
             lists:seq(1, 10)
@@ -93,7 +93,7 @@ invalid_watermark_rejects_snapshot_test() ->
     try
         ?assertEqual(
             {error, invalid_watermark_state},
-            opendsc_alarm_disk_snapshot:sample(Server, 1000, fun(_) -> {ok, data()} end)
+            necto_alarm_disk_snapshot:sample(Server, 1000, fun(_) -> {ok, data()} end)
         )
     after
         gen_server:stop(Server)
@@ -105,16 +105,16 @@ clear_respects_current_raise_threshold_test() ->
     try
         ?assertEqual(
             {error, invalid_threshold},
-            opendsc_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/mnt">>, 0.7, Sampler)
+            necto_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/mnt">>, 0.7, Sampler)
         ),
         ok = gen_server:call(Server, {set, 80}),
         ?assertEqual(
             retain,
-            opendsc_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/mnt">>, 0.7, Sampler)
+            necto_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/mnt">>, 0.7, Sampler)
         ),
         ?assertEqual(
             {error, missing_mount},
-            opendsc_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/missing">>, 0.7, Sampler)
+            necto_alarm_disk_snapshot:sample_clear(Server, 1000, <<"/missing">>, 0.7, Sampler)
         )
     after
         gen_server:stop(Server)
@@ -131,10 +131,10 @@ pinned_linux_fresh_snapshot() ->
     try
         opendsc_alarm_disk_test_support:with_lock(fun(Context) ->
             ?assertEqual(
-                {error, service_unavailable}, opendsc_alarm_disk_command:sample(5000, Context)
+                {error, service_unavailable}, necto_alarm_disk_command:sample(5000, Context)
             ),
             ?assertEqual(
-                {error, service_unavailable}, opendsc_alarm_disk_snapshot:sample(5000, Context)
+                {error, service_unavailable}, necto_alarm_disk_snapshot:sample(5000, Context)
             )
         end)
     after

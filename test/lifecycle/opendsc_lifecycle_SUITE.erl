@@ -47,9 +47,9 @@ restore_systemd_formatter(undefined) ->
     ok = application:unset_env(systemd, auto_formatter).
 
 logger_lifecycle_restoration(_) ->
-    PreviousAudit = logger:get_handler_config(opendsc_audit),
+    PreviousAudit = logger:get_handler_config(necto_audit),
     case PreviousAudit of
-        {error, {not_found, opendsc_audit}} ->
+        {error, {not_found, necto_audit}} ->
             logger_lifecycle_without_existing_audit(PreviousAudit);
         _ ->
             {skip, audit_handler_already_present}
@@ -71,8 +71,8 @@ logger_lifecycle_without_existing_audit(PreviousAudit) ->
         },
         lists:foreach(
             fun(Mode) ->
-                ok = opendsc_log:configure(),
-                ok = opendsc_audit_handler:install(),
+                ok = necto_log:configure(),
+                ok = necto_audit_handler:install(),
                 case Mode of
                     stop -> ok = opendsc_app:stop(State);
                     failed_start ->
@@ -85,21 +85,21 @@ logger_lifecycle_without_existing_audit(PreviousAudit) ->
             end,
             [stop, stop, failed_start]
         ),
-        ok = opendsc_log:configure(),
-        ok = logger:add_handler(opendsc_audit, opendsc_capture_handler, #{
+        ok = necto_log:configure(),
+        ok = logger:add_handler(necto_audit, opendsc_capture_handler, #{
             config => #{owner => self()}
         }),
-        {ok, Replacement} = logger:get_handler_config(opendsc_audit),
+        {ok, Replacement} = logger:get_handler_config(necto_audit),
         ?assertError(
             {badmatch, {error, conflicting_audit_handler}},
             opendsc_app:stop(State)
         ),
-        ?assertEqual({ok, Replacement}, logger:get_handler_config(opendsc_audit))
+        ?assertEqual({ok, Replacement}, logger:get_handler_config(necto_audit))
     after
-        case logger:get_handler_config(opendsc_audit) of
-            {ok, #{module := opendsc_capture_handler}} -> ok = logger:remove_handler(opendsc_audit);
-            {ok, #{module := opendsc_audit_handler}} -> ok = logger:remove_handler(opendsc_audit);
-            {error, {not_found, opendsc_audit}} -> ok
+        case logger:get_handler_config(necto_audit) of
+            {ok, #{module := opendsc_capture_handler}} -> ok = logger:remove_handler(necto_audit);
+            {ok, #{module := necto_audit_handler}} -> ok = logger:remove_handler(necto_audit);
+            {error, {not_found, necto_audit}} -> ok
         end,
         ok = logger:set_handler_config(default, filters, maps:get(filters, Original)),
         ok = logger:set_handler_config(default, formatter, maps:get(formatter, Original)),
@@ -110,7 +110,7 @@ assert_logger_state(Before, Level, Audit) ->
     {ok, After} = logger:get_handler_config(default),
     ?assertEqual(maps:with([formatter, filters], Before), maps:with([formatter, filters], After)),
     ?assertEqual(Level, maps:get(level, logger:get_primary_config())),
-    ?assertEqual(Audit, logger:get_handler_config(opendsc_audit)).
+    ?assertEqual(Audit, logger:get_handler_config(necto_audit)).
 
 delayed_local_listener_does_not_report_ready(_Config) ->
     Port = unused_port(),

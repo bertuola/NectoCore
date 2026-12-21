@@ -6,23 +6,23 @@
 repeated_raise_keeps_one_marker_and_unrelated_alarm_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-risk-test-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     External = {opendsc_marker_risk_external, make_ref()},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {External, preserved}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     ok = gen_event:add_handler(alarm_handler, ?MODULE, self()),
     try
         lists:foreach(
-            fun(_) -> ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}) end,
+            fun(_) -> ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}) end,
             lists:seq(1, 25)
         ),
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual(1, length([ok || {Key, _} <- Alarms, Key =:= Id])),
         ?assert(lists:member({External, preserved}, Alarms)),
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, critical, #{reason => watchdog_timeout}),
-        [Updated] = opendsc_alarm:active(),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, critical, #{reason => watchdog_timeout}),
+        [Updated] = necto_alarm:active(),
         ?assertEqual(critical, maps:get(severity, Updated)),
         ?assertEqual(#{reason => watchdog_timeout}, maps:get(details, Updated)),
         receive
@@ -38,7 +38,7 @@ repeated_raise_keeps_one_marker_and_unrelated_alarm_test() ->
                 Key =:= Id
             ])
         ),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer}),
+        ok = necto_alarm:clear(peer_down, {peer, Peer}),
         Cleared = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual([], [Alarm || {Key, _} = Alarm <- Cleared, Key =:= Id]),
         ?assert(lists:member({External, preserved}, Cleared))
@@ -62,15 +62,15 @@ repeated_raise_keeps_one_marker_and_unrelated_alarm_test() ->
 concurrent_raises_are_serialized_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-concurrent-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
         [
             spawn(fun() ->
-                Parent ! {result, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})}
+                Parent ! {result, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})}
             end)
          || _ <- lists:seq(1, 40)
         ],
@@ -81,10 +81,10 @@ concurrent_raises_are_serialized_test() ->
             end
          || _ <- lists:seq(1, 40)
         ],
-        ?assertEqual(1, length(opendsc_alarm:active())),
+        ?assertEqual(1, length(necto_alarm:active())),
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual(1, length([ok || {Key, _} <- Alarms, Key =:= Id])),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -98,13 +98,13 @@ concurrent_raises_are_serialized_test() ->
 event_manager_restart_reconciles_active_marker_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-restart-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
-        ok = opendsc_alarm:ack({peer_down, {peer, Peer}}, <<"operator">>),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:ack({peer_down, {peer, Peer}}, <<"operator">>),
         {adapter, Adapter, worker, _} = lists:keyfind(adapter, 1, supervisor:which_children(Sup)),
         Old = whereis(alarm_handler),
         exit(Old, kill),
@@ -113,9 +113,9 @@ event_manager_restart_reconciles_active_marker_test() ->
             {adapter, Adapter, worker, _},
             lists:keyfind(adapter, 1, supervisor:which_children(Sup))
         ),
-        [Active] = opendsc_alarm:active(),
+        [Active] = necto_alarm:active(),
         ?assertEqual(true, maps:get(acknowledged, Active)),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -129,25 +129,25 @@ event_manager_restart_reconciles_active_marker_test() ->
 mirror_handler_loss_preserves_active_and_unrelated_alarms_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-mirror-loss-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     External = {unrelated_mirror_loss_alarm, make_ref()},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {External, preserved}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
-        ok = opendsc_alarm:ack({peer_down, {peer, Peer}}, <<"operator">>),
-        ok = gen_event:delete_handler(alarm_handler, opendsc_alarm_handler, []),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:ack({peer_down, {peer, Peer}}, <<"operator">>),
+        ok = gen_event:delete_handler(alarm_handler, necto_alarm_handler, []),
         wait_for_mirror_marker(Id, 300),
-        [Active] = opendsc_alarm:active(),
+        [Active] = necto_alarm:active(),
         ?assertEqual(true, maps:get(acknowledged, Active)),
         ?assert(
             lists:member(
                 {External, preserved}, gen_event:call(alarm_handler, alarm_handler, get_alarms)
             )
         ),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -161,7 +161,7 @@ mirror_handler_loss_preserves_active_and_unrelated_alarms_test() ->
     end.
 
 wait_for_mirror_marker(Id, Attempts) when Attempts > 0 ->
-    case lists:member(opendsc_alarm_handler, gen_event:which_handlers(alarm_handler)) of
+    case lists:member(necto_alarm_handler, gen_event:which_handlers(alarm_handler)) of
         true ->
             wait_for_default_marker(Id, Attempts);
         false ->
@@ -178,17 +178,17 @@ default_handler_loss_reconciles_active_marker_test() ->
     }),
     Peer =
         <<"marker-default-loss-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     ExternalBefore = {unrelated_before_handler_loss, make_ref()},
     ExternalAfter = {unrelated_after_handler_loss, make_ref()},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {ExternalBefore, discarded}}),
     EventManager = whereis(alarm_handler),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     ok = gen_event:add_handler(alarm_handler, ?MODULE, self()),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = gen_event:delete_handler(alarm_handler, alarm_handler, []),
         ?assertEqual(
             {<<"alarm_handler_lost">>, <<"unrelated_sasl_state_unrecoverable">>},
@@ -205,8 +205,8 @@ default_handler_loss_reconciles_active_marker_test() ->
                 {ExternalAfter, preserved}, gen_event:call(alarm_handler, alarm_handler, get_alarms)
             )
         ),
-        ?assertEqual(1, length(opendsc_alarm:active())),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ?assertEqual(1, length(necto_alarm:active())),
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         case lists:member(alarm_handler, gen_event:which_handlers(alarm_handler)) of
             true -> ok;
@@ -232,7 +232,7 @@ missing_default_handler_at_startup_is_restored_test() ->
     }),
     ok = gen_event:delete_handler(alarm_handler, alarm_handler, []),
     try
-        {ok, Sup} = opendsc_alarm_sup:start_test_link(
+        {ok, Sup} = necto_alarm_sup:start_test_link(
             #{alarm_history_limit => 10, routes => []}, []
         ),
         try
@@ -261,16 +261,16 @@ missing_default_handler_at_startup_is_restored_test() ->
 default_handler_loss_after_set_does_not_permanently_quarantine_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-loss-window-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        Store = whereis(opendsc_alarm_store),
+        Store = whereis(necto_alarm_store),
         _ = sys:replace_state(Store, fun(State) -> State#{test_marker_hook => Parent} end),
         spawn(fun() ->
-            Parent ! {loss_window_result, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})}
+            Parent ! {loss_window_result, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})}
         end),
         receive
             {marker_created, Store} -> ok
@@ -284,9 +284,9 @@ default_handler_loss_after_set_does_not_permanently_quarantine_test() ->
         end,
         wait_for_default_handler(300),
         _ = sys:replace_state(Store, fun(State) -> maps:remove(test_marker_hook, State) end),
-        ?assertEqual(ok, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})),
+        ?assertEqual(ok, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})),
         wait_for_default_marker(Id, 300),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         case lists:member(alarm_handler, gen_event:which_handlers(alarm_handler)) of
             true -> ok;
@@ -305,17 +305,17 @@ default_handler_loss_after_set_does_not_permanently_quarantine_test() ->
 default_handler_loss_after_clear_retains_alarm_for_retry_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-clear-loss-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
-        Store = whereis(opendsc_alarm_store),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        Store = whereis(necto_alarm_store),
         _ = sys:replace_state(Store, fun(State) -> State#{test_clear_hook => Parent} end),
         spawn(fun() ->
-            Parent ! {clear_loss_result, opendsc_alarm:clear(peer_down, {peer, Peer})}
+            Parent ! {clear_loss_result, necto_alarm:clear(peer_down, {peer, Peer})}
         end),
         receive
             {marker_cleared, Store} -> ok
@@ -327,11 +327,11 @@ default_handler_loss_after_clear_retains_alarm_for_retry_test() ->
             {clear_loss_result, Result} -> ?assertEqual({error, unavailable}, Result)
         after 1000 -> error(clear_loss_timeout)
         end,
-        ?assertEqual(1, length(opendsc_alarm:active())),
+        ?assertEqual(1, length(necto_alarm:active())),
         wait_for_default_marker(Id, 300),
         _ = sys:replace_state(Store, fun(State) -> maps:remove(test_clear_hook, State) end),
-        ?assertEqual(ok, opendsc_alarm:clear(peer_down, {peer, Peer})),
-        ?assertEqual([], opendsc_alarm:active())
+        ?assertEqual(ok, necto_alarm:clear(peer_down, {peer, Peer})),
+        ?assertEqual([], necto_alarm:active())
     after
         case lists:member(alarm_handler, gen_event:which_handlers(alarm_handler)) of
             true -> ok;
@@ -351,17 +351,17 @@ event_manager_restart_during_marker_set_allows_retry_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer =
         <<"marker-manager-window-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        Store = whereis(opendsc_alarm_store),
+        Store = whereis(necto_alarm_store),
         OldEventManager = whereis(alarm_handler),
         _ = sys:replace_state(Store, fun(State) -> State#{test_marker_hook => Parent} end),
         spawn(fun() ->
-            Parent ! {manager_loss_result, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})}
+            Parent ! {manager_loss_result, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})}
         end),
         receive
             {marker_created, Store} -> ok
@@ -378,8 +378,8 @@ event_manager_restart_during_marker_set_allows_retry_test() ->
         {adapter, Adapter, worker, _} = lists:keyfind(adapter, 1, supervisor:which_children(Sup)),
         _ = sys:get_state(Adapter),
         _ = sys:replace_state(Store, fun(State) -> maps:remove(test_marker_hook, State) end),
-        ?assertEqual(ok, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ?assertEqual(ok, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})),
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -395,18 +395,18 @@ event_manager_restart_during_marker_clear_retains_alarm_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer =
         <<"marker-manager-clear-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
-        Store = whereis(opendsc_alarm_store),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        Store = whereis(necto_alarm_store),
         OldEventManager = whereis(alarm_handler),
         _ = sys:replace_state(Store, fun(State) -> State#{test_clear_hook => Parent} end),
         spawn(fun() ->
-            Parent ! {manager_clear_result, opendsc_alarm:clear(peer_down, {peer, Peer})}
+            Parent ! {manager_clear_result, necto_alarm:clear(peer_down, {peer, Peer})}
         end),
         receive
             {marker_cleared, Store} -> ok
@@ -423,9 +423,9 @@ event_manager_restart_during_marker_clear_retains_alarm_test() ->
         {adapter, Adapter, worker, _} = lists:keyfind(adapter, 1, supervisor:which_children(Sup)),
         _ = sys:get_state(Adapter),
         _ = sys:replace_state(Store, fun(State) -> maps:remove(test_clear_hook, State) end),
-        ?assertEqual(1, length(opendsc_alarm:active())),
+        ?assertEqual(1, length(necto_alarm:active())),
         wait_for_default_marker(Id, 300),
-        ?assertEqual(ok, opendsc_alarm:clear(peer_down, {peer, Peer}))
+        ?assertEqual(ok, necto_alarm:clear(peer_down, {peer, Peer}))
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -448,7 +448,7 @@ wait_for_new_event_manager(_, 0) ->
     error(event_manager_recovery_timeout).
 
 wait_for_mirror(Attempts) when Attempts > 0 ->
-    case lists:member(opendsc_alarm_handler, gen_event:which_handlers(alarm_handler)) of
+    case lists:member(necto_alarm_handler, gen_event:which_handlers(alarm_handler)) of
         true ->
             ok;
         false ->
@@ -512,7 +512,7 @@ wait_recovered(Old, Id, Attempts) when Attempts > 0 ->
             Handlers = gen_event:which_handlers(Pid),
             case
                 lists:member(alarm_handler, Handlers) andalso
-                    lists:member(opendsc_alarm_handler, Handlers) andalso
+                    lists:member(necto_alarm_handler, Handlers) andalso
                     lists:keymember(Id, 1, gen_event:call(Pid, alarm_handler, get_alarms))
             of
                 true ->
@@ -531,19 +531,19 @@ wait_recovered(_, _, 0) ->
 foreign_duplicate_is_not_cleared_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-foreign-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, foreign}}),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         ),
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assert(lists:member({Id, foreign}, Alarms)),
-        ?assertEqual(1, length(opendsc_alarm:active()))
+        ?assertEqual(1, length(necto_alarm:active()))
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -559,22 +559,22 @@ foreign_duplicate_is_not_cleared_test() ->
 namespace_violation_remains_quarantined_after_handler_recovery_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-quarantine-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, foreign}}),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         ),
         ok = gen_event:delete_handler(alarm_handler, alarm_handler, []),
         wait_for_default_marker(Id, 300),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         ),
-        ?assertEqual(1, length(opendsc_alarm:active()))
+        ?assertEqual(1, length(necto_alarm:active()))
     after
         case lists:member(alarm_handler, gen_event:which_handlers(alarm_handler)) of
             true -> ok;
@@ -596,16 +596,16 @@ foreign_set_while_idle_is_diagnosed_test() ->
         level => all, config => #{owner => self()}
     }),
     Peer = <<"marker-idle-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, foreign}}),
         ?assertEqual(<<"alarm_identity_collision">>, receive_collision_diagnostic()),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         )
     after
         ok = logger:remove_handler(opendsc_marker_race_capture),
@@ -626,18 +626,18 @@ foreign_clear_while_idle_is_diagnosed_test() ->
         level => all, config => #{owner => self()}
     }),
     Peer = <<"marker-idle-clear-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         ok = gen_event:sync_notify(alarm_handler, {clear_alarm, Id}),
         ?assertEqual(<<"alarm_identity_collision">>, receive_collision_diagnostic()),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         ),
-        ?assertEqual(1, length(opendsc_alarm:active()))
+        ?assertEqual(1, length(necto_alarm:active()))
     after
         ok = logger:remove_handler(opendsc_marker_race_capture),
         unlink(Sup),
@@ -652,19 +652,19 @@ foreign_clear_while_idle_is_diagnosed_test() ->
 store_crash_after_marker_set_can_reconcile_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-crash-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        OldStore = whereis(opendsc_alarm_store),
+        OldStore = whereis(necto_alarm_store),
         _ = sys:replace_state(
             OldStore, fun(State) -> State#{test_marker_hook => Parent} end
         ),
         spawn(fun() ->
             try
-                opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})
+                necto_alarm:raise(peer_down, {peer, Peer}, major, #{})
             catch
                 exit:_ -> ok
             end
@@ -675,8 +675,8 @@ store_crash_after_marker_set_can_reconcile_test() ->
         end,
         exit(OldStore, kill),
         wait_for_restarted_store(OldStore, 200),
-        ?assertEqual(ok, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})),
-        ?assertEqual(1, length(opendsc_alarm:active())),
+        ?assertEqual(ok, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})),
+        ?assertEqual(1, length(necto_alarm:active())),
         ?assertEqual(
             1,
             length([
@@ -685,7 +685,7 @@ store_crash_after_marker_set_can_reconcile_test() ->
                 Key =:= Id
             ])
         ),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -700,20 +700,20 @@ store_crash_after_marker_set_can_reconcile_test() ->
 store_crash_after_marker_clear_can_reconcile_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-clear-crash-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     External = {unrelated_clear_crash_alarm, make_ref()},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {External, preserved}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
-        OldStore = whereis(opendsc_alarm_store),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        OldStore = whereis(necto_alarm_store),
         _ = sys:replace_state(OldStore, fun(State) -> State#{test_clear_hook => Parent} end),
         spawn(fun() ->
             try
-                opendsc_alarm:clear(peer_down, {peer, Peer})
+                necto_alarm:clear(peer_down, {peer, Peer})
             catch
                 exit:_ -> ok
             end
@@ -724,11 +724,11 @@ store_crash_after_marker_clear_can_reconcile_test() ->
         end,
         exit(OldStore, kill),
         wait_for_restarted_store(OldStore, 200),
-        ?assertEqual(ok, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})),
+        ?assertEqual(ok, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})),
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual(1, length([ok || {Key, _} <- Alarms, Key =:= Id])),
         ?assert(lists:member({External, preserved}, Alarms)),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -744,19 +744,19 @@ store_crash_after_marker_clear_can_reconcile_test() ->
 orphan_marker_reconciles_without_touching_unrelated_alarms_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-orphan-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     External = {unrelated_alarm, make_ref()},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, {opendsc_marker, make_ref()}}}),
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {External, preserved}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual(1, length([ok || {Key, _} <- Alarms, Key =:= Id])),
         ?assert(lists:member({External, preserved}, Alarms)),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -777,10 +777,10 @@ duplicate_orphans_are_diagnosed_without_silent_removal_test() ->
     Peer =
         <<"marker-orphan-duplicate-",
             (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, {opendsc_marker, make_ref()}}}),
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, {opendsc_marker, make_ref()}}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
@@ -789,7 +789,7 @@ duplicate_orphans_are_diagnosed_without_silent_removal_test() ->
         ?assertEqual(2, length([ok || {Key, _} <- Alarms, Key =:= Id])),
         ?assertEqual(
             {error, alarm_identity_collision},
-            opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})
+            necto_alarm:raise(peer_down, {peer, Peer}, major, #{})
         )
     after
         ok = logger:remove_handler(opendsc_marker_race_capture),
@@ -805,7 +805,7 @@ duplicate_orphans_are_diagnosed_without_silent_removal_test() ->
     end.
 
 wait_for_restarted_store(Old, Attempts) when Attempts > 0 ->
-    case {whereis(opendsc_alarm_store), whereis(opendsc_alarm)} of
+    case {whereis(necto_alarm_store), whereis(necto_alarm)} of
         {Store, Manager} when is_pid(Store), Store =/= Old, is_pid(Manager) ->
             ok;
         _ ->
@@ -818,8 +818,8 @@ wait_for_restarted_store(_, 0) ->
 concurrent_raises_and_clears_are_consistent_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-mixed-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
@@ -828,8 +828,8 @@ concurrent_raises_and_clears_are_consistent_test() ->
             spawn(fun() ->
                 Result =
                     case N rem 2 of
-                        0 -> opendsc_alarm:clear(peer_down, {peer, Peer});
-                        1 -> opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})
+                        0 -> necto_alarm:clear(peer_down, {peer, Peer});
+                        1 -> necto_alarm:raise(peer_down, {peer, Peer}, major, #{})
                     end,
                 Parent ! {mixed_result, Result}
             end)
@@ -844,11 +844,11 @@ concurrent_raises_and_clears_are_consistent_test() ->
         ],
         Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
         ?assertEqual(
-            length(opendsc_alarm:active()),
+            length(necto_alarm:active()),
             length([ok || {Key, _} <- Alarms, Key =:= Id])
         ),
-        ?assert(length(opendsc_alarm:history(10)) =< 10),
-        ok = opendsc_alarm:clear(peer_down, {peer, Peer})
+        ?assert(length(necto_alarm:history(10)) =< 10),
+        ok = necto_alarm:clear(peer_down, {peer, Peer})
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -862,18 +862,18 @@ concurrent_raises_and_clears_are_consistent_test() ->
 collision_between_snapshot_and_set_is_rejected_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-race-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
         _ = sys:replace_state(
-            opendsc_alarm_store,
+            necto_alarm_store,
             fun(State) -> State#{test_snapshot_hook => Parent} end
         ),
         spawn(fun() ->
-            Parent ! {race_result, opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})}
+            Parent ! {race_result, necto_alarm:raise(peer_down, {peer, Peer}, major, #{})}
         end),
         Store =
             receive
@@ -891,9 +891,9 @@ collision_between_snapshot_and_set_is_rejected_test() ->
         ?assert(
             lists:member({Id, foreign}, gen_event:call(alarm_handler, alarm_handler, get_alarms))
         ),
-        ?assertEqual([], opendsc_alarm:active()),
+        ?assertEqual([], necto_alarm:active()),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         )
     after
         unlink(Sup),
@@ -913,19 +913,19 @@ collision_between_snapshot_and_clear_is_diagnosed_test() ->
         level => all, config => #{owner => self()}
     }),
     Peer = <<"marker-clear-race-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    Id = {necto_alarm, peer_down, {peer, Peer}},
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         _ = sys:replace_state(
-            opendsc_alarm_store,
+            necto_alarm_store,
             fun(State) -> State#{test_snapshot_hook => Parent} end
         ),
         spawn(fun() ->
-            Parent ! {race_clear_result, opendsc_alarm:clear(peer_down, {peer, Peer})}
+            Parent ! {race_clear_result, necto_alarm:clear(peer_down, {peer, Peer})}
         end),
         Store =
             receive
@@ -941,9 +941,9 @@ collision_between_snapshot_and_clear_is_diagnosed_test() ->
             end,
         ?assertEqual({error, alarm_identity_collision}, Result),
         ?assertEqual(<<"alarm_identity_collision">>, receive_collision_diagnostic()),
-        ?assertEqual(1, length(opendsc_alarm:active())),
+        ?assertEqual(1, length(necto_alarm:active())),
         ?assertEqual(
-            {error, alarm_identity_collision}, opendsc_alarm:clear(peer_down, {peer, Peer})
+            {error, alarm_identity_collision}, necto_alarm:clear(peer_down, {peer, Peer})
         )
     after
         ok = logger:remove_handler(opendsc_marker_race_capture),
@@ -976,18 +976,18 @@ unrelated_alarm_during_clear_is_preserved_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-unrelated-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
     External = {unrelated_alarm, make_ref()},
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     Parent = self(),
     try
-        ok = opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, Peer}, major, #{}),
         _ = sys:replace_state(
-            opendsc_alarm_store,
+            necto_alarm_store,
             fun(State) -> State#{test_snapshot_hook => Parent} end
         ),
         spawn(fun() ->
-            Parent ! {unrelated_clear_result, opendsc_alarm:clear(peer_down, {peer, Peer})}
+            Parent ! {unrelated_clear_result, necto_alarm:clear(peer_down, {peer, Peer})}
         end),
         Store =
             receive
@@ -1019,21 +1019,21 @@ unrelated_alarm_during_clear_is_preserved_test() ->
 preexisting_collision_is_not_overwritten_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Peer = <<"marker-collision-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     Foreign = #{severity => major, details => #{}},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, Foreign}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
         ?assertEqual(
             {error, alarm_identity_collision},
-            opendsc_alarm:raise(peer_down, {peer, Peer}, major, #{})
+            necto_alarm:raise(peer_down, {peer, Peer}, major, #{})
         ),
         ?assert(
             lists:member({Id, Foreign}, gen_event:call(alarm_handler, alarm_handler, get_alarms))
         ),
-        ?assertEqual([], opendsc_alarm:active())
+        ?assertEqual([], necto_alarm:active())
     after
         unlink(Sup),
         Ref = erlang:monitor(process, Sup),
@@ -1051,9 +1051,9 @@ preexisting_namespace_violation_is_diagnosed_on_reconciliation_test() ->
         level => all, config => #{owner => self()}
     }),
     Peer = <<"marker-preexisting-", (integer_to_binary(erlang:unique_integer([positive])))/binary>>,
-    Id = {opendsc_alarm, peer_down, {peer, Peer}},
+    Id = {necto_alarm, peer_down, {peer, Peer}},
     ok = gen_event:sync_notify(alarm_handler, {set_alarm, {Id, foreign}}),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, [#{id => Peer}]
     ),
     try
@@ -1061,7 +1061,7 @@ preexisting_namespace_violation_is_diagnosed_on_reconciliation_test() ->
         ?assert(
             lists:member({Id, foreign}, gen_event:call(alarm_handler, alarm_handler, get_alarms))
         ),
-        ?assertEqual([], opendsc_alarm:active())
+        ?assertEqual([], necto_alarm:active())
     after
         ok = logger:remove_handler(opendsc_marker_race_capture),
         unlink(Sup),

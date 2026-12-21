@@ -11,7 +11,7 @@ This module reads no configuration.
 """.
 -export([publish_table/2, clear/0, registered/0, snapshot/0, replace_owner/2]).
 
--define(CATALOGUE_KEY, {opendsc_log, catalogue}).
+-define(CATALOGUE_KEY, {necto_log, catalogue}).
 
 -doc "Publish a sealed staging handoff and supplied event table as one snapshot. Introduced in 1.0.0.".
 -spec publish_table(map(), map()) -> ok.
@@ -45,7 +45,7 @@ replace_owner(Owner, Contribution) ->
         {ok, #{staging := Staging}} ->
             case necto_catalogue_staging:replace(Staging, Owner, Contribution) of
                 {ok, Updated} ->
-                    case opendsc_log:build_table(Updated) of
+                    case necto_log:build_table(Updated) of
                         {ok, Table} -> publish_table(Updated, Table);
                         {error, _} = Error -> Error
                     end;

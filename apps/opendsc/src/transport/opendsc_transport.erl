@@ -60,7 +60,7 @@ observe(Direction, <<_:8, _:24, Flags:8, 282:24, 0:32, Hop:32, End:32, _/binary>
                 end,
             ok = opendsc_registry:disconnect(self(), Direction, Request, Hop, End, Cause);
         _ ->
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => malformed_disconnect_message}
             )

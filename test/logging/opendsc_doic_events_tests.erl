@@ -26,8 +26,8 @@ overload_events_preserve_context_without_payload_test() ->
     },
     lists:foreach(
         fun(Name) ->
-            ?assertMatch({ok, _}, opendsc_log_events:lookup(Name)),
-            Event = opendsc_log:event(Name, Fields),
+            ?assertMatch({ok, _}, necto_log_events:lookup(Name)),
+            Event = necto_log:event(Name, Fields),
             ?assertMatch(#{origin_host := <<"dra.example.net">>}, maps:get(local, Event)),
             ?assertMatch(
                 #{
@@ -52,7 +52,7 @@ overload_events_preserve_context_without_payload_test() ->
             ?assertEqual(16777251, maps:get(application_id, maps:get(msg, Event))),
             ?assertNot(maps:is_key(sequence, maps:get(details, Event))),
             ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
-            Malformed = opendsc_log:event(Name, Fields#{
+            Malformed = necto_log:event(Name, Fields#{
                 identity_source => Secret, role => Secret, direction => Secret
             }),
             ?assertEqual(nomatch, binary:match(term_to_binary(Malformed), Secret))
@@ -68,7 +68,7 @@ overload_events_preserve_context_without_payload_test() ->
 overload_events_preserve_connection_roles_test() ->
     lists:foreach(
         fun(Role) ->
-            Event = opendsc_log:event(<<"abatement_applied">>, #{role => Role}),
+            Event = necto_log:event(<<"abatement_applied">>, #{role => Role}),
             ?assertEqual(Role, maps:get(role, maps:get(peer, Event)))
         end,
         [initiator, responder]

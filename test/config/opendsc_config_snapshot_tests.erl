@@ -264,21 +264,21 @@ audited_route_change_keeps_captured_snapshot_test() ->
         <<"routes">> => [#{<<"realm">> => <<"new.example.net">>, <<"peer_id">> => <<"out">>}]
     },
     with_manager(Seed, fun() ->
-        {ok, AuditSup} = opendsc_audit_sup:start_link(),
+        {ok, AuditSup} = necto_audit_sup:start_link(),
         try
             {ok, _} = supervisor:start_child(AuditSup, #{
                 id => audit,
                 start =>
-                    {opendsc_audit, start_link, [
+                    {necto_audit, start_link, [
                         #{
                             write => fun(_, _, _) -> ok end,
                             recover => fun(_) -> {ok, []} end,
-                            sequence => opendsc_audit:sequence_test()
+                            sequence => necto_audit:sequence_test()
                         }
                     ]},
                 restart => temporary,
                 type => worker,
-                modules => [opendsc_audit]
+                modules => [necto_audit]
             }),
             {ok, Captured} = opendsc_config:snapshot(),
             ?assertMatch({ok, [_ | _]}, snapshot_candidates(Captured, <<"old.example.net">>)),
@@ -993,10 +993,10 @@ with_audited_manager(Document, Fun) ->
         }
     ],
     with_manager(Document#{<<"management_users">> => Users}, fun() ->
-        {ok, Audit} = opendsc_audit:start_link(#{
+        {ok, Audit} = necto_audit:start_link(#{
             write => fun(_, _, _) -> ok end,
             recover => fun(_) -> {ok, []} end,
-            sequence => opendsc_audit:sequence_test()
+            sequence => necto_audit:sequence_test()
         }),
         put({?MODULE, audit_token}, Token),
         put({?MODULE, audit_users}, Users),

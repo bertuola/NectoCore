@@ -3,11 +3,11 @@
 
 native_packet_and_public_projection_test() ->
     Fields = fields(),
-    {ok, Packet, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, Fields, 0),
+    {ok, Packet, Message} = necto_audit_codec:encode(<<"audit.intent">>, Fields, 0),
     ?assertNotEqual(nomatch, binary:match(Packet, <<"SYSLOG_IDENTIFIER=opendsc-audit\n">>)),
     ?assertNotEqual(nomatch, binary:match(Packet, <<"OPENDSC_AUDIT_EVENT_ID=">>)),
     ?assertEqual(nomatch, binary:match(Message, <<"\n">>)),
-    {ok, View} = opendsc_audit_codec:decode(record(Message), sender()),
+    {ok, View} = necto_audit_codec:decode(record(Message), sender()),
     ?assertEqual(
         #{
             event_id => maps:get(event_id, Fields),
@@ -28,8 +28,8 @@ native_packet_and_public_projection_test() ->
 
 configuration_context_survives_journal_roundtrip_test() ->
     Fields = (fields())#{target => <<"peer:in">>, source => <<"local">>, sequence => 17},
-    {ok, _Packet, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, Fields, 0),
-    {ok, View} = opendsc_audit_codec:decode(record(Message), sender()),
+    {ok, _Packet, Message} = necto_audit_codec:encode(<<"audit.intent">>, Fields, 0),
+    {ok, View} = necto_audit_codec:decode(record(Message), sender()),
     ?assertMatch(
         #{
             actor_id := <<"alice">>,
@@ -58,14 +58,14 @@ invalid_configuration_context_is_rejected_test() ->
         fun(Record) ->
             ?assertEqual(
                 {error, invalid_audit_record},
-                opendsc_audit_codec:encode(<<"audit.intent">>, Record, 0)
+                necto_audit_codec:encode(<<"audit.intent">>, Record, 0)
             )
         end,
         Invalid
     ).
 
 invalid_journal_configuration_context_is_rejected_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Document = json:decode(Message),
     Details = maps:get(<<"details">>, Document),
     Valid = Details#{
@@ -84,7 +84,7 @@ invalid_journal_configuration_context_is_rejected_test() ->
         fun(Fields) ->
             Record = record(json:encode(Document#{<<"details">> => Fields})),
             ?assertEqual(
-                {error, invalid_audit_record}, opendsc_audit_codec:decode(Record, sender())
+                {error, invalid_audit_record}, necto_audit_codec:decode(Record, sender())
             )
         end,
         Invalid
@@ -99,8 +99,8 @@ unknown_actors_and_audit_stages_test() ->
                 operation => unknown_operation,
                 result => Result
             },
-            {ok, _, Message} = opendsc_audit_codec:encode(Name, Fields, 0),
-            {ok, View} = opendsc_audit_codec:decode(record(Message), sender()),
+            {ok, _, Message} = necto_audit_codec:encode(Name, Fields, 0),
+            {ok, View} = necto_audit_codec:decode(record(Message), sender()),
             ?assertEqual(null, maps:get(actor_id, View)),
             ?assertEqual(null, maps:get(role, View)),
             ?assertEqual(<<"unknown_operation">>, maps:get(operation, View)),
@@ -113,54 +113,54 @@ unknown_actors_and_audit_stages_test() ->
     ).
 
 sender_and_native_ids_must_match_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Record = record(Message),
     lists:foreach(
         fun({Key, Value}) ->
             ?assertEqual(
                 {error, untrusted_sender},
-                opendsc_audit_codec:decode(Record#{Key => Value}, sender())
+                necto_audit_codec:decode(Record#{Key => Value}, sender())
             )
         end,
         [{<<"_UID">>, <<"0">>}, {<<"_PID">>, <<"18">>}, {<<"_SYSTEMD_UNIT">>, <<"other.service">>}]
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode(Record#{<<"OPENDSC_AUDIT_EVENT_ID">> => <<"forged">>}, sender())
+        necto_audit_codec:decode(Record#{<<"OPENDSC_AUDIT_EVENT_ID">> => <<"forged">>}, sender())
     ),
-    ?assertMatch({ok, _}, opendsc_audit_codec:decode(Record, maps:remove(pid, sender()))).
+    ?assertMatch({ok, _}, necto_audit_codec:decode(Record, maps:remove(pid, sender()))).
 
 payloads_never_cross_packet_or_history_boundaries_test() ->
     Secret = <<"synthetic-audit-credential-payload">>,
-    {ok, Packet, Message} = opendsc_audit_codec:encode(
+    {ok, Packet, Message} = necto_audit_codec:encode(
         <<"audit.intent">>, (fields())#{payload => Secret, token_digest => Secret}, 0
     ),
     ?assertEqual(nomatch, binary:match(Packet, Secret)),
     Document = json:decode(Message),
     Details = maps:get(<<"details">>, Document),
     Extra = Document#{<<"payload">> => Secret, <<"details">> => Details#{<<"token">> => Secret}},
-    {ok, View} = opendsc_audit_codec:decode(record(json:encode(Extra)), sender()),
+    {ok, View} = necto_audit_codec:decode(record(json:encode(Extra)), sender()),
     ?assertEqual(nomatch, binary:match(term_to_binary(View), Secret)).
 
 invalid_required_fields_and_timestamp_test() ->
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:encode(<<"management.request">>, fields(), 0)
+        necto_audit_codec:encode(<<"management.request">>, fields(), 0)
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:encode(<<"audit.intent">>, maps:remove(actor_id, fields()), 0)
+        necto_audit_codec:encode(<<"audit.intent">>, maps:remove(actor_id, fields()), 0)
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:encode(<<"audit.intent">>, fields(), -1)
+        necto_audit_codec:encode(<<"audit.intent">>, fields(), -1)
     ),
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Document = json:decode(Message),
     Invalid = Document#{<<"ts">> => <<"2026-99-99T25:00:00.000000Z">>},
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode(record(json:encode(Invalid)), sender())
+        necto_audit_codec:decode(record(json:encode(Invalid)), sender())
     ).
 
 encoding_rejects_fields_dropped_by_the_shared_allowlist_test() ->
@@ -168,7 +168,7 @@ encoding_rejects_fields_dropped_by_the_shared_allowlist_test() ->
         fun({Key, Value}) ->
             ?assertEqual(
                 {error, invalid_audit_record},
-                opendsc_audit_codec:encode(<<"audit.intent">>, (fields())#{Key => Value}, 0)
+                necto_audit_codec:encode(<<"audit.intent">>, (fields())#{Key => Value}, 0)
             )
         end,
         [
@@ -185,12 +185,12 @@ encoding_rejects_fields_dropped_by_the_shared_allowlist_test() ->
 all_supported_management_operations_roundtrip_test() ->
     lists:foreach(
         fun(Operation) ->
-            {ok, _, Message} = opendsc_audit_codec:encode(
+            {ok, _, Message} = necto_audit_codec:encode(
                 <<"audit.intent">>, (fields())#{operation => Operation}, 0
             ),
             ?assertMatch(
                 {ok, #{operation := Operation}},
-                opendsc_audit_codec:decode(record(Message), sender())
+                necto_audit_codec:decode(record(Message), sender())
             )
         end,
         [
@@ -206,7 +206,7 @@ all_supported_management_operations_roundtrip_test() ->
     ).
 
 valid_envelope_cannot_hide_malformed_json_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Tail = binary:part(Message, 1, byte_size(Message) - 1),
     Invalid =
         [
@@ -222,41 +222,41 @@ valid_envelope_cannot_hide_malformed_json_test() ->
         fun(Bytes) ->
             ?assertEqual(
                 {error, invalid_audit_record},
-                opendsc_audit_codec:decode(record(Bytes), sender())
+                necto_audit_codec:decode(record(Bytes), sender())
             )
         end,
         Invalid
     ).
 
 depth_and_size_apply_even_to_unprojected_fields_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Document = json:decode(Message),
     AtLimit = lists:foldl(fun(_, Acc) -> [Acc] end, 0, lists:seq(1, 7)),
     ?assertMatch(
         {ok, _},
-        opendsc_audit_codec:decode(record(json:encode(Document#{<<"extra">> => AtLimit})), sender())
+        necto_audit_codec:decode(record(json:encode(Document#{<<"extra">> => AtLimit})), sender())
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode(
+        necto_audit_codec:decode(
             record(json:encode(Document#{<<"extra">> => [AtLimit]})), sender()
         )
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode(
+        necto_audit_codec:decode(
             record(json:encode(Document#{<<"extra">> => binary:copy(<<"x">>, 16385)})), sender()
         )
     ),
     ?assertMatch(
         {ok, _},
-        opendsc_audit_codec:decode(
+        necto_audit_codec:decode(
             record(json:encode(Document#{<<"extra">> => <<"\"[{{{\\]]]\"">>})), sender()
         )
     ).
 
 invalid_journal_fields_never_reach_public_view_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Document = json:decode(Message),
     Details = maps:get(<<"details">>, Document),
     lists:foreach(
@@ -264,7 +264,7 @@ invalid_journal_fields_never_reach_public_view_test() ->
             Changed = Document#{<<"details">> => Details#{Key => Value}},
             ?assertEqual(
                 {error, invalid_audit_record},
-                opendsc_audit_codec:decode(record(json:encode(Changed)), sender())
+                necto_audit_codec:decode(record(json:encode(Changed)), sender())
             )
         end,
         [
@@ -279,46 +279,46 @@ invalid_journal_fields_never_reach_public_view_test() ->
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:encode(<<"audit.intent">>, (fields())#{version => 1 bsl 1024}, 0)
+        necto_audit_codec:encode(<<"audit.intent">>, (fields())#{version => 1 bsl 1024}, 0)
     ),
     ?assertMatch(
         {ok, _, _},
-        opendsc_audit_codec:encode(
+        necto_audit_codec:encode(
             <<"audit.intent">>, (fields())#{version => null}, 253402300799999999
         )
     ).
 
 journal_json_cursor_and_exact_receipt_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Record = (record(Message))#{<<"__CURSOR">> => <<"s=synthetic;i=1">>},
     Bytes = iolist_to_binary(json:encode(Record)),
-    {ok, View, Cursor} = opendsc_audit_codec:decode_journal(Bytes, sender()),
+    {ok, View, Cursor} = necto_audit_codec:decode_journal(Bytes, sender()),
     ?assertEqual(<<"s=synthetic;i=1">>, Cursor),
     ?assertEqual(
         {ok, View, Cursor},
-        opendsc_audit_codec:receipt(Bytes, sender(), Message)
+        necto_audit_codec:receipt(Bytes, sender(), Message)
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:receipt(Bytes, sender(), <<Message/binary, " ">>)
+        necto_audit_codec:receipt(Bytes, sender(), <<Message/binary, " ">>)
     ),
     ?assertEqual(
         {error, untrusted_sender},
-        opendsc_audit_codec:receipt(Bytes, (sender())#{pid => 18}, Message)
+        necto_audit_codec:receipt(Bytes, (sender())#{pid => 18}, Message)
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:receipt(Bytes, maps:remove(pid, sender()), Message)
+        necto_audit_codec:receipt(Bytes, maps:remove(pid, sender()), Message)
     ).
 
 journal_json_rejects_bad_cursors_and_duplicate_metadata_test() ->
-    {ok, _, Message} = opendsc_audit_codec:encode(<<"audit.intent">>, fields(), 0),
+    {ok, _, Message} = necto_audit_codec:encode(<<"audit.intent">>, fields(), 0),
     Record = record(Message),
     lists:foreach(
         fun(Cursor) ->
             ?assertEqual(
                 {error, invalid_audit_record},
-                opendsc_audit_codec:decode_journal(
+                necto_audit_codec:decode_journal(
                     iolist_to_binary(json:encode(Record#{<<"__CURSOR">> => Cursor})), sender()
                 )
             )
@@ -329,15 +329,15 @@ journal_json_rejects_bad_cursors_and_duplicate_metadata_test() ->
     Tail = binary:part(Valid, 1, byte_size(Valid) - 1),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode_journal(<<"{\"_UID\":\"1000\",", Tail/binary>>, sender())
+        necto_audit_codec:decode_journal(<<"{\"_UID\":\"1000\",", Tail/binary>>, sender())
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode_journal(binary:copy(<<" ">>, 32769), sender())
+        necto_audit_codec:decode_journal(binary:copy(<<" ">>, 32769), sender())
     ),
     ?assertEqual(
         {error, invalid_audit_record},
-        opendsc_audit_codec:decode_journal(<<"{\"__CURSOR\":\"\\uD800\"}">>, sender())
+        necto_audit_codec:decode_journal(<<"{\"__CURSOR\":\"\\uD800\"}">>, sender())
     ).
 
 malformed_messages_are_bounded_test_() ->
@@ -362,11 +362,11 @@ malformed_messages_are_bounded_test_() ->
             fun(Message) ->
                 ?assertEqual(
                     {error, invalid_audit_record},
-                    opendsc_audit_codec:decode(record(Message), sender())
+                    necto_audit_codec:decode(record(Message), sender())
                 ),
-                ?assertMatch({error, _}, opendsc_audit_codec:decode_journal(Message, sender())),
+                ?assertMatch({error, _}, necto_audit_codec:decode_journal(Message, sender())),
                 ?assertMatch(
-                    {error, _}, opendsc_audit_codec:receipt(Message, sender(), <<"expected">>)
+                    {error, _}, necto_audit_codec:receipt(Message, sender(), <<"expected">>)
                 )
             end,
             Messages

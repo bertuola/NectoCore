@@ -29,12 +29,12 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     defdelegate emit_event(name, fields), to: Core.Erlang
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
   end
 
   defmodule Alarm do
     use GenServer
-    def start_link(_), do: GenServer.start_link(__MODULE__, [], name: :opendsc_alarm)
+    def start_link(_), do: GenServer.start_link(__MODULE__, [], name: :necto_alarm)
     def init(state), do: {:ok, state}
     def handle_call({:submit, _, _, _, _}, _, state), do: {:reply, :ok, state}
     def handle_call({:condition, _, _}, _, state), do: {:reply, :ok, state}
@@ -248,10 +248,10 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     hold_intent = context[:hold_intent]
 
     start_supervised!(%{
-      id: :opendsc_audit,
+      id: :necto_audit,
       restart: :temporary,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
@@ -1301,7 +1301,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert JSON.decode!(request(:get, location, token).resp_body)["id"] == id
     assert {:ok, before} = :opendsc_config.backup_snapshot()
 
-    stop_supervised!(:opendsc_audit)
+    stop_supervised!(:necto_audit)
     failed = request(:patch, location, token, %{"screening_mode" => "enforce"}, version + 1)
     assert failed.status == 503
     assert JSON.decode!(failed.resp_body)["code"] == "audit_unavailable"
@@ -2278,7 +2278,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     last = request(:delete, "/v1/tokens/" <> actor.token_id, admin, nil, version)
     assert last.status == 422
     assert {:ok, _} = :opendsc_config.authenticate(admin)
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
     blocked = request(:post, "/v1/tokens", admin, body, version)
     assert blocked.status == 503
     refute JSON.decode!(blocked.resp_body)["token"]
@@ -2342,7 +2342,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     changed = request(:put, "/v1/users/viewer", admin, %{"role" => "operator"}, current)
     assert changed.status == 200
     assert request(:get, "/v1/users?cursor=" <> cursor, admin).status == 412
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
     assert request(:get, "/v1/users", admin).status == 503
     assert request(:get, "/v1/routes", admin).status == 200
   end
@@ -2967,7 +2967,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
     assert location == collection <> "/%2E%2E%2Fpeer%3Fx%23y"
     assert JSON.decode!(request(:get, location, token).resp_body)["peer_id"] == id
     assert {:ok, before} = :opendsc_config.backup_snapshot()
-    stop_supervised!(:opendsc_audit)
+    stop_supervised!(:necto_audit)
 
     for {method, path, body} <- [
           {:patch, root, %{"retention_days" => 40}},

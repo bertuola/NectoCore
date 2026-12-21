@@ -222,10 +222,10 @@ windows_f5_disabled(Config) ->
             BeforeHandlers = lists:sort(gen_event:which_handlers(alarm_handler)),
             ?assertEqual(ok, opendsc:start()),
             ?assert(is_pid(whereis(opendsc_service))),
-            ?assertEqual(undefined, whereis(opendsc_alarm_sup)),
-            ?assertEqual(undefined, whereis(opendsc_alarm_store)),
-            ?assertEqual(undefined, whereis(opendsc_alarm)),
-            ?assertEqual(undefined, whereis(opendsc_alarm_adapter)),
+            ?assertEqual(undefined, whereis(necto_alarm_sup)),
+            ?assertEqual(undefined, whereis(necto_alarm_store)),
+            ?assertEqual(undefined, whereis(necto_alarm)),
+            ?assertEqual(undefined, whereis(necto_alarm_adapter)),
             ?assertEqual(BeforeHandlers, lists:sort(gen_event:which_handlers(alarm_handler))),
             ?assertEqual(BeforeEnv, lists:sort(application:get_all_env(os_mon))),
             Logs = collect_logs([]),
@@ -2162,10 +2162,10 @@ management_peer_views(Config) ->
     setup(Config, [peer(<<"in.example.net">>, Config)], #{<<"management_users">> => [Admin]}),
     ?assertEqual({error, not_started}, opendsc:peers()),
     ok = opendsc:start(),
-    {ok, Audit} = opendsc_audit:start_link(#{
+    {ok, Audit} = necto_audit:start_link(#{
         write => fun(_, _, _) -> ok end,
         recover => fun(_) -> {ok, []} end,
-        sequence => opendsc_audit:sequence_test()
+        sequence => necto_audit:sequence_test()
     }),
     unlink(Audit),
     Port = persistent_term:get({?MODULE, primary_port}),

@@ -59,12 +59,12 @@ begin_boot(OldHandler) ->
         logger => maps:get(formatter, OldHandler),
         filters => maps:get(filters, OldHandler, []),
         level => maps:get(level, OldPrimary),
-        audit_handler => logger:get_handler_config(opendsc_audit)
+        audit_handler => logger:get_handler_config(necto_audit)
     },
     try
-        ok = opendsc_log:configure(),
+        ok = necto_log:configure(),
         ok = opendsc_systemd:starting(),
-        ok = opendsc_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
+        ok = necto_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
         case prepare_configured() of
             {ok, Bootstrap, Store} -> {ok, Bootstrap, Store, State};
             {error, Reason} -> abort_boot(State, Reason)
@@ -81,7 +81,7 @@ restore_failed_boot(#{
     level := Level,
     audit_handler := PreviousAudit
 }) ->
-    ok = opendsc_audit_handler:restore(PreviousAudit),
+    ok = necto_audit_handler:restore(PreviousAudit),
     ok = logger:set_handler_config(default, filters, Filters),
     ok = logger:set_handler_config(default, formatter, Formatter),
     logger:set_primary_config(level, Level).
@@ -94,7 +94,7 @@ complete_boot(Pid, State) ->
             ok = boot_test_hook(after_commit_boot),
             case opendsc_pseudonym_keys:validate_configuration() of
                 ok ->
-                    ok = opendsc_trace:configure(),
+                    ok = necto_trace:configure(),
                     report_capture_configuration(),
                     _ = spawn(fun confirm_after_public_start/0),
                     report_disabled_alarm_platform(),
@@ -128,7 +128,7 @@ resume_boot() ->
         ok ->
             case opendsc_pseudonym_keys:validate_configuration() of
                 ok ->
-                    ok = opendsc_trace:configure(),
+                    ok = necto_trace:configure(),
                     report_capture_configuration(),
                     case opendsc_config:confirm_start() of
                         {ok, _} -> confirm_readiness();
@@ -146,7 +146,7 @@ report_capture_configuration() ->
         ok ->
             ok;
         {error, _Reason} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => capture_configuration_failed
             })
     end.
@@ -159,13 +159,13 @@ confirm_after_public_start() ->
                     confirm_readiness();
                 {error, _Reason} ->
                     mark_startup_failed(),
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_log:emit(<<"diameter.integration.error">>, #{
                         reason => startup_confirmation_failed
                     })
             end;
         {error, _Reason} ->
             mark_startup_failed(),
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -173,13 +173,13 @@ confirm_after_public_start() ->
 confirm_readiness() ->
     case opendsc_lifecycle:mark_ready() of
         ok ->
-            ok = opendsc_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
+            ok = necto_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
             ok = opendsc_systemd:ready();
         {error, doic_not_ready} ->
             ok;
         {error, _Reason} ->
             mark_startup_failed(),
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -206,7 +206,7 @@ mark_startup_failed() ->
         {error, not_started} ->
             ok;
         {error, invalid_transition} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -231,7 +231,7 @@ await_public_start_until(Deadline) ->
 
 report_disabled_alarm_platform() ->
     case os:type() of
-        {win32, _} -> opendsc_log:emit(<<"alarm.disabled">>, #{reason => unsupported_platform});
+        {win32, _} -> necto_log:emit(<<"alarm.disabled">>, #{reason => unsupported_platform});
         _ -> ok
     end.
 
@@ -313,7 +313,7 @@ prep_stop(State) ->
 -doc "OTP application stop/1 callback: restore the previous default formatter, filters and level, removing only a newly installed native audit handler. Conflicting audit-handler replacement fails explicitly. Returns ok on success. Introduced in 0.1.0.".
 stop(#{logger := Formatter, filters := Filters, level := Level} = State) ->
     case maps:find(audit_handler, State) of
-        {ok, PreviousAudit} -> ok = opendsc_audit_handler:restore(PreviousAudit);
+        {ok, PreviousAudit} -> ok = necto_audit_handler:restore(PreviousAudit);
         error -> ok
     end,
     ok = logger:remove_handler_filter(default, opendsc_safety),
@@ -342,4 +342,4 @@ restore_filters(Filters) ->
         end,
         Filters
     ).
-publish(#{event := Name} = D) -> opendsc_log:emit(Name, D).
+publish(#{event := Name} = D) -> necto_log:emit(Name, D).

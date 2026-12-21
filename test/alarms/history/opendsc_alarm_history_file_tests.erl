@@ -25,31 +25,31 @@ platform_test_() ->
             [
                 ?_assertEqual(
                     {error, unsupported_platform},
-                    opendsc_alarm_history_file:initialize("history", "release")
+                    necto_alarm_history_file:initialize("history", "release")
                 )
             ]
     end.
 
 initialize_and_reopen() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, Incarnation} = opendsc_alarm_history_file:initialize(Path, Release),
+        {ok, Incarnation} = necto_alarm_history_file:initialize(Path, Release),
         ?assertEqual(16, byte_size(Incarnation)),
         {ok, File} = file:open(Path, [read, raw, binary]),
         try
-            {ok, State} = opendsc_alarm_history_scan:scan(File, 1),
+            {ok, State} = necto_alarm_history_scan:scan(File, 1),
             ?assertEqual(Incarnation, maps:get(incarnation, State)),
             ?assertEqual(0, maps:get(count, State))
         after
             ok = file:close(File)
         end,
-        ?assertEqual(ok, opendsc_alarm_history_path:validate(Path, Release))
+        ?assertEqual(ok, necto_alarm_history_path:validate(Path, Release))
     end).
 
 existing_file_is_preserved() ->
     with_directory(fun(Path, Release, _) ->
         ok = file:write_file(Path, <<"existing private history">>),
         ok = file:change_mode(Path, 8#600),
-        ?assertEqual({error, eexist}, opendsc_alarm_history_file:initialize(Path, Release)),
+        ?assertEqual({error, eexist}, necto_alarm_history_file:initialize(Path, Release)),
         ?assertEqual({ok, <<"existing private history">>}, file:read_file(Path))
     end).
 
@@ -63,7 +63,7 @@ create_failures_do_not_replace_history() ->
                 end,
                 ?assertMatch(
                     {error, _},
-                    opendsc_alarm_history_file:initialize_test(Path, Release, Hook)
+                    necto_alarm_history_file:initialize_test(Path, Release, Hook)
                 ),
                 ?assertEqual({error, enoent}, file:read_file(Path))
             end)
@@ -79,7 +79,7 @@ create_failures_do_not_replace_history() ->
             (_) ->
                 ok
         end,
-        ?assertMatch({error, _}, opendsc_alarm_history_file:initialize_test(Path, Release, Hook)),
+        ?assertMatch({error, _}, necto_alarm_history_file:initialize_test(Path, Release, Hook)),
         ?assertEqual({ok, <<"concurrent file">>}, file:read_file(Path))
     end).
 
@@ -96,7 +96,7 @@ creation_link_crash_is_reconciled() ->
                 (_) ->
                     ok
             end,
-            opendsc_alarm_history_file:initialize_test(Path, Release, Hook)
+            necto_alarm_history_file:initialize_test(Path, Release, Hook)
         end),
         receive
             {reached, Pid} -> ok;
@@ -108,22 +108,22 @@ creation_link_crash_is_reconciled() ->
             {'DOWN', Ref, process, Pid, killed} -> ok
         after 5000 -> error(kill_timeout)
         end,
-        ?assertEqual({ok, recovered}, opendsc_alarm_history_file:recover_create(Path, Release)),
-        ?assertEqual(ok, opendsc_alarm_history_path:validate(Path, Release)),
+        ?assertEqual({ok, recovered}, necto_alarm_history_file:recover_create(Path, Release)),
+        ?assertEqual(ok, necto_alarm_history_path:validate(Path, Release)),
         {ok, Names} = file:list_dir(Directory),
         ?assertEqual(["history"], Names)
     end).
 
 bounded_append_survives_reopen() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, Initial} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, One} = opendsc_alarm_history_file:append(Initial, record(1)),
-        {ok, Two} = opendsc_alarm_history_file:append(One, record(2)),
-        {ok, Three} = opendsc_alarm_history_file:append(Two, record(3)),
-        ok = opendsc_alarm_history_file:close(Three),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, Initial} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, One} = necto_alarm_history_file:append(Initial, record(1)),
+        {ok, Two} = necto_alarm_history_file:append(One, record(2)),
+        {ok, Three} = necto_alarm_history_file:append(Two, record(3)),
+        ok = necto_alarm_history_file:close(Three),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 2, 2),
         try
-            {ok, Page} = opendsc_alarm_history_file:query(
+            {ok, Page} = necto_alarm_history_file:query(
                 Reopened, #{from => 0, until => 10, limit => 10}, <<42:256>>
             ),
             Items = maps:get(items, Page),
@@ -137,47 +137,47 @@ bounded_append_survives_reopen() ->
                 Items
             )
         after
-            ok = opendsc_alarm_history_file:close(Reopened)
+            ok = necto_alarm_history_file:close(Reopened)
         end
     end).
 
 invalid_limits_and_corrupt_history_fail_safely() ->
     with_directory(fun(Path, Release, _) ->
-        ?assertEqual({error, invalid_limit}, opendsc_alarm_history_file:open(Path, Release, 3, 2)),
+        ?assertEqual({error, invalid_limit}, necto_alarm_history_file:open(Path, Release, 3, 2)),
         ok = file:write_file(Path, <<"truncated">>),
         ok = file:change_mode(Path, 8#600),
-        ?assertMatch({error, _}, opendsc_alarm_history_file:open(Path, Release, 2, 2)),
+        ?assertMatch({error, _}, necto_alarm_history_file:open(Path, Release, 2, 2)),
         ?assertEqual({ok, <<"truncated">>}, file:read_file(Path))
     end).
 
 uncertain_append_is_explicit() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
         Hook = fun
             (before_sync) -> {error, injected};
             (_) -> ok
         end,
         ?assertEqual(
             {error, {uncertain_append, 1, injected}},
-            opendsc_alarm_history_file:append_test(State, record(1), Hook)
+            necto_alarm_history_file:append_test(State, record(1), Hook)
         ),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 2, 2),
         try
-            {ok, Page} = opendsc_alarm_history_file:query(
+            {ok, Page} = necto_alarm_history_file:query(
                 Reopened, #{from => 0, until => 10, limit => 10}, <<42:256>>
             ),
             ?assertEqual(1, length(maps:get(items, Page)))
         after
-            ok = opendsc_alarm_history_file:close(Reopened)
+            ok = necto_alarm_history_file:close(Reopened)
         end
     end).
 
 reopening_requires_sync() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
         ?assertMatch(
             {error, {uncertain_append, 1, injected}},
-            opendsc_alarm_history_file:append_test(State, record(1), fun
+            necto_alarm_history_file:append_test(State, record(1), fun
                 (before_sync) -> {error, injected};
                 (_) -> ok
             end)
@@ -185,14 +185,14 @@ reopening_requires_sync() ->
         {ok, Original} = file:read_file(Path),
         ?assertMatch(
             {error, {history_sync, injected}},
-            opendsc_alarm_history_file:open_test(Path, Release, 2, 2, fun
+            necto_alarm_history_file:open_test(Path, Release, 2, 2, fun
                 (before_open_sync) -> {error, injected};
                 (_) -> ok
             end)
         ),
         ?assertEqual({ok, Original}, file:read_file(Path)),
         Parent = self(),
-        {ok, Reopened} = opendsc_alarm_history_file:open_test(Path, Release, 2, 2, fun
+        {ok, Reopened} = necto_alarm_history_file:open_test(Path, Release, 2, 2, fun
             (before_open_sync) ->
                 Parent ! open_sync,
                 ok;
@@ -203,141 +203,141 @@ reopening_requires_sync() ->
             open_sync -> ok
         after 1000 -> error(no_open_sync)
         end,
-        ?assertEqual(1, length(opendsc_alarm_history_file:loaded(Reopened))),
-        ok = opendsc_alarm_history_file:close(Reopened)
+        ?assertEqual(1, length(necto_alarm_history_file:loaded(Reopened))),
+        ok = necto_alarm_history_file:close(Reopened)
     end).
 
 uncertain_append_reconciles_without_duplication() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
         Hook = fun
             (before_sync) -> {error, injected};
             (_) -> ok
         end,
         ?assertMatch(
             {error, {uncertain_append, 1, _}},
-            opendsc_alarm_history_file:append_test(State, record(1), Hook)
+            necto_alarm_history_file:append_test(State, record(1), Hook)
         ),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 2, 2),
         ?assertEqual(
             {ok, already_durable},
-            opendsc_alarm_history_file:reconcile_append(Reopened, 1, record(1))
+            necto_alarm_history_file:reconcile_append(Reopened, 1, record(1))
         ),
         ?assertEqual(
             {error, sequence_conflict},
-            opendsc_alarm_history_file:reconcile_append(Reopened, 1, record(2))
+            necto_alarm_history_file:reconcile_append(Reopened, 1, record(2))
         ),
         ?assertEqual(
             {ok, not_written},
-            opendsc_alarm_history_file:reconcile_append(Reopened, 2, record(2))
+            necto_alarm_history_file:reconcile_append(Reopened, 2, record(2))
         ),
         ?assertEqual(
             {error, invalid_record},
-            opendsc_alarm_history_file:reconcile_append(Reopened, 2, record(1 bsl 64))
+            necto_alarm_history_file:reconcile_append(Reopened, 2, record(1 bsl 64))
         ),
-        {ok, Next} = opendsc_alarm_history_file:append(Reopened, record(2)),
-        {ok, Page} = opendsc_alarm_history_file:query(
+        {ok, Next} = necto_alarm_history_file:append(Reopened, record(2)),
+        {ok, Page} = necto_alarm_history_file:query(
             Next, #{from => 0, until => 10, limit => 10}, <<42:256>>
         ),
         ?assertEqual(2, length(maps:get(items, Page))),
-        ok = opendsc_alarm_history_file:close(Next)
+        ok = necto_alarm_history_file:close(Next)
     end).
 
 outage_gap_survives_reopen_and_expires() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, One} = opendsc_alarm_history_file:append(State, record(1)),
-        ?assertEqual({error, invalid_gap}, opendsc_alarm_history_file:append_gap(One, 3, 4)),
-        {ok, Gapped} = opendsc_alarm_history_file:append_gap(One, 2, 4),
-        ok = opendsc_alarm_history_file:close(Gapped),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, Five} = opendsc_alarm_history_file:append(Reopened, record(5)),
-        {ok, Page} = opendsc_alarm_history_file:query(
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, One} = necto_alarm_history_file:append(State, record(1)),
+        ?assertEqual({error, invalid_gap}, necto_alarm_history_file:append_gap(One, 3, 4)),
+        {ok, Gapped} = necto_alarm_history_file:append_gap(One, 2, 4),
+        ok = necto_alarm_history_file:close(Gapped),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, Five} = necto_alarm_history_file:append(Reopened, record(5)),
+        {ok, Page} = necto_alarm_history_file:query(
             Five, #{from => 100, until => 200, limit => 1}, <<42:256>>
         ),
         ?assertEqual(true, maps:get(history_incomplete, Page)),
         ?assertEqual([{2, 4}], maps:get(gaps, Page)),
-        {ok, Six} = opendsc_alarm_history_file:append(Five, record(6)),
-        {ok, AfterRetention} = opendsc_alarm_history_file:query(
+        {ok, Six} = necto_alarm_history_file:append(Five, record(6)),
+        {ok, AfterRetention} = necto_alarm_history_file:query(
             Six, #{from => 0, until => 10, limit => 10}, <<42:256>>
         ),
         ?assertEqual(false, maps:get(history_incomplete, AfterRetention)),
         ?assertEqual([], maps:get(gaps, AfterRetention)),
-        ok = opendsc_alarm_history_file:close(Six)
+        ok = necto_alarm_history_file:close(Six)
     end).
 
 uncertain_gap_reconciles_without_duplication() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, One} = opendsc_alarm_history_file:append(State, record(1)),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, One} = necto_alarm_history_file:append(State, record(1)),
         Hook = fun
             (before_sync) -> {error, injected};
             (_) -> ok
         end,
         ?assertMatch(
             {error, {uncertain_gap, 2, 4, _}},
-            opendsc_alarm_history_file:append_gap_test(One, 2, 4, Hook)
+            necto_alarm_history_file:append_gap_test(One, 2, 4, Hook)
         ),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 2, 2),
         ?assertEqual(
             {ok, already_durable},
-            opendsc_alarm_history_file:reconcile_gap(Reopened, 2, 4)
+            necto_alarm_history_file:reconcile_gap(Reopened, 2, 4)
         ),
         ?assertEqual(
             {error, sequence_conflict},
-            opendsc_alarm_history_file:reconcile_gap(Reopened, 2, 3)
+            necto_alarm_history_file:reconcile_gap(Reopened, 2, 3)
         ),
         ?assertEqual(
             {ok, not_written},
-            opendsc_alarm_history_file:reconcile_gap(Reopened, 5, 6)
+            necto_alarm_history_file:reconcile_gap(Reopened, 5, 6)
         ),
         ?assertEqual(
             {error, invalid_gap},
-            opendsc_alarm_history_file:reconcile_gap(Reopened, 5, 1 bsl 64)
+            necto_alarm_history_file:reconcile_gap(Reopened, 5, 1 bsl 64)
         ),
-        ok = opendsc_alarm_history_file:close(Reopened)
+        ok = necto_alarm_history_file:close(Reopened)
     end).
 
 adjacent_gaps_remain_bounded() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, One} = opendsc_alarm_history_file:append(State, record(1)),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, One} = necto_alarm_history_file:append(State, record(1)),
         Final = lists:foldl(
             fun(N, Current) ->
-                {ok, Next} = opendsc_alarm_history_file:append_gap(Current, N, N),
+                {ok, Next} = necto_alarm_history_file:append_gap(Current, N, N),
                 Next
             end,
             One,
             lists:seq(2, 20)
         ),
-        {ok, Page} = opendsc_alarm_history_file:query(
+        {ok, Page} = necto_alarm_history_file:query(
             Final, #{from => 0, until => 10, limit => 10}, <<42:256>>
         ),
         ?assertEqual([{2, 20}], maps:get(gaps, Page)),
         {ok, Bytes} = file:read_file(Path),
         ?assert(byte_size(Bytes) < 1024),
-        ok = opendsc_alarm_history_file:close(Final)
+        ok = necto_alarm_history_file:close(Final)
     end).
 
 reconciliation_requires_sync() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
-        {ok, One} = opendsc_alarm_history_file:append(State, record(1)),
-        {ok, Gapped} = opendsc_alarm_history_file:append_gap(One, 2, 3),
-        ok = opendsc_alarm_history_file:close(Gapped),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, One} = necto_alarm_history_file:append(State, record(1)),
+        {ok, Gapped} = necto_alarm_history_file:append_gap(One, 2, 3),
+        ok = necto_alarm_history_file:close(Gapped),
         ?assertMatch(
             {error, {history_sync, _}},
-            opendsc_alarm_history_file:reconcile_append(One, 1, record(1))
+            necto_alarm_history_file:reconcile_append(One, 1, record(1))
         ),
         ?assertMatch(
             {error, {history_sync, _}},
-            opendsc_alarm_history_file:reconcile_gap(Gapped, 2, 3)
+            necto_alarm_history_file:reconcile_gap(Gapped, 2, 3)
         )
     end).
 
 torn_uncertain_append_is_preserved() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, State} = opendsc_alarm_history_file:open(Path, Release, 2, 2),
+        {ok, State} = necto_alarm_history_file:open(Path, Release, 2, 2),
         Hook = fun
             (before_sync) ->
                 {ok, File} = file:open(Path, [read, write, raw, binary]),
@@ -350,37 +350,37 @@ torn_uncertain_append_is_preserved() ->
         end,
         ?assertMatch(
             {error, {uncertain_append, 1, _}},
-            opendsc_alarm_history_file:append_test(State, record(1), Hook)
+            necto_alarm_history_file:append_test(State, record(1), Hook)
         ),
         {ok, Damaged} = file:read_file(Path),
         ?assertMatch(
             {error, {history_unavailable, _}},
-            opendsc_alarm_history_file:open(Path, Release, 2, 2)
+            necto_alarm_history_file:open(Path, Release, 2, 2)
         ),
         ?assertEqual({ok, Damaged}, file:read_file(Path))
     end).
 
 reconciles_gap_coalesced_by_lower_limit() ->
     with_directory(fun(Path, Release, _) ->
-        {ok, Initial} = opendsc_alarm_history_file:open(Path, Release, 1, 3),
-        {ok, One} = opendsc_alarm_history_file:append(Initial, record(1)),
-        {ok, Two} = opendsc_alarm_history_file:append(One, record(2)),
-        {ok, Three} = opendsc_alarm_history_file:append(Two, record(3)),
-        {ok, Gap} = opendsc_alarm_history_file:append_gap(Three, 4, 4),
+        {ok, Initial} = necto_alarm_history_file:open(Path, Release, 1, 3),
+        {ok, One} = necto_alarm_history_file:append(Initial, record(1)),
+        {ok, Two} = necto_alarm_history_file:append(One, record(2)),
+        {ok, Three} = necto_alarm_history_file:append(Two, record(3)),
+        {ok, Gap} = necto_alarm_history_file:append_gap(Three, 4, 4),
         Hook = fun
             (before_sync) -> {error, injected};
             (_) -> ok
         end,
         ?assertMatch(
             {error, {uncertain_gap, 5, 5, _}},
-            opendsc_alarm_history_file:append_gap_test(Gap, 5, 5, Hook)
+            necto_alarm_history_file:append_gap_test(Gap, 5, 5, Hook)
         ),
-        {ok, Reopened} = opendsc_alarm_history_file:open(Path, Release, 1, 2),
+        {ok, Reopened} = necto_alarm_history_file:open(Path, Release, 1, 2),
         ?assertEqual(
             {ok, already_durable},
-            opendsc_alarm_history_file:reconcile_gap(Reopened, 5, 5)
+            necto_alarm_history_file:reconcile_gap(Reopened, 5, 5)
         ),
-        ok = opendsc_alarm_history_file:close(Reopened)
+        ok = necto_alarm_history_file:close(Reopened)
     end).
 
 record(Time) ->

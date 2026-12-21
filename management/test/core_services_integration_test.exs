@@ -25,7 +25,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     assert {:module, :necto_log_catalogue} = Code.ensure_loaded(:necto_log_catalogue)
     path = :necto_log_catalogue |> :code.which() |> List.to_string() |> Path.expand()
     assert String.starts_with?(path, Path.expand(Mix.Project.build_path()) <> "/lib/necto_core/")
-    assert %{event: "node.ready", service: :opendsc} = :opendsc_log.event("node.ready", %{})
+    assert %{event: "node.ready", service: :opendsc} = :necto_log.event("node.ready", %{})
     assert :ok = Core.Erlang.emit_event("node.ready", %{})
   end
 
@@ -83,21 +83,21 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     alarm_store =
       start_supervised!(%{
-        id: :opendsc_alarm_store,
-        start: {:opendsc_alarm_store, :start_link, [alarm_config]},
+        id: :necto_alarm_store,
+        start: {:necto_alarm_store, :start_link, [alarm_config]},
         restart: :temporary
       })
 
     :ok =
       :gen_event.add_handler(
         :alarm_handler,
-        :opendsc_alarm_handler,
+        :necto_alarm_handler,
         {:mirror, alarm_store}
       )
 
     start_supervised!(%{
-      id: :opendsc_alarm,
-      start: {:opendsc_alarm, :start_link, []},
+      id: :necto_alarm,
+      start: {:necto_alarm, :start_link, []},
       restart: :temporary
     })
 
@@ -196,10 +196,10 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     failed_audit_outcome = context[:failed_audit_outcome]
 
     start_supervised!(%{
-      id: :opendsc_audit,
+      id: :necto_audit,
       restart: :temporary,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
@@ -223,17 +223,17 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
         :gen_server.stop(:opendsc_config)
       end
 
-      if Process.whereis(:opendsc_alarm) do
-        for %{key: {type, object}} <- :opendsc_alarm.active() do
-          :ok = :opendsc_alarm.clear(type, object)
+      if Process.whereis(:necto_alarm) do
+        for %{key: {type, object}} <- :necto_alarm.active() do
+          :ok = :necto_alarm.clear(type, object)
         end
 
-        assert :opendsc_alarm.active() == []
-        :gen_server.stop(:opendsc_alarm)
+        assert :necto_alarm.active() == []
+        :gen_server.stop(:necto_alarm)
       end
 
-      if :opendsc_alarm_handler in :gen_event.which_handlers(:alarm_handler) do
-        :gen_event.delete_handler(:alarm_handler, :opendsc_alarm_handler, [])
+      if :necto_alarm_handler in :gen_event.which_handlers(:alarm_handler) do
+        :gen_event.delete_handler(:alarm_handler, :necto_alarm_handler, [])
       end
     end)
 
@@ -330,7 +330,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     {:ok, before_snapshot} = :opendsc_config.snapshot()
     primary = Path.join(directory, "diameter.json")
     before_primary = File.read!(primary)
-    :ok = GenServer.stop(:opendsc_audit)
+    :ok = GenServer.stop(:necto_audit)
 
     response = rest(:patch, "/v1/configuration", %{"routes" => []}, admin_token, version)
 
@@ -616,7 +616,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     historical = JSON.decode!(historical)
     assert {:ok, %{versions: versions}} = :opendsc_config.history()
     assert {:ok, %{users: users}} = :opendsc_config.management_users()
-    assert [] = :opendsc_alarm.active()
+    assert [] = :necto_alarm.active()
 
     assert {:ok, %{items: []}} =
              await_alarm_history(%{from: 0, until: 9_223_372_036_854_775_807, limit: 10})
@@ -1854,11 +1854,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
        context do
     object = {:backend, "latest-history"}
     key = {:backend_failing, object}
-    assert :ok = :opendsc_alarm.raise(:backend_failing, object, :major, %{})
-    assert [%{key: ^key}] = :opendsc_alarm.active()
-    assert :ok = :opendsc_alarm.ack(key, "admin")
-    assert :ok = :opendsc_alarm.clear(:backend_failing, object)
-    assert [] = :opendsc_alarm.active()
+    assert :ok = :necto_alarm.raise(:backend_failing, object, :major, %{})
+    assert [%{key: ^key}] = :necto_alarm.active()
+    assert :ok = :necto_alarm.ack(key, "admin")
+    assert :ok = :necto_alarm.clear(:backend_failing, object)
+    assert [] = :necto_alarm.active()
 
     assert {:ok, %{items: native}} = await_alarm_history(%{limit: 50})
     assert Enum.map(native, & &1.transition) == [:cleared, :acknowledged, :raised]
@@ -1934,8 +1934,8 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     object = {:backend, "f15-alarm-parity-#{System.unique_integer([:positive])}"}
     key = {:backend_failing, object}
-    assert :ok = :opendsc_alarm.raise(:backend_failing, object, :major, %{})
-    assert [%{key: ^key, acknowledged: false}] = :opendsc_alarm.active()
+    assert :ok = :necto_alarm.raise(:backend_failing, object, :major, %{})
+    assert [%{key: ^key, acknowledged: false}] = :necto_alarm.active()
 
     response = rest(:get, "/v1/alarms/active", token)
     assert response.status == 200
@@ -1947,7 +1947,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
       case interface do
         :native ->
           # The trusted native API takes an operator identity, not a management role.
-          assert :ok = :opendsc_alarm.ack(key, actor)
+          assert :ok = :necto_alarm.ack(key, actor)
           {200, nil}
 
         :rest ->
@@ -1965,11 +1965,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     if role == :viewer do
       assert {403, %{"code" => "authorization_denied"}} = {status, body}
-      assert [%{key: ^key, acknowledged: false}] = :opendsc_alarm.active()
+      assert [%{key: ^key, acknowledged: false}] = :necto_alarm.active()
     else
       assert status == 200
       if interface != :native, do: assert(body["outcome"] == "completed")
-      assert [%{key: ^key, acknowledged: true, operator: ^actor}] = :opendsc_alarm.active()
+      assert [%{key: ^key, acknowledged: true, operator: ^actor}] = :necto_alarm.active()
     end
 
     if interface != :native do
@@ -2016,7 +2016,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
   end
 
   defp await_alarm_history(query, attempts \\ 100) do
-    case :opendsc_alarm.history_query(query) do
+    case :necto_alarm.history_query(query) do
       {:error, :history_unavailable} when attempts > 0 ->
         Process.sleep(10)
         await_alarm_history(query, attempts - 1)
@@ -2555,7 +2555,7 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
 
     assert health_problem["code"] == "core_unavailable"
 
-    :ok = GenServer.stop(:opendsc_audit)
+    :ok = GenServer.stop(:necto_audit)
     assert {:error, :audit_failure} = :opendsc.audit_history(%{})
     audit = rest(:get, "/v1/audit", admin_token)
     assert audit.status == 503

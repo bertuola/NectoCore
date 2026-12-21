@@ -8,7 +8,7 @@ unsupported_platform_is_explicit_test() ->
         _ ->
             ?assertEqual(
                 {error, unsupported_platform},
-                opendsc_alarm_history_path:validate("absolute-path", "release-path")
+                necto_alarm_history_path:validate("absolute-path", "release-path")
             ),
             ?assertMatch(
                 {error, #{
@@ -51,7 +51,7 @@ linux_path_validation() ->
     try
         ?assertEqual(
             ok,
-            opendsc_alarm_history_path:validate(filename:join(Outside, "history"), Release)
+            necto_alarm_history_path:validate(filename:join(Outside, "history"), Release)
         ),
         ?assertMatch(
             {error, #{event := <<"config.bootstrap_invalid">>, setting := alarm_history_path}},
@@ -87,48 +87,48 @@ linux_path_validation() ->
         ),
         ?assertEqual(
             ok,
-            opendsc_alarm_history_path:validate(filename:join(Outside, "new-history"), Release)
+            necto_alarm_history_path:validate(filename:join(Outside, "new-history"), Release)
         ),
         ?assertEqual(
             {error, inside_release},
-            opendsc_alarm_history_path:validate(filename:join(Release, "history"), Release)
+            necto_alarm_history_path:validate(filename:join(Release, "history"), Release)
         ),
         ?assertEqual(
             {error, symlink_path},
-            opendsc_alarm_history_path:validate(filename:join(Alias, "history"), Release)
+            necto_alarm_history_path:validate(filename:join(Alias, "history"), Release)
         ),
         ?assertEqual(
             {error, symlink_path},
-            opendsc_alarm_history_path:validate(PrivateFile, Alias)
+            necto_alarm_history_path:validate(PrivateFile, Alias)
         ),
         ?assertEqual(
             {error, symlink_path},
-            opendsc_alarm_history_path:validate(FileAlias, Release)
+            necto_alarm_history_path:validate(FileAlias, Release)
         ),
         ?assertEqual(
             {error, hardlink_path},
-            opendsc_alarm_history_path:validate(Hardlink, Release)
+            necto_alarm_history_path:validate(Hardlink, Release)
         ),
         ?assertEqual(
             {error, inside_release},
-            opendsc_alarm_history_path:validate(filename:join(Outside, "history"), "/")
+            necto_alarm_history_path:validate(filename:join(Outside, "history"), "/")
         ),
         ?assertEqual(
             {error, invalid_path},
-            opendsc_alarm_history_path:validate("relative-history", Release)
+            necto_alarm_history_path:validate("relative-history", Release)
         ),
         ?assertEqual(
             {error, invalid_path},
-            opendsc_alarm_history_path:validate(filename:join([Outside, "..", "history"]), Release)
+            necto_alarm_history_path:validate(filename:join([Outside, "..", "history"]), Release)
         ),
         ?assertEqual(
             {error, invalid_path},
-            opendsc_alarm_history_path:validate([$/, 16#110000], Release)
+            necto_alarm_history_path:validate([$/, 16#110000], Release)
         ),
         ok = file:change_mode(Base, 8#777),
         ?assertEqual(
             {error, insecure_ancestor},
-            opendsc_alarm_history_path:validate(PrivateFile, Release)
+            necto_alarm_history_path:validate(PrivateFile, Release)
         ),
         ok = file:change_mode(Base, 8#700),
         ok = file:change_mode(Outside, 8#755),
@@ -138,17 +138,17 @@ linux_path_validation() ->
         ),
         ?assertEqual(
             {error, insecure_permissions},
-            opendsc_alarm_history_path:validate(PrivateFile, Release)
+            necto_alarm_history_path:validate(PrivateFile, Release)
         ),
         ok = file:change_mode(Outside, 8#700),
         ok = file:write_file(PrivateFile, <<>>),
         ok = file:change_mode(PrivateFile, 8#644),
         ?assertEqual(
             {error, insecure_permissions},
-            opendsc_alarm_history_path:validate(PrivateFile, Release)
+            necto_alarm_history_path:validate(PrivateFile, Release)
         ),
         ok = file:change_mode(PrivateFile, 8#600),
-        ?assertEqual(ok, opendsc_alarm_history_path:validate(PrivateFile, Release))
+        ?assertEqual(ok, necto_alarm_history_path:validate(PrivateFile, Release))
     after
         ok = file:delete(PrivateFile),
         ok = file:delete(FileAlias),

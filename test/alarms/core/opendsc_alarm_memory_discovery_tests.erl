@@ -24,7 +24,7 @@ normal_memory_does_not_raise_test() ->
         after 3000 -> error(no_sample)
         end,
         wait_for_discovery(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 failed_discovery_retries_test() ->
@@ -85,7 +85,7 @@ native_clear_invalidates_inflight_discovery_test() ->
         after 3000 -> error(no_retry)
         end,
         wait_for_discovery(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 event_manager_restart_invalidates_inflight_discovery_test_() ->
@@ -117,14 +117,14 @@ event_manager_restart_invalidates_inflight_discovery() ->
         Old = whereis(alarm_handler),
         exit(Old, kill),
         New = await_manager(Old, 500),
-        ok = gen_event:add_handler(New, opendsc_alarm_handler, {mirror, Store}),
+        ok = gen_event:add_handler(New, necto_alarm_handler, {mirror, Store}),
         Worker ! release,
         receive
             {attempt, 2, _} -> ok
         after 3000 -> error(no_retry)
         end,
         wait_for_discovery(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 reset_sasl() ->
@@ -185,7 +185,7 @@ measured_clear_invalidates_older_discovery_test() ->
         after 3000 -> error(no_retry)
         end,
         wait_for_discovery(Store, 100),
-        ?assertEqual([], opendsc_alarm_store:active())
+        ?assertEqual([], necto_alarm_store:active())
     end).
 
 busy_discovery_does_not_retry_while_condition_is_active_test() ->
@@ -209,7 +209,7 @@ busy_discovery_does_not_retry_while_condition_is_active_test() ->
             discovery_attempt -> error(unneeded_retry)
         after 250 -> ok
         end,
-        ?assertEqual(1, length(opendsc_alarm_store:active()))
+        ?assertEqual(1, length(necto_alarm_store:active()))
     end).
 
 pinned_linux_native_dedup_reconstruction_test_() ->
@@ -221,7 +221,7 @@ pinned_linux_native_dedup_reconstruction_test_() ->
 pinned_linux_native_dedup_reconstruction() ->
     {ok, _} = application:ensure_all_started(sasl),
     {ok, Started} = application:ensure_all_started(os_mon),
-    {ok, Original} = opendsc_alarm_memory:state_watermark(sys:get_state(memsup)),
+    {ok, Original} = necto_alarm_memory:state_watermark(sys:get_state(memsup)),
     try
         ok = memsup:set_sysmem_high_watermark(0.0),
         whereis(memsup) ! time_to_collect,
@@ -230,18 +230,18 @@ pinned_linux_native_dedup_reconstruction() ->
         whereis(memsup) ! time_to_collect,
         _ = memsup:get_memory_data(),
         await_native_memory(false, 100),
-        {ok, Store} = opendsc_alarm_store:start_link(#{
+        {ok, Store} = necto_alarm_store:start_link(#{
             alarm_history_limit => 10,
             environment_discovery => true,
             environment_retry_ms => 50
         }),
-        ok = gen_event:add_handler(alarm_handler, opendsc_alarm_handler, {mirror, Store}),
+        ok = gen_event:add_handler(alarm_handler, necto_alarm_handler, {mirror, Store}),
         try
             ok = gen_server:call(Store, reconcile_markers),
             await_memory_key(300)
         after
             gen_server:stop(Store),
-            ok = gen_event:delete_handler(alarm_handler, opendsc_alarm_handler, []),
+            ok = gen_event:delete_handler(alarm_handler, necto_alarm_handler, []),
             clear_test_markers()
         end
     after
@@ -269,7 +269,7 @@ await_memory_key(0) ->
     error(memory_not_reconstructed);
 await_memory_key(Remaining) ->
     Key = {memory_high, {node, node()}},
-    case lists:any(fun(#{key := K}) -> K =:= Key end, opendsc_alarm_store:active()) of
+    case lists:any(fun(#{key := K}) -> K =:= Key end, necto_alarm_store:active()) of
         true ->
             ok;
         false ->
@@ -281,7 +281,7 @@ clear_test_markers() ->
     Alarms = gen_event:call(alarm_handler, alarm_handler, get_alarms),
     lists:foreach(
         fun
-            ({{opendsc_alarm, _, _} = Id, _}) ->
+            ({{necto_alarm, _, _} = Id, _}) ->
                 ok = gen_event:sync_notify(alarm_handler, {clear_alarm, Id});
             (_) ->
                 ok
@@ -291,13 +291,13 @@ clear_test_markers() ->
 
 with_owner(Sampler, Fun) ->
     {ok, _} = application:ensure_all_started(sasl),
-    {ok, Store} = opendsc_alarm_store:start_link(#{
+    {ok, Store} = necto_alarm_store:start_link(#{
         alarm_history_limit => 10,
         environment_sampler => Sampler,
         environment_discovery => true,
         environment_retry_ms => 50
     }),
-    ok = gen_event:add_handler(alarm_handler, opendsc_alarm_handler, {mirror, Store}),
+    ok = gen_event:add_handler(alarm_handler, necto_alarm_handler, {mirror, Store}),
     try
         Fun(Store)
     after
@@ -306,12 +306,12 @@ with_owner(Sampler, Fun) ->
             undefined ->
                 ok;
             _Manager ->
-                ok = gen_event:delete_handler(alarm_handler, opendsc_alarm_handler, []),
+                ok = gen_event:delete_handler(alarm_handler, necto_alarm_handler, []),
                 ok = gen_event:sync_notify(
                     alarm_handler, {clear_alarm, system_memory_high_watermark}
                 ),
                 ok = gen_event:sync_notify(
-                    alarm_handler, {clear_alarm, {opendsc_alarm, memory_high, {node, node()}}}
+                    alarm_handler, {clear_alarm, {necto_alarm, memory_high, {node, node()}}}
                 )
         end
     end.
@@ -319,7 +319,7 @@ with_owner(Sampler, Fun) ->
 await_active(_, _, 0) ->
     error(active_timeout);
 await_active(Store, Count, Remaining) ->
-    case length(opendsc_alarm_store:active()) of
+    case length(necto_alarm_store:active()) of
         Count ->
             ok;
         _ ->

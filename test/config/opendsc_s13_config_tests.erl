@@ -150,18 +150,18 @@ with_manager(Fun) ->
                 AuditChild = #{
                     id => audit,
                     start =>
-                        {opendsc_audit, start_link, [
+                        {necto_audit, start_link, [
                             #{
                                 write => fun(_, _, _) -> ok end,
                                 recover => fun(_) -> {ok, []} end,
-                                sequence => opendsc_audit:sequence_test()
+                                sequence => necto_audit:sequence_test()
                             }
                         ]},
                     restart => temporary,
                     type => worker,
-                    modules => [opendsc_audit]
+                    modules => [necto_audit]
                 },
-                {ok, AuditSup} = opendsc_audit_sup:start_link(),
+                {ok, AuditSup} = necto_audit_sup:start_link(),
                 try
                     {ok, _} = supervisor:start_child(AuditSup, AuditChild),
                     Fun(<<"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA">>)

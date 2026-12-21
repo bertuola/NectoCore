@@ -13,7 +13,7 @@ replay_waits_for_output_ack_and_retries_test() ->
                 _ -> ok
             end
         end,
-        Pid = opendsc_alarm_history_replay:start_link(Path, self(), Sink, 10),
+        Pid = necto_alarm_history_replay:start_link(Path, self(), Sink, 10),
         receive
             {replay_prepared, Pid, ok} -> ok
         after 3000 -> error(no_snapshot)
@@ -41,7 +41,7 @@ replay_waits_for_output_ack_and_retries_test() ->
 replay_read_failure_is_reported_test() ->
     with_file(fun(Path) ->
         ok = file:write_file(Path, <<"bad">>),
-        Pid = opendsc_alarm_history_replay:start_link(Path, self(), fun(_) -> ok end, 10),
+        Pid = necto_alarm_history_replay:start_link(Path, self(), fun(_) -> ok end, 10),
         receive
             {replay_prepared, Pid, {error, invalid_header}} -> ok
         after 3000 -> error(no_failure)
@@ -58,7 +58,7 @@ replay_stops_when_its_writer_dies_test() ->
                     release -> ok
                 end
             end,
-            Replay = opendsc_alarm_history_replay:start_link(Path, self(), Sink, 10),
+            Replay = necto_alarm_history_replay:start_link(Path, self(), Sink, 10),
             receive
                 {replay_prepared, Replay, ok} -> ok
             end,
@@ -94,7 +94,7 @@ replay_yields_to_serialized_history_io_test() ->
             Parent ! {replay_output, iolist_to_binary(Bytes)},
             ok
         end,
-        Pid = opendsc_alarm_history_replay:start_link(Path, self(), Sink, 10, Control),
+        Pid = necto_alarm_history_replay:start_link(Path, self(), Sink, 10, Control),
         receive
             {replay_prepared, Pid, ok} -> ok
         after 3000 -> error(no_snapshot)
@@ -158,6 +158,6 @@ frame(Sequence) ->
             cleared_at => undefined
         }
     },
-    {ok, Payload} = opendsc_alarm_history_codec:encode(Sequence, Record),
-    {ok, Frame} = opendsc_alarm_history_frame:encode(Payload),
+    {ok, Payload} = necto_alarm_history_codec:encode(Sequence, Record),
+    {ok, Frame} = necto_alarm_history_frame:encode(Payload),
     Frame.

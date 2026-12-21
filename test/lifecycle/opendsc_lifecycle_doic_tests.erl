@@ -112,7 +112,7 @@ local_pressure_alarm_restart() ->
     Refs = [make_ref() || _ <- lists:seq(1, 8)],
     [ok = opendsc_lifecycle:admit_request(Ref) || Ref <- Refs],
     {ok, Registry} = opendsc_registry:start_link({#{}, []}),
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(
         #{
             alarm_history_limit => 10,
             environment_discovery => false,
@@ -135,9 +135,9 @@ local_pressure_alarm_restart() ->
             ok = sys:resume(Registry)
         end,
         await_local_observation(Registry, Lifecycle, 200),
-        OldManager = whereis(opendsc_alarm),
+        OldManager = whereis(necto_alarm),
         Monitor = monitor(process, OldManager),
-        exit(whereis(opendsc_alarm_store), kill),
+        exit(whereis(necto_alarm_store), kill),
         receive
             {'DOWN', Monitor, process, OldManager, _} -> ok
         after 2000 -> error(alarm_restart_timeout)
@@ -170,7 +170,7 @@ await_local_observation(Registry, Lifecycle, Attempts) ->
 await_local_alarm(_, 0) ->
     error(local_alarm_timeout);
 await_local_alarm(Expected, Attempts) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         Alarms when is_list(Alarms) ->
             Active = lists:any(
                 fun(#{key := Key}) -> Key =:= {local_overload, {node, node()}} end,

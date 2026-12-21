@@ -335,7 +335,7 @@ path_context(Transport, Address) ->
 -spec routing_event(diameter:peer_ref(), binary(), map()) -> ok.
 routing_event(Owner, Event, Fields) ->
     gen_server:call(
-        ?MODULE, {routing_event, Owner, Event, Fields, opendsc_trace:current_context()}
+        ?MODULE, {routing_event, Owner, Event, Fields, necto_trace:current_context()}
     ).
 
 -doc """
@@ -353,7 +353,7 @@ doic_routing_event(Owner, Event, Fields) ->
             try
                 gen_server:call(
                     Registry,
-                    {doic_routing_event, Owner, Event, Fields, opendsc_trace:current_context(),
+                    {doic_routing_event, Owner, Event, Fields, necto_trace:current_context(),
                         Deadline},
                     ?DOIC_EVENT_TIMEOUT_MS
                 )
@@ -707,8 +707,8 @@ handle_call({routing_owners, Id}, _, S) ->
     {reply, Owners, S};
 handle_call({routing_event, Owner, Event, Fields, TraceContext}, _, S) ->
     C = lookup(maps:get(table, S), {owner, Owner}),
-    opendsc_trace:with_context(TraceContext, fun() ->
-        opendsc_log:emit(Event, maps:merge(C, Fields))
+    necto_trace:with_context(TraceContext, fun() ->
+        necto_log:emit(Event, maps:merge(C, Fields))
     end),
     {reply, ok, S};
 handle_call(
@@ -717,8 +717,8 @@ handle_call(
     case live_doic_caller(Caller, Deadline) of
         true ->
             C = lookup(maps:get(table, S), {owner, Owner}),
-            opendsc_trace:with_context(TraceContext, fun() ->
-                opendsc_log:emit(Event, maps:merge(C, Fields))
+            necto_trace:with_context(TraceContext, fun() ->
+                necto_log:emit(Event, maps:merge(C, Fields))
             end),
             {reply, ok, S};
         false ->
@@ -843,7 +843,7 @@ handle_call({begin_owner, Owner, Ref, Type, StartMetadata}, _, S) ->
                             true = ets:insert(T, {{owner, Owner}, Record}),
                             case Type of
                                 connect ->
-                                    opendsc_log:emit(
+                                    necto_log:emit(
                                         <<"diameter.peer.connecting">>,
                                         peer_context(Record, Peer)
                                     );
@@ -888,7 +888,7 @@ handle_call({sctp_accepted, Transport}, _, S) ->
         #{type := connect} ->
             {reply, ok, S};
         _ ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => missing_sctp_accept_owner
             }),
             {reply, {error, missing_sctp_accept_owner}, S}
@@ -941,7 +941,7 @@ handle_call({metadata, Owner, Fields}, _, S) ->
     C = lookup(T, {owner, Owner}),
     case C of
         #{tcp := _} -> save(T, maps:merge(C, Fields));
-        _ -> opendsc_log:emit(<<"diameter.integration.error">>, #{reason => missing_metadata_owner})
+        _ -> necto_log:emit(<<"diameter.integration.error">>, #{reason => missing_metadata_owner})
     end,
     {reply, ok, S};
 handle_call({endpoints, Tcp, Socket, Local, LPort, Remote, RPort}, _, S) ->
@@ -1081,7 +1081,7 @@ handle_call({admit, Owner, Host, Realm}, _, S) ->
                     reject(3010, identity_mismatch, Host, Realm, C, S)
             end;
         _ ->
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => missing_association}
             ),
@@ -1097,13 +1097,13 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
                     {Hop, End, _} ->
                         C;
                     _ ->
-                        opendsc_log:emit(
+                        necto_log:emit(
                             <<"diameter.peer.dpr_sent">>,
                             C#{disconnect_cause => Cause}
                         ),
                         case {Cause, opendsc_lifecycle:drain_status()} of
                             {2, #{phase := disconnecting}} ->
-                                opendsc_log:emit(<<"node.peer_disconnect_sent">>, #{
+                                necto_log:emit(<<"node.peer_disconnect_sent">>, #{
                                     phase => disconnecting,
                                     outcome => sent,
                                     disconnect_cause => 2
@@ -1117,7 +1117,7 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
                         }
                 end;
             {recv, true} ->
-                opendsc_log:emit(<<"diameter.peer.dpr_received">>, C#{disconnect_cause => Cause}),
+                necto_log:emit(<<"diameter.peer.dpr_received">>, C#{disconnect_cause => Cause}),
                 C#{incoming_dpr => true};
             {recv, false} ->
                 case maps:get(outgoing_dpr, C, undefined) of
@@ -1146,7 +1146,7 @@ handle_call({peer_up, Owner}, _, S) ->
                 true ->
                     ok;
                 false ->
-                    opendsc_log:emit(
+                    necto_log:emit(
                         <<"diameter.peer.up">>,
                         C#{
                             previous_state => maps:get(watchdog_state, C, initial),
@@ -1189,7 +1189,7 @@ handle_call({request_rejected, Owner, Command, App, Result}, _, S) ->
             3002 -> {<<"diameter.request.rejected">>, forwarding_disabled};
             _ -> {<<"diameter.request.invalid">>, protocol_validation_failed}
         end,
-    opendsc_log:emit(
+    necto_log:emit(
         Event,
         C#{
             command_code => Command,
@@ -1216,7 +1216,7 @@ handle_call({service_event, {watchdog, Ref, Owner, {From, To}, _}}, _, S) ->
                         To ->
                             ok;
                         _ ->
-                            opendsc_log:emit(
+                            necto_log:emit(
                                 <<"diameter.peer.watchdog">>,
                                 C#{previous_state => From, new_state => To}
                             )
@@ -1251,7 +1251,7 @@ handle_call({service_event, {watchdog, Ref, Owner, {From, To}, _}}, _, S) ->
                         )
                     );
                 _ ->
-                    opendsc_log:emit(
+                    necto_log:emit(
                         <<"diameter.integration.error">>,
                         #{reason => missing_watchdog_owner}
                     )
@@ -1362,7 +1362,7 @@ handle_call({service_event, {peer_down, Owner}}, _, S) ->
 handle_call({service_event, _}, _, S) ->
     {reply, ok, S};
 handle_call(Request, _, S) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_registry_call}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => invalid_registry_call}),
     {reply, {error, {invalid_registry_call, Request}}, S}.
 
 -doc "Handle local pressure observations and ignore unsupported casts. This is the gen_server callback. Introduced in 0.1.0.".
@@ -1387,7 +1387,7 @@ handle_info(
 ) when is_reference(Monitor), is_map(Conditions) ->
     Synced = condition_sync(S#{condition_store_monitor => undefined}),
     Actions =
-        opendsc_alarm_conditions:raised(maps:get(conditions, Synced)) ++
+        necto_alarm_conditions:raised(maps:get(conditions, Synced)) ++
             doic_alarm_raised(Synced) ++ local_alarm_raised(Synced),
     {noreply, condition_schedule(condition_actions(Synced, Actions))};
 handle_info({'DOWN', M, process, Pid, Reason}, S) ->
@@ -1507,7 +1507,7 @@ handle_info({transport_join_timeout, Ref, TimerTag}, S) ->
         end,
     {noreply, S#{transport_waiters => NextWaiters}};
 handle_info(terminal_join_timeout, #{terminal_waiter := {From, _}} = S) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => terminal_join_timeout}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => terminal_join_timeout}),
     gen_server:reply(From, {error, terminal_join_timeout}),
     {noreply, maps:remove(terminal_waiter, S)};
 handle_info({evict, C}, S) ->
@@ -1542,7 +1542,7 @@ handle_info(
     #{conditions := Conditions, condition_timer := Ref} = S
 ) when is_map(Conditions) ->
     Synced = condition_sync(S),
-    {NextConditions, Actions} = opendsc_alarm_conditions:advance(
+    {NextConditions, Actions} = necto_alarm_conditions:advance(
         erlang:monotonic_time(millisecond), maps:get(conditions, Synced)
     ),
     {noreply,
@@ -2289,7 +2289,7 @@ maybe_end_doic_record(_, _, _, _) ->
 
 emit_doic_ended({Application, _, _}, #{source_owner := Owner}, Reason, T) ->
     Connection = lookup(T, {owner, Owner}),
-    opendsc_log:emit(
+    necto_log:emit(
         <<"abatement_ended">>,
         maps:merge(Connection, #{
             application_id => Application, reason => Reason, outcome => ended
@@ -2307,7 +2307,7 @@ doic_alarm_refresh(#{table := T} = State) ->
     end.
 
 doic_invalid_record_event() ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{
+    necto_log:emit(<<"diameter.integration.error">>, #{
         reason => alarm_condition_invalid,
         reason_detail => invalid_doic_record
     }).
@@ -2711,7 +2711,7 @@ complete_terminal(#{terminal_at := At} = C, S) ->
             schedule_retry(C, S),
             case maps:get(admitted, C, false) of
                 true ->
-                    opendsc_log:emit(
+                    necto_log:emit(
                         <<"diameter.peer.down">>,
                         C#{
                             reason => connection_closed,
@@ -2748,7 +2748,7 @@ complete_disconnect(
             true ->
                 C;
             false ->
-                opendsc_log:emit(
+                necto_log:emit(
                     <<"diameter.peer.dpa_timeout">>,
                     C#{deadline_ms => connection_timer(C, dpa_timeout_ms, S, 2000)}
                 ),
@@ -2785,7 +2785,7 @@ record_shutdown_disconnect(
                 ok ->
                     C#{shutdown_disconnect_recorded => true};
                 {error, _Reason} ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_log:emit(<<"diameter.integration.error">>, #{
                         reason => shutdown_failed
                     }),
                     C
@@ -3374,9 +3374,9 @@ sctp_down(Pid, Reason, #{transport := sctp, tcp := Pid} = C) ->
         end,
     case maps:get(sctp_up_reported, C, false) of
         true -> ok;
-        false -> opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(Context))
+        false -> necto_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(Context))
     end,
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.sctp.association_down">>,
         (sctp_log_fields(Context))#{reason => down_reason(Reason)}
     );
@@ -3386,7 +3386,7 @@ sctp_down(_, _, _) ->
 maybe_report_sctp_up(#{transport := sctp, sctp_up_reported := false} = C) ->
     case maps:get(type, C) =:= connect orelse maps:get(admission_accepted, C, false) of
         true ->
-            opendsc_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C)),
+            necto_log:emit(<<"diameter.sctp.association_up">>, sctp_log_fields(C)),
             C#{sctp_up_reported => true};
         false ->
             C
@@ -3453,7 +3453,7 @@ diagnostic_context(C) ->
             #{transport := sctp} -> sctp_log_fields(C);
             _ -> C
         end,
-    maps:with(opendsc_log:common_fields(), Context).
+    maps:with(necto_log:common_fields(), Context).
 down_reason({shutdown, R}) when is_atom(R) -> R;
 down_reason(R) when is_atom(R) -> R;
 down_reason(_) -> transport_down.
@@ -3626,7 +3626,7 @@ emit_unreachable_routes(C, S, At) ->
                                 ok;
                             false ->
                                 DisplayRealm = maps:get(realm, Route, Realm),
-                                opendsc_log:emit(
+                                necto_log:emit(
                                     <<"diameter.realm.unreachable">>,
                                     C#{
                                         destination_realm => DisplayRealm,
@@ -3686,7 +3686,7 @@ reject(Result, Reason, H, R, C, S) ->
             sctp -> sctp_log_fields(C);
             _ -> C
         end,
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.peer.admission_rejected">>,
         (unadmitted_log_context(Context))#{
             reason => Reason,
@@ -3703,7 +3703,7 @@ report_rejected_sctp(#{type := accept, owner := Owner}, S) ->
     T = maps:get(table, S),
     case lookup(T, {owner, Owner}) of
         #{transport := sctp, sctp_up_reported := false} = Existing ->
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.sctp.association_up">>,
                 sctp_log_fields(unadmitted_association_context(Existing))
             ),
@@ -3756,7 +3756,7 @@ peer_context(C, _) ->
     C.
 
 log_connect_failure(#{type := connect, connect_error := R, peer := P} = C) ->
-    opendsc_log:emit(<<"diameter.peer.connect_failed">>, (peer_context(C, P))#{reason => R});
+    necto_log:emit(<<"diameter.peer.connect_failed">>, (peer_context(C, P))#{reason => R});
 log_connect_failure(_) ->
     ok.
 capability_failure(Reason, C, S) ->
@@ -3766,7 +3766,7 @@ capability_failure(Reason, C, S) ->
         rejected ->
             case maps:get(peer_id, C, undefined) of
                 undefined ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_log:emit(<<"diameter.integration.error">>, #{
                         reason => unattributed_capabilities_failure
                     }),
                     S;
@@ -3804,7 +3804,7 @@ capability_timeout(Direction, C, S) ->
             'CER' -> inbound;
             'CEA' -> outbound
         end,
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.peer.capx_timeout">>,
         (unadmitted_log_context(C))#{
             reason => capabilities_timeout,
@@ -3835,7 +3835,7 @@ condition_init(Config, Peers, State) ->
                 alarm_duplicate_quiet_ms => 300000
             },
             ConditionConfig = maps:merge(Defaults, maps:with(maps:keys(Defaults), Config)),
-            Conditions = opendsc_alarm_conditions:new(
+            Conditions = necto_alarm_conditions:new(
                 ConditionConfig,
                 [maps:get(id, Peer) || Peer <- Peers],
                 maps:get(routes, Config, []),
@@ -3873,7 +3873,7 @@ condition_sync(#{condition_version := Current} = State) ->
                 end,
                 Revisions
             ),
-            {Conditions, Actions} = opendsc_alarm_conditions:reconfigure(
+            {Conditions, Actions} = necto_alarm_conditions:reconfigure(
                 PeerStates, Routes, erlang:monotonic_time(millisecond), maps:get(conditions, State)
             ),
             condition_actions(
@@ -3920,7 +3920,7 @@ condition_observe(#{peer_id := Id} = C, Observation, State) when is_binary(Id) -
             condition_schedule(Synced);
         true ->
             case
-                opendsc_alarm_conditions:observe(
+                necto_alarm_conditions:observe(
                     {peer, Id},
                     Observation,
                     erlang:monotonic_time(millisecond),
@@ -3928,7 +3928,7 @@ condition_observe(#{peer_id := Id} = C, Observation, State) when is_binary(Id) -
                 )
             of
                 {error, Reason} ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_log:emit(<<"diameter.integration.error">>, #{
                         reason => alarm_condition_invalid,
                         reason_detail => Reason
                     }),
@@ -3998,7 +3998,7 @@ condition_flush(#{condition_pending := Pending, condition_version := Version} = 
                         true ->
                             ok;
                         false ->
-                            opendsc_log:emit(<<"diameter.integration.error">>, #{
+                            necto_log:emit(<<"diameter.integration.error">>, #{
                                 reason => alarm_condition_delivery_failed,
                                 reason_detail => Error
                             })
@@ -4012,11 +4012,11 @@ condition_flush(#{condition_pending := Pending, condition_version := Version} = 
     State#{condition_pending => Remaining}.
 
 condition_submit(undefined, {raise, Type, Object, Severity}) ->
-    opendsc_alarm:raise(Type, Object, Severity, #{});
+    necto_alarm:raise(Type, Object, Severity, #{});
 condition_submit(undefined, {clear, Type, Object}) ->
-    opendsc_alarm:clear(Type, Object);
+    necto_alarm:clear(Type, Object);
 condition_submit(Version, Action) ->
-    case opendsc_alarm:condition(Version, Action) of
+    case necto_alarm:condition(Version, Action) of
         {error, not_found} when element(1, Action) =:= clear -> ok;
         Result -> Result
     end.
@@ -4035,7 +4035,7 @@ condition_schedule(#{conditions := Conditions, condition_pending := Pending} = S
             true -> Now + 1000;
             false -> infinity
         end,
-    Deadline = min(opendsc_alarm_conditions:next_deadline(Conditions), Retry),
+    Deadline = min(necto_alarm_conditions:next_deadline(Conditions), Retry),
     Timer =
         case Deadline of
             infinity -> undefined;
@@ -4044,7 +4044,7 @@ condition_schedule(#{conditions := Conditions, condition_pending := Pending} = S
     State#{condition_timer => Timer}.
 
 condition_track_store(#{condition_store_monitor := undefined} = State) ->
-    case whereis(opendsc_alarm_store) of
+    case whereis(necto_alarm_store) of
         undefined -> State;
         Pid -> State#{condition_store_monitor => erlang:monitor(process, Pid)}
     end;
@@ -4074,7 +4074,7 @@ schedule_retry(#{type := connect} = C, #{stopping := false, config := Config}) -
                     false -> {tc, bounded, Tc, 1000}
                 end
         end,
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.peer.reconnect_scheduled">>,
         C#{
             timer_kind => Kind,

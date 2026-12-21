@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 catalogue_covers_alarm_definitions_test() ->
-    Catalogue = opendsc_alarm_defs:catalogue(),
+    Catalogue = necto_alarm_defs:catalogue(),
     ?assertEqual(
         [
             backend_failing,
@@ -25,7 +25,7 @@ catalogue_covers_alarm_definitions_test() ->
     lists:foreach(
         fun(Entry) ->
             Type = maps:get(type, Entry),
-            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            {ok, Definition} = necto_alarm_defs:lookup(Type),
             ?assertEqual(maps:get(severity, Definition), maps:get(severity, Entry)),
             lists:foreach(
                 fun(Key) ->
@@ -39,22 +39,22 @@ catalogue_covers_alarm_definitions_test() ->
     ).
 
 overload_alarms_are_major_and_scoped_test() ->
-    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(peer_overloaded)),
-    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(local_overload)),
-    ?assert(opendsc_alarm_defs:valid(peer_overloaded, {peer, <<"peer-1">>}, major)),
-    ?assertNot(opendsc_alarm_defs:valid(peer_overloaded, {node, node()}, major)),
-    ?assert(opendsc_alarm_defs:valid(local_overload, {node, node()}, major)),
-    ?assertNot(opendsc_alarm_defs:valid(local_overload, {node, not_this_node}, major)),
-    ?assertNot(opendsc_alarm_defs:valid(local_overload, {peer, <<"peer-1">>}, major)).
+    ?assertMatch({ok, #{severity := major}}, necto_alarm_defs:lookup(peer_overloaded)),
+    ?assertMatch({ok, #{severity := major}}, necto_alarm_defs:lookup(local_overload)),
+    ?assert(necto_alarm_defs:valid(peer_overloaded, {peer, <<"peer-1">>}, major)),
+    ?assertNot(necto_alarm_defs:valid(peer_overloaded, {node, node()}, major)),
+    ?assert(necto_alarm_defs:valid(local_overload, {node, node()}, major)),
+    ?assertNot(necto_alarm_defs:valid(local_overload, {node, not_this_node}, major)),
+    ?assertNot(necto_alarm_defs:valid(local_overload, {peer, <<"peer-1">>}, major)).
 
 configuration_alarms_are_major_node_conditions_test() ->
     lists:foreach(
         fun(Type) ->
-            ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(Type)),
-            ?assert(opendsc_alarm_defs:valid(Type, {node, node()}, major)),
-            ?assertNot(opendsc_alarm_defs:valid(Type, {peer, <<"synthetic">>}, major)),
-            ?assertNot(opendsc_alarm_defs:valid(Type, {disk, <<"/synthetic">>}, major)),
-            ?assertNot(opendsc_alarm_defs:valid(Type, {node, not_this_node}, major))
+            ?assertMatch({ok, #{severity := major}}, necto_alarm_defs:lookup(Type)),
+            ?assert(necto_alarm_defs:valid(Type, {node, node()}, major)),
+            ?assertNot(necto_alarm_defs:valid(Type, {peer, <<"synthetic">>}, major)),
+            ?assertNot(necto_alarm_defs:valid(Type, {disk, <<"/synthetic">>}, major)),
+            ?assertNot(necto_alarm_defs:valid(Type, {node, not_this_node}, major))
         end,
         configuration_alarm_types()
     ).
@@ -62,7 +62,7 @@ configuration_alarms_are_major_node_conditions_test() ->
 configuration_alarm_transitions_are_logged_test() ->
     lists:foreach(
         fun(Type) ->
-            {ok, Definition} = opendsc_alarm_defs:lookup(Type),
+            {ok, Definition} = necto_alarm_defs:lookup(Type),
             lists:foreach(
                 fun({Transition, EventName}) ->
                     Record = #{
@@ -75,7 +75,7 @@ configuration_alarm_transitions_are_logged_test() ->
                         }
                     },
                     Parent = self(),
-                    ok = opendsc_alarm_log:replay(Record, fun(Bytes) ->
+                    ok = necto_alarm_log:replay(Record, fun(Bytes) ->
                         Parent ! {configuration_transition, iolist_to_binary(Bytes)},
                         ok
                     end),
@@ -106,32 +106,32 @@ configuration_alarm_transitions_are_logged_test() ->
     ).
 
 configuration_alarm_details_remain_bounded_test() ->
-    ?assert(opendsc_alarm_defs:valid_details(#{reason => persistence_failed})),
-    ?assert(opendsc_alarm_defs:valid_details(#{reason => primary_unusable})),
-    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => <<"/synthetic/private/path">>})),
+    ?assert(necto_alarm_defs:valid_details(#{reason => persistence_failed})),
+    ?assert(necto_alarm_defs:valid_details(#{reason => primary_unusable})),
+    ?assertNot(necto_alarm_defs:valid_details(#{reason => <<"/synthetic/private/path">>})),
     ?assertNot(
-        opendsc_alarm_defs:valid_details(#{reason => {error, <<"/synthetic/private/path">>}})
+        necto_alarm_defs:valid_details(#{reason => {error, <<"/synthetic/private/path">>}})
     ),
-    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => persistence_failed, version => 1})).
+    ?assertNot(necto_alarm_defs:valid_details(#{reason => persistence_failed, version => 1})).
 
 configuration_alarm_types() ->
     [configuration_persistence_failed, configuration_last_known_good].
 
 details_validation_rejects_unregistered_shapes_test() ->
-    ?assert(opendsc_alarm_defs:valid_details(#{})),
-    ?assert(opendsc_alarm_defs:valid_details(#{reason => watchdog_timeout})),
-    ?assertNot(opendsc_alarm_defs:valid_details(not_a_map)),
-    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => unregistered_reason})),
-    ?assertNot(opendsc_alarm_defs:valid_details(#{reason => watchdog_timeout, extra => true})).
+    ?assert(necto_alarm_defs:valid_details(#{})),
+    ?assert(necto_alarm_defs:valid_details(#{reason => watchdog_timeout})),
+    ?assertNot(necto_alarm_defs:valid_details(not_a_map)),
+    ?assertNot(necto_alarm_defs:valid_details(#{reason => unregistered_reason})),
+    ?assertNot(necto_alarm_defs:valid_details(#{reason => watchdog_timeout, extra => true})).
 
 backend_failing_alarm_is_major_and_backend_scoped_test() ->
-    ?assertMatch({ok, #{severity := major}}, opendsc_alarm_defs:lookup(backend_failing)),
-    ?assert(opendsc_alarm_defs:valid(backend_failing, {backend, <<"test-hss">>}, major)),
-    ?assertNot(opendsc_alarm_defs:valid(backend_failing, {node, node()}, major)),
-    ?assert(opendsc_alarm_defs:valid_details(#{reason => backend_failures})).
+    ?assertMatch({ok, #{severity := major}}, necto_alarm_defs:lookup(backend_failing)),
+    ?assert(necto_alarm_defs:valid(backend_failing, {backend, <<"test-hss">>}, major)),
+    ?assertNot(necto_alarm_defs:valid(backend_failing, {node, node()}, major)),
+    ?assert(necto_alarm_defs:valid_details(#{reason => backend_failures})).
 
 backend_alarm_transitions_are_logged_without_payload_test() ->
-    {ok, Definition} = opendsc_alarm_defs:lookup(backend_failing),
+    {ok, Definition} = necto_alarm_defs:lookup(backend_failing),
     Record = #{
         transition => raised,
         transition_id => <<1:128>>,
@@ -142,7 +142,7 @@ backend_alarm_transitions_are_logged_without_payload_test() ->
         })
     },
     Parent = self(),
-    ok = opendsc_alarm_log:replay(Record, fun(Bytes) ->
+    ok = necto_alarm_log:replay(Record, fun(Bytes) ->
         Parent ! {backend_alarm_transition, iolist_to_binary(Bytes)},
         ok
     end),

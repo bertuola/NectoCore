@@ -695,7 +695,7 @@ defmodule OpenDSC.Management.OpenAPITest do
   } do
     for operation <- operations(document) do
       id = operation["operationId"]
-      event = :opendsc_log.event("audit.intent", %{operation: id})
+      event = :necto_log.event("audit.intent", %{operation: id})
       assert event.details.operation == id
     end
   end

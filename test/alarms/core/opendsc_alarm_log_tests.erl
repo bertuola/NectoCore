@@ -8,7 +8,7 @@ replay_formats_safe_acknowledged_event_test() ->
         Parent ! {replay_output, iolist_to_binary(Bytes)},
         ok
     end,
-    ok = opendsc_alarm_log:replay(record(), Sink),
+    ok = necto_alarm_log:replay(record(), Sink),
     receive
         {replay_output, Bytes} ->
             Event = json:decode(Bytes),
@@ -32,35 +32,35 @@ replay_formats_safe_acknowledged_event_test() ->
 replay_returns_output_failure_test() ->
     ?assertEqual(
         {error, eio},
-        opendsc_alarm_log:replay(record(), fun(_) -> {error, eio} end)
+        necto_alarm_log:replay(record(), fun(_) -> {error, eio} end)
     ).
 
 replay_reports_output_exception_test() ->
     ?assertEqual(
         {error, {output_exit, sink_closed}},
-        opendsc_alarm_log:replay(record(), fun(_) -> exit(sink_closed) end)
+        necto_alarm_log:replay(record(), fun(_) -> exit(sink_closed) end)
     ),
     ?assertEqual(
         {error, {invalid_output_result, unexpected}},
-        opendsc_alarm_log:replay(record(), fun(_) -> unexpected end)
+        necto_alarm_log:replay(record(), fun(_) -> unexpected end)
     ).
 
 stdout_destination_must_be_the_f4_pipeline_test() ->
-    Filter = {fun opendsc_log:safety_filter/2, undefined},
+    Filter = {fun necto_log:safety_filter/2, undefined},
     Config = #{
         module => logger_std_h,
         config => #{type => standard_io},
-        formatter => {opendsc_json_formatter, #{}},
+        formatter => {necto_json_formatter, #{}},
         filters => [{opendsc_safety, Filter}]
     },
-    ?assertEqual(ok, opendsc_alarm_log:validate_stdout_test(Config)),
+    ?assertEqual(ok, necto_alarm_log:validate_stdout_test(Config)),
     ?assertEqual(
         {error, unsupported_log_destination},
-        opendsc_alarm_log:validate_stdout_test(Config#{config => #{type => {file, "bad"}}})
+        necto_alarm_log:validate_stdout_test(Config#{config => #{type => {file, "bad"}}})
     ),
     ?assertEqual(
         {error, unsupported_log_destination},
-        opendsc_alarm_log:validate_stdout_test(Config#{filters => []})
+        necto_alarm_log:validate_stdout_test(Config#{filters => []})
     ).
 
 stdout_submission_uses_the_f4_output_device_test_() ->
@@ -71,7 +71,7 @@ stdout_submission_uses_the_f4_output_device_test_() ->
 
 stdout_submission_uses_the_f4_output_device() ->
     Executable = os:find_executable("erl"),
-    {module, opendsc_alarm_log} = code:ensure_loaded(opendsc_alarm_log),
+    {module, necto_alarm_log} = code:ensure_loaded(necto_alarm_log),
     TestDir = filename:absname(filename:dirname(code:which(?MODULE))),
     SourceDir = filename:join(code:lib_dir(opendsc), "ebin"),
     Port = open_port({spawn_executable, Executable}, [
@@ -102,8 +102,8 @@ stdout_submission_uses_the_f4_output_device() ->
     ?assertEqual(nomatch, binary:match(Bytes, <<"/private/mount">>)).
 
 stdout_probe() ->
-    ok = opendsc_log:configure(),
-    ok = opendsc_alarm_log:replay(record(), fun opendsc_alarm_log:stdout/1).
+    ok = necto_log:configure(),
+    ok = necto_alarm_log:replay(record(), fun necto_alarm_log:stdout/1).
 
 receive_probe(Port, Acc) ->
     receive

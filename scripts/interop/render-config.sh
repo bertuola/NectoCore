@@ -216,7 +216,7 @@ EOF
 cat >"$sys_path" <<EOF
 [{kernel, [{logger_level, info},
            {logger, [{handler, default, logger_std_h,
-                      #{formatter => {opendsc_json_formatter, #{}}}}]}]},
+                      #{formatter => {necto_json_formatter, #{}}}}]}]},
  {opendsc, [{tcp_listeners, $tcp_listeners},
             {diameter_file, "$peers_path"},
             {config_state_dir, "$state_path"},

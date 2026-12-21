@@ -35,7 +35,7 @@ start(Transport, Service, Config) ->
         ok ->
             start_eligible(Transport, Service, Config);
         {error, Reason} = Error ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
+            necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
             Error
     end.
 
@@ -154,7 +154,7 @@ initial_endpoints(Pid, Type, Device, Peer, Ref, Reported) ->
                                         case Reported of
                                             true -> ok;
                                             false ->
-                                                opendsc_log:emit(
+                                                necto_log:emit(
                                                     <<"diameter.integration.error">>,
                                                     Context#{
                                                         reason => endpoint_observation_failed,
@@ -236,7 +236,7 @@ record(Socket, Device, Assoc) ->
                 Device
             );
         _ ->
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => endpoint_observation_failed}
             ),
@@ -357,7 +357,7 @@ observation_failed(Owner, Fields, Reason, Key, Failures) ->
                     ->
                         #{}
                 end,
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.integration.error">>,
                 (maps:merge(Context, Fields))#{reason => Reason, transport_protocol => sctp}
             )
@@ -420,7 +420,7 @@ ignored_transition(Context, Addr, Reason, Previous, States) ->
         {ok, {ignored, _, Reason}} ->
             ok;
         _ ->
-            opendsc_log:emit(
+            necto_log:emit(
                 <<"diameter.sctp.path_ignored">>,
                 (maps:merge(Context, fields(Addr)))#{reason => Reason}
             )
@@ -446,12 +446,12 @@ path_event(_, _, Active, {ok, {Active, _}}) ->
 path_event(_, _, true, error) ->
     ok;
 path_event(Context, Addr, false, _) ->
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.sctp.path_down">>,
         (maps:merge(Context, fields(Addr)))#{reason => path_inactive}
     );
 path_event(Context, Addr, true, _) ->
-    opendsc_log:emit(<<"diameter.sctp.path_up">>, maps:merge(Context, fields(Addr))).
+    necto_log:emit(<<"diameter.sctp.path_up">>, maps:merge(Context, fields(Addr))).
 
 raise_path(Context, Addr) ->
     Id = path_object(Context, Addr),
@@ -461,7 +461,7 @@ raise_path(Context, Addr) ->
         _ ->
             case
                 alarm_result(
-                    opendsc_alarm:raise(sctp_path_down, Id, minor, #{reason => sctp_path_down})
+                    necto_alarm:raise(sctp_path_down, Id, minor, #{reason => sctp_path_down})
                 )
             of
                 ok -> Id;
@@ -471,12 +471,12 @@ raise_path(Context, Addr) ->
 
 clear_path(undefined) -> ok;
 clear_path(pending) -> ok;
-clear_path(Id) -> alarm_result(opendsc_alarm:clear(sctp_path_down, Id)).
+clear_path(Id) -> alarm_result(necto_alarm:clear(sctp_path_down, Id)).
 
 alarm_result(ok) ->
     ok;
 alarm_result({error, Reason}) ->
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.integration.error">>,
         #{reason => sctp_alarm_submission_failed, reason_detail => Reason}
     ),
@@ -500,7 +500,7 @@ path_object(Context, Addr) ->
 
 -doc "Retain failed association-down alarm clears for retry while their volatile store exists. Exported only in test builds. Introduced in 0.1.0.".
 clear_all(States) ->
-    Store = whereis(opendsc_alarm_store),
+    Store = whereis(necto_alarm_store),
     Remaining = maps:filter(
         fun(_, State) -> clear_path(state_alarm(State)) =:= error end,
         States
@@ -526,7 +526,7 @@ state_alarm({_, Id}) -> Id;
 state_alarm(undefined) -> undefined.
 
 cleanup_retired() ->
-    opendsc_log:emit(
+    necto_log:emit(
         <<"diameter.integration.error">>,
         #{reason => sctp_alarm_cleanup_store_lost}
     ),

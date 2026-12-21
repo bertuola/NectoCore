@@ -5,11 +5,11 @@ f4_configuration_is_idempotent_test() ->
     {ok, OriginalHandler} = logger:get_handler_config(default),
     OriginalPrimary = logger:get_primary_config(),
     try
-        ?assertEqual(ok, opendsc_log:configure()),
-        ?assertEqual(ok, opendsc_log:configure()),
+        ?assertEqual(ok, necto_log:configure()),
+        ?assertEqual(ok, necto_log:configure()),
         {ok, ConfiguredHandler} = logger:get_handler_config(default),
         ?assertEqual(
-            {opendsc_json_formatter, #{}},
+            {necto_json_formatter, #{}},
             maps:get(formatter, ConfiguredHandler)
         ),
         ?assert(lists:keymember(opendsc_safety, 1, maps:get(filters, ConfiguredHandler, []))),
@@ -47,11 +47,11 @@ restore_handler_filters(Original, Current) ->
     ).
 
 format_test() ->
-    Event = opendsc_log:event(
+    Event = necto_log:event(
         <<"diameter.peer.admission_rejected">>,
         #{peer_origin_host => <<"a\"b\\c\n">>, reason => unknown_address}
     ),
-    Encoded = opendsc_json_formatter:format(
+    Encoded = necto_json_formatter:format(
         #{
             level => warning,
             msg => {report, Event},
@@ -86,7 +86,7 @@ format_test() ->
 
 privacy_test() ->
     Secret = <<"synthetic-secret-IMSI">>,
-    Formatted = opendsc_json_formatter:format(
+    Formatted = necto_json_formatter:format(
         #{
             level => error,
             msg => {report, #{packet => Secret}},
@@ -101,7 +101,7 @@ privacy_test() ->
     ).
 
 allowlist_test() ->
-    E = opendsc_log:event(
+    E = necto_log:event(
         <<"diameter.request.rejected">>,
         #{
             command_code => 316,
@@ -117,7 +117,7 @@ allowlist_test() ->
 
 validation_tolerated_event_is_payload_free_test() ->
     Secret = <<"synthetic-validation-payload">>,
-    Event = opendsc_log:event(<<"diameter.validation.tolerated">>, #{
+    Event = necto_log:event(<<"diameter.validation.tolerated">>, #{
         validation_stage => request,
         avp_code => 1405,
         avp_vendor_id => 10415,
@@ -166,7 +166,7 @@ event_levels_test() ->
     try
         lists:foreach(
             fun({Name, Level}) ->
-                ok = opendsc_log:emit(Name, #{reason => tested}),
+                ok = necto_log:emit(Name, #{reason => tested}),
                 {Parsed, _Bytes} = receive_log_event(Name),
                 ?assertEqual(atom_to_binary(Level), maps:get(<<"level">>, Parsed))
             end,
@@ -181,7 +181,7 @@ runtime_domains_test() ->
     lists:foreach(
         fun({Domain, Name}) ->
             Bytes = iolist_to_binary(
-                opendsc_json_formatter:format(
+                necto_json_formatter:format(
                     #{
                         level => error,
                         msg => {report, #{reason => <<"synthetic-runtime-secret">>}},
@@ -238,11 +238,11 @@ context_contract_test() ->
         field => <<"extra">>,
         setting => tw_ms
     },
-    Event = opendsc_log:event(<<"diameter.peer.down">>, Fields),
+    Event = necto_log:event(<<"diameter.peer.down">>, Fields),
     ?assertEqual(<<"CLAIM.net">>, maps:get(origin_host, maps:get(peer, Event))),
     Json = json:decode(
         iolist_to_binary(
-            opendsc_json_formatter:format(
+            necto_json_formatter:format(
                 #{level => warning, msg => {report, Event}, meta => #{time => 42}}, #{}
             )
         )
@@ -258,7 +258,7 @@ context_contract_test() ->
     ?assertEqual(10, maps:get(<<"uptime_ms">>, Connection)),
     Ts = maps:get(<<"ts">>, Json),
     ?assertEqual(<<"1970-01-01T00:00:00.000042Z">>, Ts),
-    Empty = opendsc_log:event(<<"config.diameter_file_read_failed">>, #{}),
+    Empty = necto_log:event(<<"config.diameter_file_read_failed">>, #{}),
     lists:foreach(
         fun(K) -> ?assertEqual(null, maps:get(K, maps:get(peer, Empty))) end,
         maps:keys(maps:get(peer, Empty))
@@ -279,9 +279,9 @@ privacy_masking_test() ->
         authentication_material => <<"SYNTHETIC-AUTH-VECTOR">>,
         subscriber_profile => <<"SYNTHETIC-SUBSCRIPTION">>
     },
-    Event = opendsc_log:event(<<"diameter.routing.rejected">>, Fields),
+    Event = necto_log:event(<<"diameter.routing.rejected">>, Fields),
     Bytes = iolist_to_binary(
-        opendsc_json_formatter:format(
+        necto_json_formatter:format(
             #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
         )
     ),
@@ -297,7 +297,7 @@ privacy_masking_test() ->
     ?assertEqual(nomatch, binary:match(Bytes, <<"authentication_material">>)).
 
 two_digit_mnc_masking_test() ->
-    Event = opendsc_log:event(
+    Event = necto_log:event(
         <<"diameter.routing.rejected">>,
         #{imsi => <<"310261234567890">>, imsi_mnc_digits => 2}
     ),
@@ -305,7 +305,7 @@ two_digit_mnc_masking_test() ->
         <<"details">>,
         json:decode(
             iolist_to_binary(
-                opendsc_json_formatter:format(
+                necto_json_formatter:format(
                     #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
                 )
             )
@@ -314,12 +314,12 @@ two_digit_mnc_masking_test() ->
     ?assertEqual(<<"31026xxxxxxxxxx">>, maps:get(<<"imsi">>, Details)).
 
 missing_prefix_metadata_fails_closed_test() ->
-    Event = opendsc_log:event(
+    Event = necto_log:event(
         <<"diameter.routing.rejected">>,
         #{imsi => <<"310260123456789">>, msisdn => <<"+12025550123">>}
     ),
     Bytes = iolist_to_binary(
-        opendsc_json_formatter:format(
+        necto_json_formatter:format(
             #{level => warning, msg => {report, Event}, meta => #{time => 0}}, #{}
         )
     ),
@@ -330,38 +330,38 @@ missing_prefix_metadata_fails_closed_test() ->
 safety_filter_test() ->
     ?assertEqual(
         stop,
-        opendsc_log:safety_filter(
+        necto_log:safety_filter(
             #{msg => {report, #{auth_vector => <<"SYNTHETIC-AUTH">>}}},
             #{}
         )
     ),
     ?assertMatch(
         #{},
-        opendsc_log:safety_filter(
+        necto_log:safety_filter(
             #{msg => {report, #{event => <<"runtime.sasl">>, reason => supervisor_shutdown}}},
             #{}
         )
     ),
-    ?assertEqual(stop, opendsc_log:safety_filter(#{msg => {string, "unstructured"}}, #{})).
+    ?assertEqual(stop, necto_log:safety_filter(#{msg => {string, "unstructured"}}, #{})).
 
 normalized_safe_session_hash_passes_filter_test() ->
     Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
-    Event = opendsc_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
+    Event = necto_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
     Report = #{msg => {report, Event}},
-    ?assertEqual(Report, opendsc_log:safety_filter(Report, #{})),
+    ?assertEqual(Report, necto_log:safety_filter(Report, #{})),
     ?assertEqual(
         stop,
-        opendsc_log:safety_filter(
+        necto_log:safety_filter(
             #{msg => {report, Event#{session_id => <<"raw-session">>}}}, #{}
         )
     ),
     ?assertEqual(
         stop,
-        opendsc_log:safety_filter(
+        necto_log:safety_filter(
             #{
                 msg =>
                     {report,
-                        opendsc_log:event(
+                        necto_log:event(
                             <<"alarm.raised">>,
                             #{session_id_hash => <<"raw-session">>}
                         )}
@@ -371,19 +371,19 @@ normalized_safe_session_hash_passes_filter_test() ->
     ),
     ?assertEqual(
         stop,
-        opendsc_log:safety_filter(
+        necto_log:safety_filter(
             #{msg => {report, #{msg => #{session_id_hash => <<"raw-session">>}}}}, #{}
         )
     ).
 
 forged_normalization_marker_does_not_authorize_hash_test() ->
     Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
-    Event = opendsc_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
+    Event = necto_log:event(<<"alarm.raised">>, #{session_id_hash => Hash}),
     Forged = Event#{'$opendsc_normalized' := make_ref()},
-    ?assertNot(opendsc_log:is_normalized(Forged)),
-    ?assertEqual(stop, opendsc_log:safety_filter(#{msg => {report, Forged}}, #{})),
+    ?assertNot(necto_log:is_normalized(Forged)),
+    ?assertEqual(stop, necto_log:safety_filter(#{msg => {report, Forged}}, #{})),
     Bytes = iolist_to_binary(
-        opendsc_json_formatter:format(
+        necto_json_formatter:format(
             #{level => warning, msg => {report, Forged}, meta => #{time => 123456}}, #{}
         )
     ),
@@ -396,12 +396,12 @@ normalized_event_survives_installed_safety_filter_test() ->
     ok = logger:set_primary_config(level, all),
     ok = logger:add_handler(opendsc_safety_capture, opendsc_capture_handler, #{
         level => all,
-        filters => [{safety, {fun opendsc_log:safety_filter/2, undefined}}],
+        filters => [{safety, {fun necto_log:safety_filter/2, undefined}}],
         config => #{owner => self()}
     }),
     try
         Hash = binary:encode_hex(crypto:hash(sha256, <<"raw-session">>), lowercase),
-        ok = opendsc_log:emit(<<"diameter.routing.forwarded">>, #{session_id_hash => Hash}),
+        ok = necto_log:emit(<<"diameter.routing.forwarded">>, #{session_id_hash => Hash}),
         {Parsed, Bytes} = receive_log_event(<<"diameter.routing.forwarded">>),
         #{<<"msg">> := #{<<"session_id_hash">> := Hash}} = Parsed,
         ?assertEqual(nomatch, binary:match(Bytes, <<"raw-session">>))
@@ -421,7 +421,7 @@ watchdog_levels_test() ->
     try
         lists:foreach(
             fun({State, Level}) ->
-                ok = opendsc_log:emit(<<"diameter.peer.watchdog">>, #{new_state => State}),
+                ok = necto_log:emit(<<"diameter.peer.watchdog">>, #{new_state => State}),
                 {Parsed, _Bytes} = receive_log_event(<<"diameter.peer.watchdog">>),
                 ?assertEqual(Level, maps:get(<<"level">>, Parsed))
             end,

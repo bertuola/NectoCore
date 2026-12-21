@@ -4,34 +4,34 @@
 release_root_covers_bundled_application_test() ->
     Root = filename:absname("release-root"),
     App = filename:join([Root, "lib", "opendsc-1"]),
-    ?assertEqual({ok, [Root]}, opendsc_alarm_roots:derive_test(Root, App)).
+    ?assertEqual({ok, [Root]}, necto_alarm_roots:derive_test(Root, App)).
 
 dotdot_cannot_impersonate_bundled_application_test() ->
     Root = filename:absname("runtime-root"),
     App = filename:join([Root, "..", "outside", "opendsc"]),
     ?assertEqual(
         {error, application_root_unverified},
-        opendsc_alarm_roots:derive_test(Root, App)
+        necto_alarm_roots:derive_test(Root, App)
     ).
 
 protected_error_branches_test() ->
     ?assertEqual(
         {error, application_root_unverified},
-        opendsc_alarm_roots:protected_test({unix, linux}, {error, bad_name}, "/otp")
+        necto_alarm_roots:protected_test({unix, linux}, {error, bad_name}, "/otp")
     ),
     ?assertEqual(
         {error, unsupported_platform},
-        opendsc_alarm_roots:protected_test({win32, nt}, "/app", "/otp")
+        necto_alarm_roots:protected_test({win32, nt}, "/app", "/otp")
     ).
 
 validate_history_error_propagation_test() ->
     ?assertEqual(
         {error, invalid_path},
-        opendsc_alarm_roots:validate_history_test("relative", {ok, ["/"]})
+        necto_alarm_roots:validate_history_test("relative", {ok, ["/"]})
     ),
     ?assertEqual(
         {error, unsupported_platform},
-        opendsc_alarm_roots:validate_history_test("/tmp/history", {error, unsupported_platform})
+        necto_alarm_roots:validate_history_test("/tmp/history", {error, unsupported_platform})
     ).
 
 runtime_roots_are_derived_on_linux_test_() ->
@@ -39,7 +39,7 @@ runtime_roots_are_derived_on_linux_test_() ->
         {unix, linux} ->
             fun() ->
                 opendsc_alarm_disk_test_support:with_application(fun() ->
-                    {ok, [Otp | _]} = opendsc_alarm_roots:protected(),
+                    {ok, [Otp | _]} = necto_alarm_roots:protected(),
                     ?assertEqual(filename:absname(code:root_dir()), Otp)
                 end)
             end;
@@ -68,11 +68,11 @@ development_root_requires_project_markers_test() ->
     ok = filelib:ensure_dir(Source),
     try
         ?assertEqual(
-            {error, application_root_unverified}, opendsc_alarm_roots:derive_test(Otp, App)
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
         ),
         ok = file:write_file(Config, <<>>),
         ok = file:write_file(Source, <<>>),
-        ?assertEqual({ok, [Otp, Project]}, opendsc_alarm_roots:derive_test(Otp, App))
+        ?assertEqual({ok, [Otp, Project]}, necto_alarm_roots:derive_test(Otp, App))
     after
         _ = file:delete(Source),
         _ = file:delete(Config),
@@ -126,8 +126,8 @@ supervisor_rejects_project_history() ->
             "C=#{alarm_history_limit=>10,alarm_history_disk_limit=>10,"
             "alarm_history_path=>os:getenv(\"F5_TEST_HISTORY\"),"
             "alarm_history_release_root=>code:root_dir()},"
-            "R=opendsc_alarm_sup:start_link(C,[]),"
-            "case {R,whereis(opendsc_alarm_sup),whereis(opendsc_alarm_store)} of "
+            "R=necto_alarm_sup:start_link(C,[]),"
+            "case {R,whereis(necto_alarm_sup),whereis(necto_alarm_store)} of "
             "{{error,{protected_roots_invalid,inside_release}},undefined,undefined}->halt(0);"
             "Other->io:format(\"~p~n\",[Other]),halt(1) end.",
         Port = open_port(
@@ -187,15 +187,15 @@ reject_protected_history() ->
     try
         ?assertEqual(
             {error, inside_release},
-            opendsc_alarm_roots:validate_test(filename:join(OtpState, "history"), [Otp, Project])
+            necto_alarm_roots:validate_test(filename:join(OtpState, "history"), [Otp, Project])
         ),
         ?assertEqual(
             {error, inside_release},
-            opendsc_alarm_roots:validate_test(filename:join(ProjectState, "history"), [Otp, Project])
+            necto_alarm_roots:validate_test(filename:join(ProjectState, "history"), [Otp, Project])
         ),
         ?assertEqual(
             ok,
-            opendsc_alarm_roots:validate_test(filename:join(External, "history"), [Otp, Project])
+            necto_alarm_roots:validate_test(filename:join(External, "history"), [Otp, Project])
         )
     after
         ok = file:del_dir(OtpState),

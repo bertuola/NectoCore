@@ -470,7 +470,7 @@ authenticate(Token, Timeout) when is_integer(Timeout), Timeout > 0 ->
         exit:{timeout, _} ->
             {error, not_ready};
         exit:{noproc, _} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => management_authentication_unavailable
             }),
             {error, not_ready}
@@ -502,7 +502,7 @@ command(_, _, _) ->
     {error, invalid_request}.
 
 command_with_source(Token, Request, Source) ->
-    case {whereis(opendsc_audit), authenticated_actor(Token)} of
+    case {whereis(necto_audit), authenticated_actor(Token)} of
         {undefined, _} ->
             {error, audit_unavailable};
         {_, {error, _} = AuthError} ->
@@ -510,7 +510,7 @@ command_with_source(Token, Request, Source) ->
         {_, {ok, Actor}} ->
             case command_context(Request, Actor) of
                 {ok, _Context, _Target, _Operation} ->
-                    Reply = opendsc_audit:execute_config_command(Token, Request, Source, 5000),
+                    Reply = necto_audit:execute_config_command(Token, Request, Source, 5000),
                     unwrap_audited_command(Reply);
                 {error, _} = Error ->
                     unwrap_audited_command(audited_denial(Actor, Source, Error))
@@ -886,7 +886,7 @@ report_startup_refusal(
                     false -> <<"config.diameter_file_invalid">>
                 end
         end,
-    opendsc_log:emit(Event, #{reason => Reason});
+    necto_log:emit(Event, #{reason => Reason});
 report_startup_refusal(_, _) ->
     ok.
 
@@ -1131,7 +1131,7 @@ handle_manager_call({authenticate, Token}, _From, State) ->
         end,
     {reply, Reply, State};
 handle_manager_call({register_audit_permit, Permit}, {Owner, _Tag}, State) when is_map(Permit) ->
-    AuditOwner = whereis(opendsc_audit),
+    AuditOwner = whereis(necto_audit),
     Now = erlang:monotonic_time(millisecond),
     Expiry = maps:get(deadline, Permit, Now),
     case
@@ -1237,7 +1237,7 @@ handle_manager_call(_Request, _From, State) ->
 -doc "Reject unsupported asynchronous writes; all configuration changes must use serialized calls. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec handle_cast(term(), manager_state()) -> {noreply, manager_state()}.
 handle_cast(_Request, State) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_call}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_call}),
     {noreply, State}.
 
 -doc "Report unexpected manager messages through the bounded integration event. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1254,7 +1254,7 @@ handle_info({retry_persistence, _Token}, State) ->
 handle_info({'DOWN', Ref, process, Pid, _}, #{alarm_monitor := {Pid, Ref}} = State) ->
     {noreply, queue_active_sctp_alarms(State#{alarm_monitor => undefined})};
 handle_info(_Message, State) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_message}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_message}),
     {noreply, State}.
 
 -doc "Release manager-owned runtime resources during supervised termination. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1509,7 +1509,7 @@ known_stored_versions(Store) ->
                         {ok, Document} ->
                             merge_version_contents(Known, version_contents([Document]));
                         {error, _} ->
-                            opendsc_log:emit(<<"config.snapshot_invalid">>, #{
+                            necto_log:emit(<<"config.snapshot_invalid">>, #{
                                 reason => invalid_history_version
                             }),
                             {ok, Known}
@@ -1949,7 +1949,7 @@ pending_persistence(State, Version, Pending, Reason, PrimaryPersisted) ->
             false -> maps:get(persisted_version, State, undefined)
         end,
     case
-        opendsc_alarm:raise(
+        necto_alarm:raise(
             configuration_persistence_failed,
             {node, node()},
             major,
@@ -2076,7 +2076,7 @@ retry_startup_confirmation(#{startup_confirmation_retry := true} = State) ->
         {error, {persistence_alarm_failed, _, _}, State1} ->
             State1;
         {error, _Reason, State1} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             }),
             State1#{startup_confirmation_retry => false}
@@ -2168,7 +2168,7 @@ report_startup_state(#{source := last_known_good} = State, Version) ->
         },
         State
     ),
-    opendsc_alarm:raise(
+    necto_alarm:raise(
         configuration_last_known_good,
         {node, node()},
         major,
@@ -2178,17 +2178,17 @@ report_startup_state(#{source := Source, pending := Pending}, _Version) when
     (Source =:= primary orelse Source =:= seed), Pending =:= []
 ->
     case
-        opendsc_alarm:clear(
+        necto_alarm:clear(
             configuration_last_known_good, {node, node()}
         )
     of
-        ok -> opendsc_alarm:clear(configuration_persistence_failed, {node, node()});
+        ok -> necto_alarm:clear(configuration_persistence_failed, {node, node()});
         {error, _} = Error -> Error
     end;
 report_startup_state(#{source := Source}, _Version) when
     Source =:= primary orelse Source =:= seed
 ->
-    opendsc_alarm:clear(configuration_last_known_good, {node, node()});
+    necto_alarm:clear(configuration_last_known_good, {node, node()});
 report_startup_state(_State, _Version) ->
     ok.
 
@@ -2567,7 +2567,7 @@ notify_guard_persisted(State, _Version) ->
 
 -spec guard_persistence_failed() -> no_return().
 guard_persistence_failed() ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => guard_persistence_failed}),
+    necto_log:emit(<<"diameter.integration.error">>, #{reason => guard_persistence_failed}),
     exit(guard_persistence_failed).
 
 apply_change(_Expected, _Document, #{confirmed := false} = State) ->
@@ -2620,7 +2620,7 @@ consume_audit_permit(OperationId, Token, Request, Actor, State) ->
             Valid =
                 valid_audit_permit(Permit) andalso
                     maps:get(operation_id, Permit) =:= OperationId andalso
-                    maps:get(owner, Permit) =:= whereis(opendsc_audit) andalso
+                    maps:get(owner, Permit) =:= whereis(necto_audit) andalso
                     maps:get(request_digest, Permit) =:= RequestDigest andalso
                     maps:get(actor_id, Permit) =:= maps:get(user_id, Actor) andalso
                     maps:get(actor_role, Permit) =:= maps:get(role, Actor) andalso
@@ -3048,7 +3048,7 @@ audited_denial(Actor, Source, {error, Denial}) ->
         source => Source,
         version => active_version()
     },
-    Reply = opendsc_audit:execute(
+    Reply = necto_audit:execute(
         Context,
         fun() -> {{error, Denial}, denied, active_version()} end,
         5000
@@ -4675,7 +4675,7 @@ reconcile_sctp_alarms(Previous, Snapshot, State) ->
                         false ->
                             #{operational := #{peers := Peers}} = Snapshot,
                             [Peer] = [P || #{id := PeerId} = P <- Peers, PeerId =:= Id],
-                            opendsc_log:emit(
+                            necto_log:emit(
                                 <<"diameter.sctp.parameters_inconsistent">>,
                                 (sctp_parameter_context(Peer, Acc))#{
                                     reason => sctp_parameters_inconsistent
@@ -4738,7 +4738,7 @@ request_alarm(State, Type, Action) ->
     end.
 
 watch_alarm_service(#{alarm_monitor := Current} = State) ->
-    case {whereis(opendsc_alarm), Current} of
+    case {whereis(necto_alarm), Current} of
         {undefined, _} ->
             State;
         {Pid, {Pid, _}} ->
@@ -4772,14 +4772,14 @@ queue_active_sctp_alarms(#{active_snapshot := Snapshot, alarm_pending := Pending
     end.
 
 submit_alarm(configuration_persistence_failed, raise, _State) ->
-    opendsc_alarm:raise(
+    necto_alarm:raise(
         configuration_persistence_failed,
         {node, node()},
         major,
         #{reason => persistence_failed}
     );
 submit_alarm({sctp_parameters_inconsistent, Id}, raise, _State) ->
-    opendsc_alarm:raise(
+    necto_alarm:raise(
         sctp_parameters_inconsistent,
         {peer, Id},
         warning,
@@ -4789,15 +4789,15 @@ submit_alarm({sctp_parameters_inconsistent, Id}, clear, State) ->
     #{peer_revisions := PeerRevisions} = maps:get(active_snapshot, State),
     case maps:is_key(Id, PeerRevisions) of
         true ->
-            opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
+            necto_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
         false ->
             clear_retired_sctp_alarm(Id)
     end;
 submit_alarm(Type, clear, _State) ->
-    opendsc_alarm:clear(Type, {node, node()}).
+    necto_alarm:clear(Type, {node, node()}).
 
 clear_retired_sctp_alarm(Id) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         {error, _} = Error ->
             Error;
         Alarms ->
@@ -4810,7 +4810,7 @@ clear_retired_sctp_alarm(Id) ->
                     Alarms
                 )
             of
-                true -> opendsc_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
+                true -> necto_alarm:clear(sctp_parameters_inconsistent, {peer, Id});
                 false -> ok
             end
     end.
@@ -4825,7 +4825,7 @@ alarm_delivery_failed(#{alarm_pending := Pending} = State, Type, Action) ->
         true ->
             ok;
         false ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_log:emit(<<"diameter.integration.error">>, #{
                 reason => alarm_condition_delivery_failed,
                 reason_detail => alarm_type(Type)
             })
@@ -4872,7 +4872,7 @@ log_rejection(State, Phase, Reasons) ->
 
 emit_configuration(Name, Fields, #{active_snapshot := #{operational := Operational}}) ->
     Identity = maps:with([origin_host, origin_realm], maps:get(global, Operational, #{})),
-    opendsc_log:emit(Name, maps:merge(Fields, Identity)).
+    necto_log:emit(Name, maps:merge(Fields, Identity)).
 
 log_reason(Reason) ->
     Field = maps:get(field, Reason, document),

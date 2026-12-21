@@ -9,16 +9,16 @@ main(["retention", Ebin, Phase]) ->
     case Phase of
         "before" ->
             {ok, #{items := [_], next_cursor := Cursor}} =
-                opendsc_audit_handler:history(#{limit => 1}, Deadline),
+                necto_audit_handler:history(#{limit => 1}, Deadline),
             true = is_binary(Cursor),
             ok = file:write_file(Path, Cursor),
             ok = file:change_mode(Path, 8#600);
         "after" ->
             {ok, Cursor} = file:read_file(Path),
             {error, invalid_request} =
-                opendsc_audit_handler:history(#{limit => 1, cursor => Cursor}, Deadline),
+                necto_audit_handler:history(#{limit => 1, cursor => Cursor}, Deadline),
             {ok, #{items := [], next_cursor := null}} =
-                opendsc_audit_handler:history(#{}, Deadline)
+                necto_audit_handler:history(#{}, Deadline)
     end;
 main(["check-store", Ebin, Expected]) ->
     true = code:add_patha(Ebin),
@@ -39,15 +39,15 @@ main(["check-store", Ebin, Expected]) ->
         "SYSLOG_IDENTIFIER=opendsc-audit",
         "--lines=+1"
     ],
-    Result = opendsc_audit_command:query(Args, erlang:monotonic_time(millisecond) + 3000),
+    Result = necto_audit_command:query(Args, erlang:monotonic_time(millisecond) + 3000),
     case Expected of
         "healthy" -> {ok, _} = Result;
         "unavailable" -> {error, audit_failure} = Result
     end;
 main([Ebin, OperationId]) ->
     true = code:add_patha(Ebin),
-    ok = opendsc_log:configure(),
-    {ok, #{uid := 1000, pid := Pid}} = opendsc_alarm_disk_ipc:self_credentials(),
+    ok = necto_log:configure(),
+    {ok, #{uid := 1000, pid := Pid}} = necto_alarm_disk_ipc:self_credentials(),
     Sender = #{uid => 1000, pid => Pid, unit => <<"opendsc.service">>},
     {ok, MachineBytes} = file:read_file("/etc/machine-id"),
     Machine = string:trim(binary_to_list(MachineBytes)),
@@ -89,7 +89,7 @@ main([Ebin, OperationId]) ->
     [{FirstId, _, _}, {SecondId, _, _}, {LastId, _, LastMessage}] = Events,
     Received = await_receipt(Args, Sender, LastId, LastMessage, Deadline),
     3 = length(Received),
-    ok = opendsc_audit_sync:sync(Deadline),
+    ok = necto_audit_sync:sync(Deadline),
     [First, Second] = query(Args ++ ["--lines=+2"], Sender, Deadline),
     {ok, #{event_id := FirstId}, _} = First,
     {ok, #{event_id := SecondId}, SecondCursor} = Second,
@@ -119,11 +119,11 @@ check_request_reconciliation(Deadline) ->
     Write = fun(Name, Fields, WriteDeadline) ->
         case Name =:= <<"audit.outcome">> andalso atomics:add_get(Writes, 1, 1) =:= 1 of
             true -> {error, audit_failure};
-            false -> opendsc_audit_handler:write(Name, Fields, WriteDeadline)
+            false -> necto_audit_handler:write(Name, Fields, WriteDeadline)
         end
     end,
-    {ok, Owner} = opendsc_audit:start_link(#{
-        write => Write, recover => fun opendsc_audit_handler:recover/1
+    {ok, Owner} = necto_audit:start_link(#{
+        write => Write, recover => fun necto_audit_handler:recover/1
     }),
     Context = #{
         actor_id => <<"fixture-administrator">>,
@@ -132,7 +132,7 @@ check_request_reconciliation(Deadline) ->
         version => 1
     },
     try
-        {error, #{reason := uncertain, operation_id := Id}} = opendsc_audit:execute(
+        {error, #{reason := uncertain, operation_id := Id}} = necto_audit:execute(
             Context,
             fun() ->
                 atomics:add(Effects, 1, 1),
@@ -140,7 +140,7 @@ check_request_reconciliation(Deadline) ->
             end,
             min(1000, budget(Deadline))
         ),
-        {audited, {ok, #{items := History}}, _} = opendsc_audit:execute(
+        {audited, {ok, #{items := History}}, _} = necto_audit:execute(
             Context#{operation => <<"listAuditHistory">>},
             fun() ->
                 {ok, _} =
@@ -162,9 +162,9 @@ check_request_reconciliation(Deadline) ->
     end.
 
 check_owner(Deadline) ->
-    Write = fun opendsc_audit_handler:write/3,
-    Recover = fun opendsc_audit_handler:recover/1,
-    {ok, Owner} = opendsc_audit:start_link(#{write => Write, recover => Recover}),
+    Write = fun necto_audit_handler:write/3,
+    Recover = fun necto_audit_handler:recover/1,
+    {ok, Owner} = necto_audit:start_link(#{write => Write, recover => Recover}),
     try
         Count = atomics:new(1, []),
         Context = #{
@@ -173,7 +173,7 @@ check_owner(Deadline) ->
             operation => <<"addPeer">>,
             version => 1
         },
-        {audited, native_effect_verified, _} = opendsc_audit:execute(
+        {audited, native_effect_verified, _} = necto_audit:execute(
             Context,
             fun() ->
                 atomics:add(Count, 1, 1),
@@ -182,7 +182,7 @@ check_owner(Deadline) ->
             min(1000, budget(Deadline))
         ),
         1 = atomics:get(Count, 1),
-        {audited, {ok, #{items := History}}, _} = opendsc_audit:execute(
+        {audited, {ok, #{items := History}}, _} = necto_audit:execute(
             Context#{operation => <<"listAuditHistory">>},
             fun() ->
                 {ok, _} =
@@ -197,7 +197,7 @@ check_owner(Deadline) ->
     after
         gen_server:stop(Owner)
     end,
-    {ok, Restarted} = opendsc_audit:start_link(#{write => Write, recover => Recover}),
+    {ok, Restarted} = necto_audit:start_link(#{write => Write, recover => Recover}),
     try
         {ok, #{items := Views, next_cursor := null}} =
             opendsc:audit_history(#{timeout => min(5000, budget(Deadline))}),
@@ -216,13 +216,13 @@ check_owner(Deadline) ->
     check_logger(Deadline).
 
 check_logger(Deadline) ->
-    ok = logger:add_handler(opendsc_audit_fixture, opendsc_audit_handler, #{
-        level => notice, config => #{}, formatter => {opendsc_json_formatter, #{}}
+    ok = logger:add_handler(opendsc_audit_fixture, necto_audit_handler, #{
+        level => notice, config => #{}, formatter => {necto_json_formatter, #{}}
     }),
     try
         Id = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
         logger:notice(
-            opendsc_log:event(<<"audit.outcome">>, #{
+            necto_log:event(<<"audit.outcome">>, #{
                 actor_id => <<"fixture-administrator">>,
                 actor_role => administrator,
                 operation => <<"addPeer">>,
@@ -232,9 +232,9 @@ check_logger(Deadline) ->
                 operation_id => Id
             })
         ),
-        logger:notice(opendsc_log:event(<<"node.ready">>, #{})),
+        logger:notice(necto_log:event(<<"node.ready">>, #{})),
         {ok, #{items := Views, next_cursor := null}} =
-            opendsc_audit_handler:history(#{}, Deadline),
+            necto_audit_handler:history(#{}, Deadline),
         9 = length(Views),
         [#{result := <<"denied">>}] =
             [View || #{event_id := EventId} = View <- Views, EventId =:= Id]
@@ -243,13 +243,13 @@ check_logger(Deadline) ->
     end.
 
 check_supervision(Deadline) ->
-    PreviousHandler = logger:get_handler_config(opendsc_audit),
-    {ok, Sup} = opendsc_audit_sup:start_link(),
+    PreviousHandler = logger:get_handler_config(necto_audit),
+    {ok, Sup} = necto_audit_sup:start_link(),
     try
         [] = supervisor:which_children(Sup),
-        {ok, Owner} = opendsc_audit_sup:activate(),
-        {ok, 3500} = opendsc_audit:timeout(),
-        {ok, Owner} = opendsc_audit_sup:activate(),
+        {ok, Owner} = necto_audit_sup:activate(),
+        {ok, 3500} = necto_audit:timeout(),
+        {ok, Owner} = necto_audit_sup:activate(),
         Ref = monitor(process, Owner),
         exit(Owner, kill),
         receive
@@ -257,7 +257,7 @@ check_supervision(Deadline) ->
         after 1000 -> erlang:error(supervised_owner_did_not_stop)
         end,
         _ = await_supervised_owner(Sup, Owner, Deadline),
-        {ok, 3500} = opendsc_audit:timeout(),
+        {ok, 3500} = necto_audit:timeout(),
         {ok, #{items := Views, next_cursor := null}} = opendsc:audit_history(#{
             timeout => min(1000, budget(Deadline))
         }),
@@ -270,7 +270,7 @@ check_supervision(Deadline) ->
             {'DOWN', RefSup, process, Sup, shutdown} -> ok
         after 1000 -> erlang:error(audit_supervisor_did_not_stop)
         end,
-        ok = opendsc_audit_handler:restore(PreviousHandler)
+        ok = necto_audit_handler:restore(PreviousHandler)
     end.
 
 with_configuration(Check) ->
@@ -310,7 +310,7 @@ with_configuration(Check) ->
 
 await_supervised_owner(Sup, Previous, Deadline) ->
     case supervisor:which_children(Sup) of
-        [{audit, Pid, worker, [opendsc_audit]}] when is_pid(Pid), Pid =/= Previous ->
+        [{audit, Pid, worker, [necto_audit]}] when is_pid(Pid), Pid =/= Previous ->
             Pid;
         _ ->
             receive
@@ -333,7 +333,7 @@ events(OperationId) ->
                 event_id => Id,
                 operation_id => OperationId
             },
-            {ok, Packet, Message} = opendsc_audit_codec:encode(
+            {ok, Packet, Message} = necto_audit_codec:encode(
                 <<"audit.intent">>, Fields, erlang:system_time(microsecond)
             ),
             {Id, Packet, Message}
@@ -343,7 +343,7 @@ events(OperationId) ->
 
 await_receipt(Args, Sender, LastId, LastMessage, Deadline) ->
     Lines = query_lines(Args ++ ["--lines=+4"], Deadline),
-    Records = [opendsc_audit_codec:decode_journal(Line, Sender) || Line <- Lines],
+    Records = [necto_audit_codec:decode_journal(Line, Sender) || Line <- Lines],
     true = lists:all(
         fun
             ({ok, _, _}) -> true;
@@ -358,7 +358,7 @@ await_receipt(Args, Sender, LastId, LastMessage, Deadline) ->
         ]
     of
         [LastLine] ->
-            {ok, #{event_id := LastId}, _} = opendsc_audit_codec:receipt(
+            {ok, #{event_id := LastId}, _} = necto_audit_codec:receipt(
                 LastLine, Sender, LastMessage
             ),
             Records;
@@ -370,10 +370,10 @@ await_receipt(Args, Sender, LastId, LastMessage, Deadline) ->
     end.
 
 query(Args, Sender, Deadline) ->
-    [opendsc_audit_codec:decode_journal(Line, Sender) || Line <- query_lines(Args, Deadline)].
+    [necto_audit_codec:decode_journal(Line, Sender) || Line <- query_lines(Args, Deadline)].
 
 query_lines(Args, Deadline) ->
-    {ok, Bytes} = opendsc_audit_command:query(Args, Deadline),
+    {ok, Bytes} = necto_audit_command:query(Args, Deadline),
     [Line || Line <- binary:split(Bytes, <<"\n">>, [global]), Line =/= <<>>].
 
 budget(Deadline) ->

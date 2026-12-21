@@ -459,7 +459,7 @@ await_pseudonym_alarm(Partner, Expected, TimeoutMs) ->
     await_pseudonym_alarm_until(Partner, Expected, Deadline).
 
 await_pseudonym_alarm_until(Partner, Expected, Deadline) ->
-    Active = opendsc_alarm:active(),
+    Active = necto_alarm:active(),
     Found = lists:any(
         fun
             (#{key := {pseudonym_resolution_failing, {partner, AlarmPartner}}})

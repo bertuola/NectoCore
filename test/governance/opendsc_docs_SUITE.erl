@@ -156,7 +156,7 @@ documentation_negative_controls(_Config) ->
         ),
         ?assert(
             has_release_marker(
-                opendsc_alarm,
+                necto_alarm,
                 {function, pending, 0},
                 [
                     {
@@ -171,7 +171,7 @@ documentation_negative_controls(_Config) ->
         ),
         ?assertNot(
             has_release_marker(
-                opendsc_alarm,
+                necto_alarm,
                 {function, pending, 0},
                 [{{function, pending, 0}, [], [], #{en => <<"Not yet released.">>}, #{}}]
             )
@@ -352,10 +352,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].id">>,
-                module => opendsc_audit_handler,
+                module => necto_audit_handler,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_audit_handler matches the fixed OTP logger handler ID during restoration, not peer-file peer IDs.">>
+                    <<"necto_audit_handler matches the fixed OTP logger handler ID during restoration, not peer-file peer IDs.">>
             },
             #{
                 parameter => <<"peers[].id">>,
@@ -520,10 +520,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.origin_host">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
+                    <<"necto_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.origin_host">>,
@@ -541,10 +541,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.origin_realm">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+                    <<"necto_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.origin_realm">>,
@@ -639,10 +639,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].peers">>,
-                module => opendsc_alarm_sup,
+                module => necto_alarm_sup,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_alarm_sup receives the top-level operational peer list, not route candidates.">>
+                    <<"necto_alarm_sup receives the top-level operational peer list, not route candidates.">>
             },
             #{
                 parameter => <<"routes[].peers">>,
@@ -660,10 +660,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.vendor_id">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads vendor_id from event context; it does not read bootstrap configuration.">>
+                    <<"necto_log reads vendor_id from event context; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.vendor_id">>,
@@ -681,17 +681,17 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].diameter_host">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                    <<"necto_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].diameter_realm">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                    <<"necto_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].diameter_realm">>,
@@ -716,17 +716,17 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].peer_id">>,
-                module => opendsc_metrics,
+                module => necto_metrics,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_metrics normalizes a telemetry peer dimension, not route configuration.">>
+                    <<"necto_metrics normalizes a telemetry peer dimension, not route configuration.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads peer_id from event context; it does not read startup route configuration.">>
+                    <<"necto_log reads peer_id from event context; it does not read startup route configuration.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
@@ -744,10 +744,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].direction">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads direction from event context; it does not read peer-file configuration.">>
+                    <<"necto_log reads direction from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].enabled">>,
@@ -772,17 +772,17 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].local_address">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads local_address from event context; it does not read peer-file configuration.">>
+                    <<"necto_log reads local_address from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].local_port">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads local_port from event context; it does not read peer-file configuration.">>
+                    <<"necto_log reads local_port from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"global.vendor_id">>,
@@ -800,10 +800,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].application_id">>,
-                module => opendsc_log,
+                module => necto_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_log reads application_id from event context, not route configuration.">>
+                    <<"necto_log reads application_id from event context, not route configuration.">>
             },
             #{
                 parameter => <<"routes[].action">>,
@@ -821,10 +821,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].peers">>,
-                module => opendsc_alarm_store,
+                module => necto_alarm_store,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_alarm_store reads its configured alarm peer-id inventory from state, not route candidates.">>
+                    <<"necto_alarm_store reads its configured alarm peer-id inventory from state, not route candidates.">>
             },
             #{
                 parameter => <<"routes[].peers">>,
@@ -1431,7 +1431,7 @@ has_release_marker(Module, Key, Entries) ->
     end.
 
 is_f5_module(Module) ->
-    Module =:= opendsc_alarm orelse lists:prefix("opendsc_alarm_", atom_to_list(Module)).
+    Module =:= necto_alarm orelse lists:prefix("opendsc_alarm_", atom_to_list(Module)).
 
 has_documentation(Documentation) when is_map(Documentation) ->
     lists:any(

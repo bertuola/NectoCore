@@ -5,7 +5,7 @@
 maintenance_audit_rejects_invalid_release_root_test() ->
     lists:foreach(
         fun(Root) ->
-            ?assertEqual({error, audit_failure}, opendsc_audit:start_link_maintenance(Root))
+            ?assertEqual({error, audit_failure}, necto_audit:start_link_maintenance(Root))
         end,
         [undefined, "", "relative", "/nonexistent-opendsc-release"]
     ).
@@ -15,35 +15,35 @@ audit_state_upgrade_requires_recoverable_high_water_test() ->
     Pending = #{},
     ?assertEqual(
         {error, audit_recovery_required},
-        opendsc_audit:code_change(old, #{write => Write, pending => Pending}, undefined)
+        necto_audit:code_change(old, #{write => Write, pending => Pending}, undefined)
     ),
     ?assertEqual(
         {error, audit_recovery_required},
-        opendsc_audit:code_change(
+        necto_audit:code_change(
             old, #{write => Write, pending => Pending, high_water => 17}, undefined
         )
     ),
     ?assertEqual(
         {error, audit_recovery_required},
-        opendsc_audit:code_change(old, #{state_version => 1}, undefined)
+        necto_audit:code_change(old, #{state_version => 1}, undefined)
     ).
 
 core_budget_caps_a_longer_adapter_deadline_test() ->
     Parent = self(),
-    {ok, Pid} = opendsc_audit:start_link(#{
+    {ok, Pid} = necto_audit:start_link(#{
         write => fun(_, _, _) -> receive
             after 1000 -> ok
             end end,
         recover => fun(_) -> {ok, []} end,
-        sequence => opendsc_audit:sequence_test(),
+        sequence => necto_audit:sequence_test(),
         audit_timeout_ms => 100
     }),
     try
-        ?assertEqual({ok, 100}, opendsc_audit:timeout()),
+        ?assertEqual({ok, 100}, necto_audit:timeout()),
         Started = erlang:monotonic_time(millisecond),
         ?assertMatch(
             {error, #{reason := audit_timeout}},
-            opendsc_audit:execute(
+            necto_audit:execute(
                 context(), fun() -> Parent ! forbidden_effect end, 1000
             )
         ),
@@ -55,7 +55,7 @@ core_budget_caps_a_longer_adapter_deadline_test() ->
     after
         gen_server:stop(Pid)
     end,
-    ?assertEqual({error, audit_failure}, opendsc_audit:timeout()).
+    ?assertEqual({error, audit_failure}, necto_audit:timeout()).
 
 invalid_core_budget_is_never_replaced_by_a_successful_default_test() ->
     Parent = self(),
@@ -66,13 +66,13 @@ invalid_core_budget_is_never_replaced_by_a_successful_default_test() ->
                 Parent !
                     {
                         self(),
-                        opendsc_audit:start_link(#{
+                        necto_audit:start_link(#{
                             write => fun(_, _, _) -> ok end,
                             recover => fun(_) ->
                                 Parent ! forbidden_recovery,
                                 {ok, []}
                             end,
-                            sequence => opendsc_audit:sequence_test(),
+                            sequence => necto_audit:sequence_test(),
                             audit_timeout_ms => Value
                         })
                     }
@@ -85,7 +85,7 @@ invalid_core_budget_is_never_replaced_by_a_successful_default_test() ->
                 {'DOWN', Ref, process, Caller, _} -> ok
             after 1000 -> ?assert(false)
             end,
-            ?assertEqual({error, audit_failure}, opendsc_audit:timeout()),
+            ?assertEqual({error, audit_failure}, necto_audit:timeout()),
             receive
                 forbidden_recovery -> ?assert(false)
             after 0 -> ok
@@ -103,10 +103,10 @@ startup_recovery_uses_the_core_budget_test() ->
                 resume -> {ok, []}
             end
         end,
-        {ok, Pid} = opendsc_audit:start_link(#{
+        {ok, Pid} = necto_audit:start_link(#{
             write => fun(_, _, _) -> ok end,
             recover => Recover,
-            sequence => opendsc_audit:sequence_test(),
+            sequence => necto_audit:sequence_test(),
             audit_timeout_ms => 1000
         }),
         Parent ! {recovered, Pid},
@@ -118,12 +118,12 @@ startup_recovery_uses_the_core_budget_test() ->
         receive
             {recovering, Worker, Budget} ->
                 ?assert(Budget > 0 andalso Budget =< 1000),
-                ?assertEqual({error, audit_failure}, opendsc_audit:timeout()),
+                ?assertEqual({error, audit_failure}, necto_audit:timeout()),
                 Worker ! resume
         after 1000 -> ?assert(false)
         end,
         receive
-            {recovered, _} -> ?assertEqual({ok, 1000}, opendsc_audit:timeout())
+            {recovered, _} -> ?assertEqual({ok, 1000}, necto_audit:timeout())
         after 1000 -> ?assert(false)
         end
     after
@@ -155,7 +155,7 @@ intent_precedes_effect_and_outcome_precedes_reply_test() ->
             Parent ! {effect, OperationId},
             {{ok, changed}, success, 2}
         end,
-        {audited, {ok, changed}, Id} = opendsc_audit:execute_test(Pid, context(), Effect, 1000),
+        {audited, {ok, changed}, Id} = necto_audit:execute_test(Pid, context(), Effect, 1000),
         ?assertEqual(3, atomics:get(Phase, 1)),
         Intent =
             receive
@@ -175,7 +175,7 @@ intent_precedes_effect_and_outcome_precedes_reply_test() ->
                 ?assertNotEqual(maps:get(event_id, Intent), maps:get(event_id, Outcome))
         after 0 -> ?assert(false)
         end,
-        ?assertEqual([], opendsc_audit:pending_test(Pid))
+        ?assertEqual([], necto_audit:pending_test(Pid))
     end).
 
 configuration_context_and_sequence_survive_intent_and_outcome_test() ->
@@ -186,7 +186,7 @@ configuration_context_and_sequence_survive_intent_and_outcome_test() ->
     end,
     Context = (context())#{target => <<"peer:in">>, source => <<"local">>},
     with_owner(Write, fun(Pid) ->
-        {audited, ok, _} = opendsc_audit:execute_test(
+        {audited, ok, _} = necto_audit:execute_test(
             Pid, Context, fun() -> {ok, success, 2} end, 1000
         ),
         Intent =
@@ -212,7 +212,7 @@ failed_intent_never_invokes_effect_test() ->
     with_owner(fun(_, _, _) -> {error, audit_failure} end, fun(Pid) ->
         ?assertMatch(
             {error, #{reason := audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! forbidden_effect end, 1000
             )
         ),
@@ -228,10 +228,10 @@ failed_outcome_is_pending_and_never_success_test() ->
         (<<"audit.outcome">>, _, _) -> {error, audit_failure}
     end,
     with_owner(Write, fun(Pid) ->
-        {error, #{reason := uncertain, operation_id := Id}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain, operation_id := Id}} = necto_audit:execute_test(
             Pid, context(), fun() -> {{ok, changed}, success, 2} end, 1000
         ),
-        [#{operation_id := Id}] = opendsc_audit:pending_test(Pid)
+        [#{operation_id := Id}] = necto_audit:pending_test(Pid)
     end).
 
 next_request_reconciles_failed_outcome_before_admission_test() ->
@@ -249,14 +249,14 @@ next_request_reconciles_failed_outcome_before_admission_test() ->
         end
     end,
     with_owner(Write, fun(Pid) ->
-        {error, #{reason := uncertain, operation_id := First}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain, operation_id := First}} = necto_audit:execute_test(
             Pid, context(), fun() -> {changed, success, 2} end, 1000
         ),
         receive
             {Tag, _, {durable, <<"audit.intent">>, #{operation_id := First}}} -> ok
         after 0 -> ?assert(false)
         end,
-        {audited, ok, Second} = opendsc_audit:execute_test(
+        {audited, ok, Second} = necto_audit:execute_test(
             Pid,
             context(),
             fun() ->
@@ -283,7 +283,7 @@ next_request_reconciles_failed_outcome_before_admission_test() ->
             lists:sort(Messages)
         ),
         ?assertMatch(
-            [#{operation_id := First, result := uncertain}], opendsc_audit:pending_test(Pid)
+            [#{operation_id := First, result := uncertain}], necto_audit:pending_test(Pid)
         )
     end).
 
@@ -294,16 +294,16 @@ failed_request_reconciliation_blocks_new_effect_test() ->
         (_, _, _) -> {error, audit_failure}
     end,
     with_owner(Write, fun(Pid) ->
-        {error, #{reason := uncertain, operation_id := First}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain, operation_id := First}} = necto_audit:execute_test(
             Pid, context(), fun() -> {changed, success, 2} end, 1000
         ),
         ?assertEqual(
             {error, #{reason => audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! forbidden_effect end, 1000
             )
         ),
-        ?assertMatch([#{operation_id := First}], opendsc_audit:pending_test(Pid)),
+        ?assertMatch([#{operation_id := First}], necto_audit:pending_test(Pid)),
         receive
             forbidden_effect -> ?assert(false)
         after 0 -> ok
@@ -318,12 +318,12 @@ synchronized_uncertain_outcome_is_not_rewritten_on_next_request_test() ->
             ok
         end,
         fun(Pid) ->
-            {error, #{reason := uncertain}} = opendsc_audit:execute_test(
+            {error, #{reason := uncertain}} = necto_audit:execute_test(
                 Pid, context(), fun() -> {unknown, uncertain, 2} end, 1000
             ),
             ?assertMatch(
                 {audited, ok, _},
-                opendsc_audit:execute_test(Pid, context(), fun() -> {ok, success, 2} end, 1000)
+                necto_audit:execute_test(Pid, context(), fun() -> {ok, success, 2} end, 1000)
             ),
             receive
                 <<"audit.reconciled">> -> ?assert(false)
@@ -346,7 +346,7 @@ request_reconciliation_shares_the_new_request_deadline_test() ->
             end
     end,
     with_owner(Write, fun(Pid) ->
-        {error, #{reason := uncertain}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain}} = necto_audit:execute_test(
             Pid, context(), fun() -> {changed, success, 2} end, 1000
         ),
         Before = erlang:monotonic_time(millisecond),
@@ -383,7 +383,7 @@ failed_or_denied_effect_has_synchronized_outcome_test() ->
                 fun(Pid) ->
                     ?assertMatch(
                         {audited, {error, forbidden}, _},
-                        opendsc_audit:execute_test(
+                        necto_audit:execute_test(
                             Pid, context(), fun() -> {{error, forbidden}, Result, 1} end, 1000
                         )
                     ),
@@ -407,8 +407,8 @@ effect_timeout_or_crash_remains_uncertain_test() ->
         fun(Effect) ->
             with_owner(fun(_, _, _) -> ok end, fun(Pid) ->
                 {error, #{reason := uncertain, operation_id := Id}} =
-                    opendsc_audit:execute_test(Pid, context(), Effect, 100),
-                [#{operation_id := Id}] = opendsc_audit:pending_test(Pid)
+                    necto_audit:execute_test(Pid, context(), Effect, 100),
+                [#{operation_id := Id}] = necto_audit:pending_test(Pid)
             end)
         end,
         [
@@ -431,7 +431,7 @@ expired_queue_entry_and_invalid_context_do_not_execute_test() ->
         fun(Pid) ->
             ?assertMatch(
                 {error, #{reason := invalid_request}},
-                opendsc_audit:execute_test(
+                necto_audit:execute_test(
                     Pid,
                     maps:remove(actor_id, context()),
                     fun() -> Parent ! {Tag, effect} end,
@@ -499,8 +499,8 @@ restart_recovers_uncertain_operations_without_replaying_effects_test() ->
     end,
     Recover = fun(_) -> {ok, [Record || {_, Record} <- ets:tab2list(Store)]} end,
     try
-        {ok, First} = opendsc_audit:start_link_test(Write, Recover),
-        {error, #{reason := uncertain, operation_id := Id}} = opendsc_audit:execute_test(
+        {ok, First} = necto_audit:start_link_test(Write, Recover),
+        {error, #{reason := uncertain, operation_id := Id}} = necto_audit:execute_test(
             First,
             context(),
             fun() ->
@@ -510,9 +510,9 @@ restart_recovers_uncertain_operations_without_replaying_effects_test() ->
             1000
         ),
         gen_server:stop(First),
-        {ok, Second} = opendsc_audit:start_link_test(Write, Recover),
+        {ok, Second} = necto_audit:start_link_test(Write, Recover),
         try
-            [#{operation_id := Id}] = opendsc_audit:pending_test(Second),
+            [#{operation_id := Id}] = necto_audit:pending_test(Second),
             ?assertEqual(1, atomics:get(Count, 1))
         after
             gen_server:stop(Second)
@@ -532,10 +532,10 @@ owner_crash_after_effect_never_returns_success_test() ->
                 never_complete -> ok
             end
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(Write),
+    {ok, Pid} = necto_audit:start_link_test(Write),
     unlink(Pid),
     spawn(fun() ->
-        Reply = opendsc_audit:execute_test(
+        Reply = necto_audit:execute_test(
             Pid, context(), fun() -> {{ok, changed}, success, 2} end, 1000
         ),
         Parent ! {caller_reply, Reply}
@@ -568,7 +568,7 @@ recovery_rejects_mismatched_correlation_and_failed_reader_test() ->
             Parent = self(),
             {Pid, Ref} = spawn_monitor(fun() ->
                 process_flag(trap_exit, true),
-                Parent ! {self(), opendsc_audit:start_link_test(fun(_, _, _) -> ok end, Recover)}
+                Parent ! {self(), necto_audit:start_link_test(fun(_, _, _) -> ok end, Recover)}
             end),
             receive
                 {Pid, Result} -> ?assertEqual({error, audit_recovery_failed}, Result)
@@ -606,7 +606,7 @@ recovery_rejects_changed_configuration_target_and_source_test() ->
             Parent = self(),
             {Pid, Ref} = spawn_monitor(fun() ->
                 process_flag(trap_exit, true),
-                Result = opendsc_audit:start_link_test(
+                Result = necto_audit:start_link_test(
                     fun(_, _, _) -> ok end, fun(_) -> {ok, [Intent, Outcome]} end
                 ),
                 Parent ! {self(), Result},
@@ -639,7 +639,7 @@ recovery_rejects_partial_context_on_legacy_records_test() ->
     Records = [{<<"audit.intent">>, Legacy#{target => <<"peer:in">>}}],
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(_, _, _) ->
                 Parent ! unexpected_write,
                 ok
@@ -680,10 +680,10 @@ sequence_continues_after_owner_recovery_test() ->
         Parent ! {recovered_write, Name, Record},
         ok
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, Records} end),
+    {ok, Pid} = necto_audit:start_link_test(Write, fun(_) -> {ok, Records} end),
     try
         Context = (context())#{target => <<"peer:in">>, source => <<"local">>},
-        {audited, ok, _} = opendsc_audit:execute_test(
+        {audited, ok, _} = necto_audit:execute_test(
             Pid, Context, fun() -> {ok, success, 2} end, 1000
         ),
         receive
@@ -710,10 +710,10 @@ sequence_gap_remains_visible_and_high_water_is_preserved_test() ->
         Parent ! {gap_write, Name, Record},
         ok
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, Records} end),
+    {ok, Pid} = necto_audit:start_link_test(Write, fun(_) -> {ok, Records} end),
     try
         Context = (context())#{target => <<"peer:in">>, source => <<"local">>},
-        {audited, ok, _} = opendsc_audit:execute_test(
+        {audited, ok, _} = necto_audit:execute_test(
             Pid, Context, fun() -> {ok, success, 2} end, 1000
         ),
         receive
@@ -746,7 +746,7 @@ recovery_rejects_reused_sequence_across_transactions_test() ->
     ],
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(_, _, _) ->
                 Parent ! unexpected_write,
                 ok
@@ -791,7 +791,7 @@ recovery_rejects_decreasing_sequence_across_transactions_test() ->
     ],
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(_, _, _) ->
                 Parent ! unexpected_write,
                 ok
@@ -826,7 +826,7 @@ reconciliation_allocates_sequence_after_recovered_intent_test() ->
         Parent ! {sequenced_write, Name, Record},
         ok
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(
+    {ok, Pid} = necto_audit:start_link_test(
         Write, fun(_) -> {ok, [{<<"audit.intent">>, Fields}]} end
     ),
     try
@@ -838,7 +838,7 @@ reconciliation_allocates_sequence_after_recovered_intent_test() ->
             after 0 -> error(missing_sequenced_reconciliation)
             end,
         Context = (context())#{target => <<"peer:in">>, source => <<"local">>},
-        {audited, ok, _} = opendsc_audit:execute_test(
+        {audited, ok, _} = necto_audit:execute_test(
             Pid, Context, fun() -> {ok, success, 2} end, 1000
         ),
         IntentSequence =
@@ -869,7 +869,7 @@ failed_outcome_sequence_is_not_reused_for_reconciliation_test() ->
     end,
     Context = (context())#{target => <<"peer:in">>, source => <<"local">>},
     with_owner(Write, fun(Pid) ->
-        {error, #{reason := uncertain}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain}} = necto_audit:execute_test(
             Pid, Context, fun() -> {changed, success, 2} end, 1000
         ),
         receive
@@ -883,7 +883,7 @@ failed_outcome_sequence_is_not_reused_for_reconciliation_test() ->
             end,
         ?assertMatch(
             {audited, ok, _},
-            opendsc_audit:execute_test(Pid, Context, fun() -> {ok, success, 2} end, 1000)
+            necto_audit:execute_test(Pid, Context, fun() -> {ok, success, 2} end, 1000)
         ),
         ReconcileSequence =
             receive
@@ -930,11 +930,11 @@ failed_reconciliation_sequence_is_not_reused_test() ->
     with_owner(Write, fun(Pid) ->
         ?assertMatch(
             {error, #{reason := uncertain}},
-            opendsc_audit:execute_test(Pid, context(), fun() -> {changed, success, 2} end, 1000)
+            necto_audit:execute_test(Pid, context(), fun() -> {changed, success, 2} end, 1000)
         ),
         ?assertEqual(
             {error, #{reason => audit_failure}},
-            opendsc_audit:execute_test(Pid, context(), fun() -> error(unexpected_effect) end, 1000)
+            necto_audit:execute_test(Pid, context(), fun() -> error(unexpected_effect) end, 1000)
         ),
         FailedSequence =
             receive
@@ -943,7 +943,7 @@ failed_reconciliation_sequence_is_not_reused_test() ->
             end,
         ?assertMatch(
             {audited, ok, _},
-            opendsc_audit:execute_test(Pid, context(), fun() -> {ok, success, 2} end, 1000)
+            necto_audit:execute_test(Pid, context(), fun() -> {ok, success, 2} end, 1000)
         ),
         receive
             {reconciliation_attempt, <<"audit.reconciled">>, #{sequence := Retried}} ->
@@ -966,17 +966,17 @@ sequence_reservation_failure_prevents_audit_write_and_effect_test() ->
         Parent ! unexpected_sequence_write,
         ok
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+    {ok, Pid} = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
     try
         ?assertMatch(
             {error, #{reason := audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! unexpected_sequence_effect end, 1000
             )
         ),
         ?assertMatch(
             {error, #{reason := audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! unexpected_sequence_effect end, 1000
             )
         ),
@@ -1006,11 +1006,11 @@ expired_reservation_never_writes_or_executes_effect_test() ->
         Parent ! unexpected_sequence_write,
         ok
     end,
-    {ok, Pid} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+    {ok, Pid} = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
     try
         ?assertMatch(
             {error, _},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! unexpected_sequence_effect end, 100
             )
         ),
@@ -1020,7 +1020,7 @@ expired_reservation_never_writes_or_executes_effect_test() ->
         end,
         ?assertMatch(
             {error, #{reason := audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 Pid, context(), fun() -> Parent ! unexpected_sequence_effect end, 1000
             )
         ),
@@ -1050,7 +1050,7 @@ sequence_recovery_failure_prevents_reconciliation_test() ->
                         {error, audit_failure}
                     end
                 },
-                Result = opendsc_audit:start_link_test(
+                Result = necto_audit:start_link_test(
                     fun(_, _, _) ->
                         Parent ! unexpected_sequence_write,
                         ok
@@ -1091,12 +1091,12 @@ sequence_open_obeys_startup_deadline_test() ->
     Parent = self(),
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link(#{
+        Result = necto_audit:start_link(#{
             write => fun(_, _, _) -> ok end,
             recover => fun(_) -> {ok, []} end,
             sequence => #{
                 open => fun(_, _) ->
-                    Parent ! {sequence_open_started, self(), whereis(opendsc_audit)},
+                    Parent ! {sequence_open_started, self(), whereis(necto_audit)},
                     receive
                     after 1500 -> {ok, 0, sequence_store}
                     end
@@ -1136,7 +1136,7 @@ sequence_reconciliation_obeys_startup_deadline_test() ->
     },
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link(#{
+        Result = necto_audit:start_link(#{
             write => fun(_, _, _) ->
                 Parent ! unexpected_reconciliation_write,
                 ok
@@ -1145,7 +1145,7 @@ sequence_reconciliation_obeys_startup_deadline_test() ->
             sequence => #{
                 open => fun(7, _) -> {ok, 7, sequence_store} end,
                 reserve => fun(sequence_store, 8, _) ->
-                    Parent ! {reconciliation_reservation_started, self(), whereis(opendsc_audit)},
+                    Parent ! {reconciliation_reservation_started, self(), whereis(necto_audit)},
                     receive
                         release_reconciliation -> {ok, sequence_store}
                     end
@@ -1214,13 +1214,13 @@ restart_refuses_inflight_sequence_reservation_test() ->
         Parent ! {inflight_write, Name, Fields},
         ok
     end,
-    {ok, First} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+    {ok, First} = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
     unlink(First),
     FirstMonitor = erlang:monitor(process, First),
     {Caller, CallerMonitor} = spawn_monitor(fun() ->
         Parent !
             {inflight_result,
-                opendsc_audit:execute_test(
+                necto_audit:execute_test(
                     First, context(), fun() -> Parent ! unexpected_inflight_effect end, 100
                 )}
     end),
@@ -1249,7 +1249,7 @@ restart_refuses_inflight_sequence_reservation_test() ->
         end),
         {Starter, StarterMonitor} = spawn_monitor(fun() ->
             process_flag(trap_exit, true),
-            Result = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+            Result = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
             Parent ! {inflight_restart, Result},
             case Result of
                 {ok, Started} -> gen_server:stop(Started);
@@ -1269,11 +1269,11 @@ restart_refuses_inflight_sequence_reservation_test() ->
             {'DOWN', WorkerMonitor, process, Worker, normal} -> ok
         after 1000 -> error(inflight_worker_did_not_finish)
         end,
-        {ok, Second} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+        {ok, Second} = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
         try
             ?assertMatch(
                 {audited, ok, _},
-                opendsc_audit:execute_test(Second, context(), fun() -> {ok, success, 2} end, 1000)
+                necto_audit:execute_test(Second, context(), fun() -> {ok, success, 2} end, 1000)
             ),
             receive
                 {inflight_write, <<"audit.intent">>, #{sequence := 2}} -> ok
@@ -1315,7 +1315,7 @@ child_case(sequence_guard_stop, _Fixture) ->
         {application, App, [
             {description, "Isolated audit sequence guard test"},
             {vsn, "1"},
-            {modules, [?MODULE, opendsc_audit]},
+            {modules, [?MODULE, necto_audit]},
             {registered, [opendsc_sequence_fixture_owner]},
             {applications, [kernel, stdlib]},
             {mod, {?MODULE, {Parent, Counter}}}
@@ -1326,7 +1326,7 @@ child_case(sequence_guard_stop, _Fixture) ->
     {Caller, Monitor} = spawn_monitor(fun() ->
         Parent !
             {fixture_result,
-                opendsc_audit:execute_test(
+                necto_audit:execute_test(
                     Owner, context(), fun() -> Parent ! unexpected_fixture_effect end, 1000
                 )}
     end),
@@ -1380,7 +1380,7 @@ start(_Type, {Parent, Counter}) ->
             {ok, Ref}
         end
     },
-    {ok, Owner} = opendsc_audit:start_link_test(
+    {ok, Owner} = necto_audit:start_link_test(
         fun(_, _, _) ->
             Parent ! unexpected_fixture_write,
             ok
@@ -1404,11 +1404,11 @@ failed_outcome_sequence_is_not_reused_after_restart_test() ->
             _ -> ok
         end
     end,
-    {ok, First} = opendsc_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
+    {ok, First} = necto_audit:start_link_test(Write, fun(_) -> {ok, []} end, SequenceStore),
     try
         ?assertMatch(
             {error, #{reason := uncertain}},
-            opendsc_audit:execute_test(First, context(), fun() -> {changed, success, 2} end, 1000)
+            necto_audit:execute_test(First, context(), fun() -> {changed, success, 2} end, 1000)
         )
     after
         gen_server:stop(First)
@@ -1425,7 +1425,7 @@ failed_outcome_sequence_is_not_reused_after_restart_test() ->
         end,
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(Name, Fields, _) ->
                 Parent ! {restart_recovery_write, Name, Fields},
                 ok
@@ -1458,7 +1458,7 @@ failed_outcome_sequence_is_not_reused_after_restart_test() ->
 failed_first_intent_sequence_is_not_reused_after_restart_test() ->
     Parent = self(),
     SequenceStore = sequence_store(atomics:new(1, [])),
-    {ok, First} = opendsc_audit:start_link_test(
+    {ok, First} = necto_audit:start_link_test(
         fun(Name, Fields, _) ->
             Parent ! {failed_first_write, Name, Fields},
             {error, audit_failure}
@@ -1469,7 +1469,7 @@ failed_first_intent_sequence_is_not_reused_after_restart_test() ->
     try
         ?assertMatch(
             {error, #{reason := audit_failure}},
-            opendsc_audit:execute_test(
+            necto_audit:execute_test(
                 First, context(), fun() -> error(unexpected_effect) end, 1000
             )
         )
@@ -1483,7 +1483,7 @@ failed_first_intent_sequence_is_not_reused_after_restart_test() ->
         end,
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(Name, Fields, _) ->
                 Parent ! {fresh_recovery_write, Name, Fields},
                 ok
@@ -1493,7 +1493,7 @@ failed_first_intent_sequence_is_not_reused_after_restart_test() ->
         ),
         case Result of
             {ok, Owner} ->
-                Reply = opendsc_audit:execute_test(
+                Reply = necto_audit:execute_test(
                     Owner, context(), fun() -> {ok, success, 1} end, 1000
                 ),
                 gen_server:stop(Owner),
@@ -1531,7 +1531,7 @@ file_sequence_reservations_survive_owner_restarts_test() ->
                 opendsc_config_store:reserve_audit_sequence(Store, Sequence)
             end
         },
-        {ok, First} = opendsc_audit:start_link_test(
+        {ok, First} = necto_audit:start_link_test(
             fun(_, Fields, _) ->
                 Parent ! {failed_file_intent, Fields},
                 {error, audit_failure}
@@ -1542,7 +1542,7 @@ file_sequence_reservations_survive_owner_restarts_test() ->
         try
             ?assertMatch(
                 {error, #{reason := audit_failure}},
-                opendsc_audit:execute_test(
+                necto_audit:execute_test(
                     First, context(), fun() -> error(unexpected_effect) end, 1000
                 )
             )
@@ -1554,7 +1554,7 @@ file_sequence_reservations_survive_owner_restarts_test() ->
                 {failed_file_intent, #{sequence := S1}} -> S1
             after 1000 -> error(missing_failed_file_intent)
             end,
-        {ok, Second} = opendsc_audit:start_link_test(
+        {ok, Second} = necto_audit:start_link_test(
             fun(Name, Fields, _) ->
                 Parent ! {file_write, Name, Fields},
                 case Name of
@@ -1568,7 +1568,7 @@ file_sequence_reservations_survive_owner_restarts_test() ->
         try
             ?assertMatch(
                 {error, #{reason := uncertain}},
-                opendsc_audit:execute_test(
+                necto_audit:execute_test(
                     Second, context(), fun() -> {changed, success, 2} end, 1000
                 )
             )
@@ -1587,7 +1587,7 @@ file_sequence_reservations_survive_owner_restarts_test() ->
                 {file_write, <<"audit.outcome">>, #{sequence := S3}} -> S3
             after 1000 -> error(missing_file_outcome)
             end,
-        {ok, Third} = opendsc_audit:start_link_test(
+        {ok, Third} = necto_audit:start_link_test(
             fun(Name, Fields, _) ->
                 Parent ! {file_recovery, Name, Fields},
                 ok
@@ -1645,13 +1645,13 @@ restart_after_interrupted_file_reservation(Point, Expected) ->
                 continue
         end,
         opendsc_config_store:with_io_test_hook(Hook, fun() ->
-            {ok, First} = opendsc_audit:start_link_test(
+            {ok, First} = necto_audit:start_link_test(
                 Writer, fun(_) -> {ok, []} end, SequenceStore
             ),
             unlink(First),
             Monitor = erlang:monitor(process, First),
             {Caller, CallerMonitor} = spawn_monitor(fun() ->
-                Result = opendsc_audit:execute_test(
+                Result = necto_audit:execute_test(
                     First, context(), fun() -> Parent ! unexpected_old_effect end, 1000
                 ),
                 Parent ! {old_owner_result, Result}
@@ -1682,13 +1682,13 @@ restart_after_interrupted_file_reservation(Point, Expected) ->
                     {'DOWN', WorkerMonitor, process, Worker, normal} -> ok
                 after 1000 -> error(reservation_worker_did_not_stop)
                 end,
-                {ok, Second} = opendsc_audit:start_link_test(
+                {ok, Second} = necto_audit:start_link_test(
                     Writer, fun(_) -> {ok, []} end, SequenceStore
                 ),
                 try
                     ?assertMatch(
                         {audited, ok, _},
-                        opendsc_audit:execute_test(
+                        necto_audit:execute_test(
                             Second, context(), fun() -> {ok, success, 2} end, 1000
                         )
                     ),
@@ -1730,7 +1730,7 @@ recovery_closes_definite_outcomes_without_reconciliation_test() ->
                 ]}
             end,
             Writes = atomics:new(1, []),
-            {ok, Pid} = opendsc_audit:start_link_test(
+            {ok, Pid} = necto_audit:start_link_test(
                 fun(_, _, _) ->
                     atomics:add(Writes, 1, 1),
                     ok
@@ -1738,7 +1738,7 @@ recovery_closes_definite_outcomes_without_reconciliation_test() ->
                 Recover
             ),
             try
-                ?assertEqual([], opendsc_audit:pending_test(Pid)),
+                ?assertEqual([], necto_audit:pending_test(Pid)),
                 ?assertEqual(0, atomics:get(Writes, 1))
             after
                 gen_server:stop(Pid)
@@ -1757,7 +1757,7 @@ recovery_reconciles_once_without_replaying_effects_test() ->
         Parent ! {reconciled, Name, Record},
         ok
     end,
-    {ok, First} = opendsc_audit:start_link_test(Write, Recover),
+    {ok, First} = necto_audit:start_link_test(Write, Recover),
     Reconciled =
         try
             receive
@@ -1765,21 +1765,21 @@ recovery_reconciles_once_without_replaying_effects_test() ->
                     ?assertEqual(uncertain, maps:get(result, Record)),
                     ?assertEqual(unresolved, maps:get(reason, Record)),
                     ?assertNotEqual(maps:get(event_id, Fields), maps:get(event_id, Record)),
-                    ?assertEqual([Record], opendsc_audit:pending_test(First)),
+                    ?assertEqual([Record], necto_audit:pending_test(First)),
                     Record
             after 0 -> erlang:error(missing_reconciliation)
             end
         after
             gen_server:stop(First)
         end,
-    {ok, Second} = opendsc_audit:start_link_test(
+    {ok, Second} = necto_audit:start_link_test(
         Write,
         fun(_) ->
             {ok, [{<<"audit.intent">>, Fields}, {<<"audit.reconciled">>, Reconciled}]}
         end
     ),
     try
-        [#{result := uncertain}] = opendsc_audit:pending_test(Second),
+        [#{result := uncertain}] = necto_audit:pending_test(Second),
         receive
             {reconciled, _, _} -> erlang:error(repeated_reconciliation)
         after 0 -> ok
@@ -1792,7 +1792,7 @@ recovery_rejects_unattributable_legacy_intent_without_fabrication_test() ->
     Parent = self(),
     {Caller, Ref} = spawn_monitor(fun() ->
         process_flag(trap_exit, true),
-        Result = opendsc_audit:start_link_test(
+        Result = necto_audit:start_link_test(
             fun(_, _, _) ->
                 Parent ! unexpected_write,
                 ok
@@ -1825,7 +1825,7 @@ failed_reconciliation_prevents_startup_test() ->
         Parent !
             {
                 self(),
-                opendsc_audit:start_link_test(
+                necto_audit:start_link_test(
                     fun(_, _, _) -> {error, audit_failure} end,
                     fun(_) ->
                         Fields = (recovered_fields())#{
@@ -1860,7 +1860,7 @@ one_deadline_covers_both_writes_test() ->
             ok
         end,
         fun(Pid) ->
-            {audited, ok, _} = opendsc_audit:execute_test(
+            {audited, ok, _} = necto_audit:execute_test(
                 Pid, context(), fun() -> {ok, success, 1} end, 1000
             ),
             First =
@@ -1878,11 +1878,11 @@ one_deadline_covers_both_writes_test() ->
 provider_result_and_context_payload_never_enter_pending_state_test() ->
     Secret = <<"synthetic-one-time-token-not-for-audit-state">>,
     with_owner(fun(_, _, _) -> ok end, fun(Pid) ->
-        {audited, Secret, _} = opendsc_audit:execute_test(
+        {audited, Secret, _} = necto_audit:execute_test(
             Pid, (context())#{payload => Secret}, fun() -> {Secret, success, 2} end, 1000
         ),
         ?assertEqual(nomatch, binary:match(term_to_binary(sys:get_status(Pid)), Secret)),
-        ?assertEqual([], opendsc_audit:pending_test(Pid))
+        ?assertEqual([], necto_audit:pending_test(Pid))
     end).
 
 status_redacts_debug_messages_reasons_and_queued_context_test() ->
@@ -1896,7 +1896,7 @@ status_redacts_debug_messages_reasons_and_queued_context_test() ->
     },
     ?assertEqual(
         nomatch,
-        binary:match(term_to_binary(opendsc_audit:format_status(Status)), Secret)
+        binary:match(term_to_binary(necto_audit:format_status(Status)), Secret)
     ).
 
 provider_exceptions_never_reach_runtime_logs_test() ->
@@ -1913,7 +1913,7 @@ provider_exceptions_never_reach_runtime_logs_test() ->
                 with_owner(fun(_, _, _) -> ok end, fun(Pid) ->
                     ?assertMatch(
                         {error, #{reason := uncertain}},
-                        opendsc_audit:execute_test(Pid, context(), Effect, 1000)
+                        necto_audit:execute_test(Pid, context(), Effect, 1000)
                     ),
                     assert_no_secret_logs(Secret, erlang:monotonic_time(millisecond) + 100)
                 end)
@@ -1942,7 +1942,7 @@ queued_request_cannot_gain_a_fresh_deadline_test() ->
     Parent = self(),
     with_owner(fun(_, _, _) -> ok end, fun(Pid) ->
         spawn(fun() ->
-            Reply = opendsc_audit:execute_test(
+            Reply = necto_audit:execute_test(
                 Pid,
                 context(),
                 fun() ->
@@ -1963,7 +1963,7 @@ queued_request_cannot_gain_a_fresh_deadline_test() ->
         spawn(fun() ->
             Parent !
                 {second_reply,
-                    opendsc_audit:execute_test(
+                    necto_audit:execute_test(
                         Pid, context(), fun() -> Parent ! forbidden_effect end, 100
                     )}
         end),
@@ -1977,7 +1977,7 @@ queued_request_cannot_gain_a_fresh_deadline_test() ->
             {first_reply, Reply1} -> ?assertMatch({audited, ok, _}, Reply1)
         after 1000 -> erlang:error(first_caller_did_not_finish)
         end,
-        ?assertEqual([], opendsc_audit:pending_test(Pid)),
+        ?assertEqual([], necto_audit:pending_test(Pid)),
         receive
             forbidden_effect -> ?assert(false)
         after 0 -> ok
@@ -2002,7 +2002,7 @@ sequence_store(Counter) ->
     }.
 
 with_owner(Write, Test) ->
-    {ok, Pid} = opendsc_audit:start_link_test(Write),
+    {ok, Pid} = necto_audit:start_link_test(Write),
     try
         Test(Pid)
     after
