@@ -8,6 +8,8 @@
 -mode(compile).
 
 main(_) ->
+    [io:format("Layer exception: ~s -> ~s (~s)~n", [From, To, Reason])
+     || {From, To, Reason} <- exceptions()],
     Layers = layers(),
     case maps:size(Layers) of
         0 ->
@@ -36,7 +38,11 @@ check(Layers) ->
         end,
         Layers),
     {ok, Edges} = xref:q(necto_layers, "AE"),
-    Bad = [{From, To} || {From, To} <- Edges, From =/= To, not allowed(Layers, From, To)],
+    {ok, ModuleEdges} = xref:q(necto_layers, "ME"),
+    Modules = application_modules(Layers),
+    Bad = [{From, To} || {From, To} <- Edges, From =/= To,
+                           not allowed(Layers, From, To),
+                           not excepted(From, To, ModuleEdges, Modules)],
     xref:stop(necto_layers),
     case Bad of
         [] ->
@@ -47,6 +53,31 @@ check(Layers) ->
              || {F, T} <- Bad],
             halt(1)
     end.
+
+exceptions() ->
+    [{opendsc_config_schema, opendsc_roles, "removed by C2"},
+     {opendsc_config_schema, opendsc_sctp_params, "removed by C2"},
+     {opendsc_config_store, opendsc_doic_sequence_store, "removed by C2"}].
+
+application_modules(Layers) ->
+    maps:fold(
+        fun(App, _, Modules) ->
+            Pattern = filename:join(["_build", "default", "lib", atom_to_list(App),
+                                     "ebin", "*.beam"]),
+            lists:foldl(
+                fun(Path, Acc) ->
+                    Acc#{list_to_atom(filename:basename(Path, ".beam")) => App}
+                end,
+                Modules, filelib:wildcard(Pattern))
+        end,
+        #{}, Layers).
+
+excepted(From, To, ModuleEdges, Modules) ->
+    Calls = [{Caller, Callee} || {Caller, Callee} <- ModuleEdges,
+                                maps:get(Caller, Modules, undefined) =:= From,
+                                maps:get(Callee, Modules, undefined) =:= To],
+    Allowed = [{Caller, Callee} || {Caller, Callee, _} <- exceptions()],
+    Calls =/= [] andalso lists:all(fun(Edge) -> lists:member(Edge, Allowed) end, Calls).
 
 allowed(Layers, From, To) ->
     case {maps:find(From, Layers), maps:find(To, Layers)} of

@@ -1174,3 +1174,6 @@ the lines it closes to `moved`, `split` or `retired`.
 | tools/speckit-phases/presets/phase-operate/templates/tasks-phase-rules.md | | | open |
 | tools/speckit-phases/README.md | | | open |
 | .tool-versions | | | open |
+| `opendsc_config_schema` | `opendsc_roles` | removed by C2 |
+| `opendsc_config_schema` | `opendsc_sctp_params` | removed by C2 |
+| `opendsc_config_store` | `opendsc_doic_sequence_store` | removed by C2 |

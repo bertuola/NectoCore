@@ -29,6 +29,7 @@ reading and validate the encoded archive before publication.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
+| backup_items | application environment | List of modules | `[opendsc_pseudonym_backup]` | Internal backup-item registrations | code | Selects backup sources and restored-record validation |
 | diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
@@ -56,7 +57,9 @@ reading and validate the encoded archive before publication.
     validate_archive_size/1,
     encrypt_payload/2,
     decrypt_payload/2,
-    validate_manifest/1
+    validate_manifest/1,
+    validate_pseudonym_dets_keys/2,
+    validate_pseudonym_key_references/2
 ]).
 -ifdef(TEST).
 -export([
@@ -228,7 +231,7 @@ create_managed() ->
                     BackupId = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
                     Directory = maps:get(backup_directory, Settings),
                     Output = filename:join(Directory, binary_to_list(BackupId) ++ ".odsc"),
-                    case {release_root(), managed_pseudonym_sources(Settings)} of
+                    case {release_root(), managed_item_sources(Settings)} of
                         {{ok, ReleaseRoot}, {ok, ExternalFiles}} ->
                             Options = #{
                                 bootstrap_file => maps:get(backup_bootstrap_file, Settings),
@@ -462,112 +465,27 @@ read_application_settings([Name | Rest], Settings) ->
             {error, backup_not_configured}
     end.
 
-managed_pseudonym_sources(Settings) ->
-    StorePath = maps:get(pseudonym_store_file, Settings),
-    ActiveKeyId = maps:get(pseudonym_active_key_id, Settings, undefined),
-    case
-        {regular_source_exists(StorePath), ActiveKeyId}
-    of
-        {{error, _} = Error, _} ->
-            Error;
-        {{ok, false}, undefined} ->
-            {ok, []};
-        {{ok, _}, undefined} ->
-            {error, pseudonym_key_id_unavailable};
-        {{ok, HasMappings}, KeyId} when is_binary(KeyId) ->
-            case managed_key_file_sources(KeyId, Settings) of
-                {ok, KeySources} ->
-                    case managed_mapping_source(HasMappings, StorePath, KeySources) of
-                        {ok, MappingSources} ->
-                            {ok, KeySources ++ MappingSources};
-                        {error, _} = Error ->
-                            Error
-                    end;
-                {error, _} = Error ->
-                    Error
-            end;
-        _ ->
-            {error, invalid_pseudonym_key_settings}
-    end.
+backup_items() ->
+    application:get_env(opendsc, backup_items, [opendsc_pseudonym_backup]).
 
-managed_key_file_sources(ActiveKeyId, Settings) ->
-    Configured = maps:get(pseudonym_key_files, Settings, #{}),
-    LegacyPath = maps:get(pseudonym_key_file, Settings),
-    {KeyFiles, UseLegacyName} =
-        case map_size(Configured) of
-            0 -> {#{ActiveKeyId => LegacyPath}, true};
-            _ -> {Configured, false}
-        end,
-    case maps:is_key(ActiveKeyId, KeyFiles) of
-        false ->
-            {error, invalid_pseudonym_key_settings};
-        true ->
-            maps:fold(
-                fun(KeyId, Path, Acc) ->
-                    case Acc of
-                        {error, _} ->
-                            Acc;
-                        {ok, Sources} ->
-                            case opendsc_pseudonym_keys:validate_key(KeyId, Path) of
-                                {ok, _Key} ->
-                                    RelativePath =
-                                        case UseLegacyName of
-                                            true -> <<"external/f14-pseudonym-key.bin">>;
-                                            false -> pseudonym_key_relative_path(KeyId)
-                                        end,
-                                    {ok, [
-                                        #{path => Path, relative_path => RelativePath} | Sources
-                                    ]};
-                                {error, Reason} ->
-                                    {error, {pseudonym_key_unavailable, Reason}}
-                            end
-                    end
-                end,
-                {ok, []},
-                KeyFiles
-            )
-    end.
+managed_item_sources(Settings) ->
+    managed_item_sources(backup_items(), Settings, []).
 
-managed_mapping_source(false, _StorePath, _KeySources) ->
-    {ok, []};
-managed_mapping_source(true, StorePath, KeySources) ->
-    case validate_pseudonym_source_file(StorePath) of
-        ok ->
-            case file:read_file(StorePath) of
-                {ok, Bytes} ->
-                    case validate_pseudonym_dets_keys(Bytes, filename:dirname(StorePath)) of
-                        {ok, ReferencedKeys} ->
-                            case validate_pseudonym_key_references(
-                                KeySources, maps:keys(ReferencedKeys)
-                            ) of
-                                ok ->
-                                    {ok, [
-                                        #{
-                                            path => StorePath,
-                                            relative_path =>
-                                                <<"external/f14-pseudonym-mappings.dets">>
-                                        }
-                                    ]};
-                                {error, _} = Error ->
-                                    Error
-                            end;
-                        {error, _} = Error ->
-                            Error
-                    end;
-                {error, Reason} ->
-                    {error, {pseudonym_store_read_failed, Reason}}
-            end;
+managed_item_sources([], _Settings, Sources) ->
+    {ok, lists:append(lists:reverse(Sources))};
+managed_item_sources([Item | Rest], Settings, Sources) ->
+    case Item:sources(Settings) of
+        {ok, ItemSources} ->
+            managed_item_sources(Rest, Settings, [ItemSources | Sources]);
         {error, _} = Error ->
             Error
     end.
 
-pseudonym_key_relative_path(KeyId) ->
-    <<"external/f14-pseudonym-key-", KeyId/binary, ".bin">>.
-
 -ifdef(TEST).
+%% Test hook kept for opendsc_backup_SUITE; moves with the DRA tests in M2.
 -doc "Test-build-only: select the mapping and key sources for a managed F14 backup. Introduced in 0.1.0.".
 test_managed_pseudonym_sources(Settings) ->
-    managed_pseudonym_sources(Settings).
+    managed_item_sources(Settings).
 -endif.
 
 managed_pseudonym_destinations(Input, BackupKey, Settings) ->
@@ -627,33 +545,6 @@ map_managed_pseudonym_destinations([#{relative_path := Path} | Rest], Settings, 
     end;
 map_managed_pseudonym_destinations(_, _Settings, _Acc) ->
     {error, invalid_backup_manifest}.
-
-regular_source_exists(Path) ->
-    case file:read_link_info(Path) of
-        {error, enoent} ->
-            {ok, false};
-        {ok, #file_info{type = regular, links = 1}} ->
-            {ok, true};
-        {ok, _} ->
-            {error, invalid_pseudonym_store_file};
-        {error, Reason} ->
-            {error, {pseudonym_store_stat_failed, Reason}}
-    end.
-
-validate_pseudonym_source_file(Path) ->
-    case file:read_link_info(Path) of
-        {ok, #file_info{type = regular, links = 1, size = Size}} when Size =< ?MIB ->
-            case file:read_file(Path) of
-                {ok, Bytes} -> validate_pseudonym_dets(Bytes, filename:dirname(Path));
-                {error, Reason} -> {error, {pseudonym_store_read_failed, Reason}}
-            end;
-        {ok, #file_info{type = regular}} ->
-            {error, pseudonym_store_too_large};
-        {ok, _} ->
-            {error, invalid_pseudonym_store_file};
-        {error, Reason} ->
-            {error, {pseudonym_store_stat_failed, Reason}}
-    end.
 
 -doc """
 Restore a fully authenticated backup to explicit local destinations while the
@@ -2239,12 +2130,9 @@ validate_f14_restore_files(Files, StateDir) ->
             {error, invalid_pseudonym_mapping_backup}
     end.
 
-validate_pseudonym_dets(Bytes, StateDir) ->
-    case validate_pseudonym_dets_keys(Bytes, StateDir) of
-        {ok, _KeyIds} -> ok;
-        {error, _} = Error -> Error
-    end.
-
+-doc "Validate mapping data and return its referenced pseudonym key identifiers.".
+-spec validate_pseudonym_dets_keys(binary(), file:filename_all()) ->
+    {ok, map()} | {error, term()}.
 validate_pseudonym_dets_keys(Bytes, StateDir) ->
     Path = filename:join(
         StateDir,
@@ -2269,6 +2157,8 @@ validate_pseudonym_dets_keys(Bytes, StateDir) ->
             {error, {validation_file_write_failed, Reason}}
     end.
 
+-doc "Validate that mapping key identifiers are present in the backup files.".
+-spec validate_pseudonym_key_references([map()], [binary()]) -> ok | {error, term()}.
 validate_pseudonym_key_references(Files, ReferencedKeys) ->
     KeyMembers = [
         Path
@@ -2315,7 +2205,7 @@ validate_pseudonym_dets_entry(
     {{pseudonym_reverse, Partner, KeyId, Token}, Record},
     {ok, KeyIds}
 ) when is_map(Record) ->
-    case validate_pseudonym_mapping(Partner, maps:get(canonical_host, Record, undefined), Record) of
+    case validate_item_mapping(Partner, maps:get(canonical_host, Record, undefined), Record) of
         ok ->
             case {maps:get(key_id, Record), maps:get(token, Record)} of
                 {KeyId, Token} -> {ok, KeyIds#{KeyId => true}};
@@ -2328,42 +2218,23 @@ validate_pseudonym_dets_entry(_, {ok, _KeyIds}) ->
     {error, invalid_pseudonym_mapping_backup}.
 
 add_pseudonym_mapping_key(Partner, Canonical, Record, KeyIds) ->
-    case validate_pseudonym_mapping(Partner, Canonical, Record) of
+    case validate_item_mapping(Partner, Canonical, Record) of
         ok -> {ok, KeyIds#{maps:get(key_id, Record) => true}};
         {error, _} = Error -> Error
     end.
 
-validate_pseudonym_mapping(Partner, Canonical, #{
-    format_version := 1,
-    partner_id := Partner,
-    canonical_host := Canonical,
-    original_host := Original,
-    key_id := KeyId,
-    token := Token,
-    pseudonym := Pseudonym,
-    issued_at := IssuedAt,
-    expires_at := ExpiresAt
-}) when
-    is_binary(Partner),
-    byte_size(Partner) > 0,
-    is_binary(Canonical),
-    byte_size(Canonical) > 0,
-    is_binary(Original),
-    byte_size(Original) > 0,
-    is_binary(KeyId),
-    is_binary(Token),
-    byte_size(Token) =:= 26,
-    is_binary(Pseudonym),
-    is_integer(IssuedAt),
-    is_integer(ExpiresAt),
-    ExpiresAt >= IssuedAt
-->
-    case opendsc_pseudonym:valid_identity(Pseudonym) of
-        true -> ok;
-        false -> {error, invalid_pseudonym_mapping_backup}
-    end;
-validate_pseudonym_mapping(_, _, _) ->
-    {error, invalid_pseudonym_mapping_backup}.
+validate_item_mapping(Partner, Canonical, Record) ->
+    validate_item_mapping(backup_items(), #{
+        partner => Partner, canonical => Canonical, record => Record
+    }).
+
+validate_item_mapping([], _Record) ->
+    {error, invalid_pseudonym_mapping_backup};
+validate_item_mapping([Item | Rest], Record) ->
+    case Item:item() of
+        pseudonym -> Item:validate_restored(Record);
+        _ -> validate_item_mapping(Rest, Record)
+    end.
 
 valid_restored_documents(#{<<"history">> := Entries} = Primary, Lkg, History) when
     is_list(Entries)
