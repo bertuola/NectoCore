@@ -17,6 +17,7 @@ screening_requires_every_permission() ->
         Realms = list_if(RealmAllowed, <<"home.example">>),
         Partner = #{
             id => <<"partner">>,
+            screening_mode => enforce,
             inbound_origin_realms => Realms,
             outbound_destination_realms => Realms,
             applications => list_if(AppAllowed, 16777216),
