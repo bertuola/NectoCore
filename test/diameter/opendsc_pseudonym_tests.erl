@@ -64,7 +64,7 @@ failed_durable_write_can_be_retried_test() ->
         Canonical = opendsc_pseudonym:canonical_host(Host),
         ?assertEqual(
             not_found,
-            opendsc_state_store:get({pseudonym_forward, Partner, Canonical})
+            necto_state_store:get({pseudonym_forward, Partner, Canonical})
         ),
         ok = application:set_env(opendsc, pseudonym_store_file, StorePath),
         {ok, Pseudonym} = opendsc_pseudonym:issue(Partner, Host, Realm, Ring, 30),
@@ -88,10 +88,10 @@ expired_mapping_can_be_renewed_with_a_new_key_test() ->
         Canonical = opendsc_pseudonym:canonical_host(Host),
         {ok, OldRecord} = opendsc_pseudonym_store:forward(Partner, Canonical),
         ExpiredRecord = OldRecord#{expires_at := erlang:system_time(second) - 1},
-        ok = opendsc_state_store:put(
+        ok = necto_state_store:put(
             {pseudonym_forward, Partner, Canonical}, ExpiredRecord
         ),
-        ok = opendsc_state_store:put(
+        ok = necto_state_store:put(
             {pseudonym_reverse, Partner, maps:get(key_id, OldRecord), maps:get(token, OldRecord)},
             ExpiredRecord
         ),
@@ -129,9 +129,9 @@ with_store(Fun) ->
     ok = application:set_env(opendsc, pseudonym_store_file, Path),
     PreviousOwner = get(opendsc_pseudonym_test_store_owner),
     try
-        case whereis(opendsc_state_store_ets) of
+        case whereis(necto_state_store_ets) of
             undefined ->
-                {ok, Pid} = opendsc_state_store_ets:start_link(),
+                {ok, Pid} = necto_state_store_ets:start_link(),
                 put(opendsc_pseudonym_test_store_owner, {started, Pid}),
                 Fun();
             _ ->
@@ -141,7 +141,7 @@ with_store(Fun) ->
     after
         case get(opendsc_pseudonym_test_store_owner) of
             {started, _} ->
-                case whereis(opendsc_state_store_ets) of
+                case whereis(necto_state_store_ets) of
                     undefined -> ok;
                     CurrentPid -> ok = gen_server:stop(CurrentPid)
                 end;
@@ -164,9 +164,9 @@ with_store(Fun) ->
 restart_owned_state_store() ->
     case get(opendsc_pseudonym_test_store_owner) of
         {started, _} ->
-            Pid = whereis(opendsc_state_store_ets),
+            Pid = whereis(necto_state_store_ets),
             ok = gen_server:stop(Pid),
-            {ok, NewPid} = opendsc_state_store_ets:start_link(),
+            {ok, NewPid} = necto_state_store_ets:start_link(),
             put(opendsc_pseudonym_test_store_owner, {started, NewPid}),
             ok;
         _ ->

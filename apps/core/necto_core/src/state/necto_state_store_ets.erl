@@ -1,6 +1,6 @@
--module(opendsc_state_store_ets).
+-module(necto_state_store_ets).
 -moduledoc """
-Private ETS storage owner implementing `opendsc_state_store`. The table is
+Private ETS storage owner implementing `necto_state_store`. The table is
 created and accessed only by this registered process.
 
 ## Configuration
@@ -8,7 +8,7 @@ created and accessed only by this registered process.
 This module reads no configuration.
 """.
 -behaviour(gen_server).
--behaviour(opendsc_state_store).
+-behaviour(necto_state_store).
 
 -export([
     start_link/0,

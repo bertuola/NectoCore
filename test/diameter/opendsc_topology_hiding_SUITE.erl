@@ -38,14 +38,14 @@ init_per_suite(Config) ->
             "pseudonym-mappings.dets"
         ])
     ),
-    {ok, Store} = opendsc_state_store_ets:start_link(),
+    {ok, Store} = necto_state_store_ets:start_link(),
     true = unlink(Store),
     [{store, Store} | Config].
 
 init_per_testcase(_Case, Config) ->
-    case whereis(opendsc_state_store_ets) of
+    case whereis(necto_state_store_ets) of
         undefined ->
-            {ok, Store} = opendsc_state_store_ets:start_link(),
+            {ok, Store} = necto_state_store_ets:start_link(),
             true = unlink(Store),
             [{store, Store} | Config];
         _ ->
@@ -56,7 +56,7 @@ end_per_testcase(_Case, Config) ->
     Config.
 
 end_per_suite(_Config) ->
-    case whereis(opendsc_state_store_ets) of
+    case whereis(necto_state_store_ets) of
         undefined -> ok;
         Pid -> gen_server:stop(Pid)
     end,
@@ -141,10 +141,10 @@ restart_pseudonym_is_resolved(Config) ->
         opendsc_topology_hiding:hide_identity(
             <<"partner-a">>, Host, Realm, Ring, 30
         ),
-    Existing = whereis(opendsc_state_store_ets),
+    Existing = whereis(necto_state_store_ets),
     ok = gen_server:stop(Existing),
     timer:sleep(10),
-    {ok, RestartedStore} = opendsc_state_store_ets:start_link(),
+    {ok, RestartedStore} = necto_state_store_ets:start_link(),
     try
         {ok, Host} =
             opendsc_topology_hiding:restore_identity(

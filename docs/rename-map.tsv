@@ -12,3 +12,5 @@ apps/opendsc/src/platform/nexgen_log_events.erl	apps/core/necto_core/src/necto_l
 apps/opendsc/src/platform/nexgen_alarm_defs.erl	apps/core/necto_core/src/necto_alarm_defs.erl
 apps/opendsc/src/platform/nexgen_catalogue_staging.erl	apps/core/necto_core/src/necto_catalogue_staging.erl
 apps/opendsc/src/platform/nexgen_catalogue_loader.erl	apps/core/necto_core/src/necto_catalogue_loader.erl
+opendsc_state_store	necto_state_store
+opendsc_state_store_ets	necto_state_store_ets
