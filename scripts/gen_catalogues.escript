@@ -64,7 +64,7 @@ source_path(Root, Module) ->
     SourceRoots = [
         filename:join([Root, "apps", "opendsc", "src"]),
         filename:join([Root, "apps", "opendsc_diameter", "src"]),
-        filename:join([Root, "apps", "plat_log", "src"])
+        filename:join([Root, "apps", "core", "necto_core", "src"])
     ],
     Matches = [
         Path
