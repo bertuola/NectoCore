@@ -26,7 +26,7 @@ overload_events_preserve_context_without_payload_test() ->
     },
     lists:foreach(
         fun(Name) ->
-            ?assertMatch({ok, _}, necto_log_events:lookup(Name)),
+            ?assertMatch({ok, _}, necto_log_events_compat:lookup(Name)),
             Event = necto_log:event(Name, Fields),
             ?assertMatch(#{origin_host := <<"dra.example.net">>}, maps:get(local, Event)),
             ?assertMatch(

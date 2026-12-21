@@ -104,21 +104,21 @@ all() ->
 
 baseline_inventory(_) ->
     Baseline = baseline(),
-    ?assertEqual(maps:get(events, Baseline), necto_log_events:events()),
-    ?assertEqual(maps:get(alarms, Baseline), necto_alarm_defs:catalogue()),
-    ?assertEqual(maps:get(fields, Baseline), necto_log_events:field_definitions()),
-    ?assertEqual(maps:get(common_fields, Baseline), necto_log_events:common_field_definitions()),
-    ?assertEqual(maps:get(allowed_fields, Baseline), necto_log_events:allowed_fields()),
+    ?assertEqual(maps:get(events, Baseline), necto_log_events_compat:events()),
+    ?assertEqual(maps:get(alarms, Baseline), necto_alarm_defs_compat:catalogue()),
+    ?assertEqual(maps:get(fields, Baseline), necto_log_events_compat:field_definitions()),
+    ?assertEqual(maps:get(common_fields, Baseline), necto_log_events_compat:common_field_definitions()),
+    ?assertEqual(maps:get(allowed_fields, Baseline), necto_log_events_compat:allowed_fields()),
     lists:foreach(
         fun(#{name := Name} = Event) ->
-            ?assertEqual({ok, Event}, necto_log_events:lookup(Name))
+            ?assertEqual({ok, Event}, necto_log_events_compat:lookup(Name))
         end,
         maps:get(events, Baseline)
     ),
     lists:foreach(
         fun({Field, Path, _, Sensitivity}) ->
-            ?assertEqual(Path, necto_log_events:field_path(Field)),
-            ?assertEqual(Sensitivity, necto_log_events:sensitivity(Field))
+            ?assertEqual(Path, necto_log_events_compat:field_path(Field)),
+            ?assertEqual(Sensitivity, necto_log_events_compat:sensitivity(Field))
         end,
         maps:get(fields, Baseline)
     ),
@@ -126,26 +126,26 @@ baseline_inventory(_) ->
         fun(#{type := Type} = Alarm) ->
             ?assertEqual(
                 {ok, maps:with([severity, event_type, probable_cause, specific_problem], Alarm)},
-                necto_alarm_defs:lookup(Type)
+                necto_alarm_defs_compat:lookup(Type)
             )
         end,
         maps:get(alarms, Baseline)
     ),
-    ?assertEqual(error, necto_log_events:lookup(<<"unknown.event">>)),
-    ?assertEqual(error, necto_alarm_defs:lookup(unknown_alarm)),
+    ?assertEqual(error, necto_log_events_compat:lookup(<<"unknown.event">>)),
+    ?assertEqual(error, necto_alarm_defs_compat:lookup(unknown_alarm)),
     lists:foreach(
-        fun({Name, Level}) -> ?assertEqual(Level, necto_log_events:level(Name, #{})) end,
+        fun({Name, Level}) -> ?assertEqual(Level, necto_log_events_compat:level(Name, #{})) end,
         maps:get(default_levels, Baseline)
     ),
     lists:foreach(
-        fun({Name, Input, Level}) -> ?assertEqual(Level, necto_log_events:level(Name, Input)) end,
+        fun({Name, Input, Level}) -> ?assertEqual(Level, necto_log_events_compat:level(Name, Input)) end,
         maps:get(conditional_levels, Baseline)
     ).
 
 staging_handoff(_) ->
     Platform = #{
-        events => [necto_log_events:definitions()],
-        alarms => [necto_alarm_defs:definitions()]
+        events => [necto_log_events_compat:definitions()],
+        alarms => [necto_alarm_defs_compat:definitions()]
     },
     Diameter = #{
         events => [opendsc_diameter_events:definitions()],
@@ -161,7 +161,7 @@ staging_handoff(_) ->
         {error, sealed},
         necto_catalogue_staging:submit(Sealed, platform, Platform)
     ),
-    [Duplicate | _] = necto_alarm_defs:definitions(),
+    [Duplicate | _] = necto_alarm_defs_compat:definitions(),
     Conflicting = Diameter#{alarms := [[Duplicate]]},
     {ok, DuplicateStage} = necto_catalogue_staging:submit(One, diameter, Conflicting),
     ?assertEqual(
@@ -509,7 +509,7 @@ event_table_handoff(_) ->
         {ok, Duplicate} = opendsc_diameter_sup:catalogue_contribution(),
         {ok, DuplicateStage} = necto_catalogue_staging:submit(Stage1, diameter, Duplicate),
         {ok, SealedDuplicate} = necto_catalogue_staging:seal(DuplicateStage),
-        #{events := [First | _]} = necto_log_events:definitions(),
+        #{events := [First | _]} = necto_log_events_compat:definitions(),
         ?assertEqual(
             {error, {duplicate_event, maps:get(name, First), platform, diameter}},
             necto_log:build_table(SealedDuplicate)
@@ -640,12 +640,12 @@ registered_alarm_access(_) ->
             lists:foreach(
                 fun(#{type := Type}) ->
                     ?assertEqual(
-                        necto_alarm_defs:lookup(Type), necto_alarm_catalogue:lookup(Type)
+                        necto_alarm_defs_compat:lookup(Type), necto_alarm_catalogue:lookup(Type)
                     ),
                     lists:foreach(
                         fun(Object) ->
                             ?assertEqual(
-                                necto_alarm_defs:valid(Type, Object, major),
+                                necto_alarm_defs_compat:valid(Type, Object, major),
                                 necto_alarm_catalogue:valid(Type, Object, major)
                             )
                         end,
@@ -665,7 +665,7 @@ registered_alarm_access(_) ->
             lists:foreach(
                 fun(Details) ->
                     ?assertEqual(
-                        necto_alarm_defs:valid_details(Details),
+                        necto_alarm_defs_compat:valid_details(Details),
                         necto_alarm_catalogue:valid_details(Details)
                     )
                 end,
@@ -674,7 +674,7 @@ registered_alarm_access(_) ->
             [PlatformAlarms] = maps:get(alarms, Platform),
             Filtered = [Alarm || #{type := Type} = Alarm <- PlatformAlarms, Type =/= memory_high],
             ok = necto_log:replace_owner(platform, Platform#{alarms := [Filtered]}),
-            ?assertMatch({ok, _}, necto_alarm_defs:lookup(memory_high)),
+            ?assertMatch({ok, _}, necto_alarm_defs_compat:lookup(memory_high)),
             ?assertEqual(error, necto_alarm_catalogue:lookup(memory_high)),
             ?assertNot(necto_alarm_catalogue:valid(memory_high, {node, node()}, major)),
             ?assertNot(necto_alarm_query:valid_filters(#{type => memory_high}))
@@ -1222,7 +1222,7 @@ generated_alarm_order(Config) ->
     catalogue_generator_fixture(Root),
     Script = filename:join([Root, "scripts", "gen_catalogues.escript"]),
     Platform = filename:join([
-        Root, "apps", "core", "necto_core", "src", "alarms", "necto_alarm_defs.erl"
+        Root, "apps", "core", "necto_core", "src", "alarms", "necto_alarm_defs_compat.erl"
     ]),
     {ok, AlarmSource} = file:read_file(Platform),
     Original = <<"[Alarm#{detail_rule => detail_rule()} || Alarm <- provider_alarms()]">>,
@@ -1235,7 +1235,7 @@ generated_alarm_order(Config) ->
     {0, Alarms} = catalogue_generator(Script, ["--alarms", "--print"]),
     Types = lists:sort([
         pseudonym_resolution_failing
-        | [maps:get(type, Alarm) || Alarm <- necto_alarm_defs:definitions()]
+        | [maps:get(type, Alarm) || Alarm <- necto_alarm_defs_compat:definitions()]
     ]),
     Positions = [
         begin
@@ -1259,9 +1259,9 @@ catalogue_generator_fixture(Root) ->
         "apps/core/necto_core/src/necto_alarm_defs.erl",
         "apps/core/necto_core/src/necto_catalogue_staging.erl",
         "apps/core/necto_core/src/necto_catalogue_loader.erl",
-        "apps/core/necto_core/src/logging/necto_log_events.erl",
+        "apps/core/necto_core/src/logging/necto_log_events_compat.erl",
         "apps/core/necto_core/src/logging/necto_log.erl",
-        "apps/core/necto_core/src/alarms/necto_alarm_defs.erl",
+        "apps/core/necto_core/src/alarms/necto_alarm_defs_compat.erl",
         "apps/opendsc_diameter/src/opendsc_diameter.app.src",
         "apps/opendsc_diameter/src/opendsc_diameter_events.erl",
         "apps/opendsc_diameter/src/opendsc_diameter_alarms.erl"
@@ -1300,7 +1300,7 @@ alarm_ownership(_) ->
 
 assert_event_ownership() ->
     Baseline = baseline(),
-    #{events := PlatformEvents} = Platform = necto_log_events:definitions(),
+    #{events := PlatformEvents} = Platform = necto_log_events_compat:definitions(),
     #{events := DiameterEvents} = Diameter = opendsc_diameter_events:definitions(),
     ExpectedEvents = maps:get(events, Baseline),
     ExpectedDiameter = [E || E <- ExpectedEvents, diameter_event(maps:get(name, E))],
@@ -1352,7 +1352,7 @@ assert_alarm_ownership() ->
         configuration_last_known_good
     ],
     AllTypes = [maps:get(type, A) || A <- maps:get(alarms, Baseline)],
-    PlatformDefinitions = necto_alarm_defs:definitions(),
+    PlatformDefinitions = necto_alarm_defs_compat:definitions(),
     DiameterDefinitions = opendsc_diameter_alarms:definitions(),
     ?assertEqual(
         lists:sort(PlatformAlarms),
@@ -1399,7 +1399,7 @@ assert_alarm_ownership() ->
             lists:foreach(
                 fun(Object) ->
                     ?assertEqual(
-                        necto_alarm_defs:valid(Type, Object, major),
+                        necto_alarm_defs_compat:valid(Type, Object, major),
                         rule_object_valid(maps:get(object_rule, Definition), Object)
                     )
                 end,
@@ -1408,7 +1408,7 @@ assert_alarm_ownership() ->
             lists:foreach(
                 fun(Detail) ->
                     ?assertEqual(
-                        necto_alarm_defs:valid_details(Detail),
+                        necto_alarm_defs_compat:valid_details(Detail),
                         rule_details_valid(maps:get(detail_rule, Definition), Detail)
                     )
                 end,
@@ -1564,7 +1564,7 @@ conflicting_metadata(Kind, Expected) ->
 
 duplicate_event(_) ->
     with_applications(fun() ->
-        #{events := [Event | _]} = necto_log_events:definitions(),
+        #{events := [Event | _]} = necto_log_events_compat:definitions(),
         Name = maps:get(name, Event),
         ok = application:set_env(opendsc_diameter, event_providers, [
             opendsc_catalogue_duplicate_events
@@ -1599,7 +1599,7 @@ conflicting_duplicate_event(_) ->
 
 duplicate_alarm(_) ->
     with_applications(fun() ->
-        [Alarm | _] = necto_alarm_defs:definitions(),
+        [Alarm | _] = necto_alarm_defs_compat:definitions(),
         Type = atom_to_binary(maps:get(type, Alarm)),
         ok = application:set_env(opendsc_diameter, alarm_providers, [
             opendsc_catalogue_duplicate_alarms

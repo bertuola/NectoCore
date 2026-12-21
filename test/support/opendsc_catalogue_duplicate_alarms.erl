@@ -5,7 +5,7 @@
 definitions() ->
     Definitions =
         case application:get_env(opendsc_catalogue_test, duplicate_source, platform) of
-            platform -> necto_alarm_defs:definitions();
+            platform -> necto_alarm_defs_compat:definitions();
             diameter -> opendsc_diameter_alarms:definitions()
         end,
     [Alarm | _] = Definitions,

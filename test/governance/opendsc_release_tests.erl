@@ -118,7 +118,7 @@ baseline_coverage_layout_test() ->
                         ActualBeam, [abstract_code]
                     ))
                 end,
-                [necto_log_events, opendsc_diameter_sup]
+                [necto_log_events_compat, opendsc_diameter_sup]
             )
         after
             code:delete(Subject),

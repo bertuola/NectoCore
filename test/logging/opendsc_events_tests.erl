@@ -5,9 +5,9 @@ event_registry_contract_test_() ->
     {timeout, 30, fun event_registry_contract/0}.
 
 event_registry_contract() ->
-    Definitions = necto_log_events:events(),
+    Definitions = necto_log_events_compat:events(),
     Names = [maps:get(name, Definition) || Definition <- Definitions],
-    AllowedFields = necto_log_events:allowed_fields(),
+    AllowedFields = necto_log_events_compat:allowed_fields(),
     ?assertEqual(expected_events(), Names),
     ?assertEqual(length(Names), length(lists:usort(Names))),
     lists:foreach(
@@ -31,42 +31,42 @@ event_registry_contract() ->
             ),
             ?assertEqual(
                 {ok, Definition},
-                necto_log_events:lookup(maps:get(name, Definition))
+                necto_log_events_compat:lookup(maps:get(name, Definition))
             )
         end,
         Definitions
     ),
-    ?assertEqual(error, necto_log_events:lookup(<<"unknown.synthetic">>)),
+    ?assertEqual(error, necto_log_events_compat:lookup(<<"unknown.synthetic">>)),
     ?assertEqual(
         lists:sort(source_event_names()),
         lists:sort(Names)
     ),
     ?assertEqual(
-        necto_log_events:common_fields(),
-        [Field || {Field, _Meaning} <- necto_log_events:common_field_definitions()]
+        necto_log_events_compat:common_fields(),
+        [Field || {Field, _Meaning} <- necto_log_events_compat:common_field_definitions()]
     ),
     ?assert(
         lists:all(
             fun({_Field, Meaning}) -> is_binary(Meaning) andalso byte_size(Meaning) > 0 end,
-            necto_log_events:common_field_definitions()
+            necto_log_events_compat:common_field_definitions()
         )
     ),
     ?assert(
         lists:all(
             fun({Field, _Path, _Meaning, Sensitivity}) ->
-                necto_log_events:sensitivity(Field) =:= Sensitivity
+                necto_log_events_compat:sensitivity(Field) =:= Sensitivity
             end,
-            necto_log_events:field_definitions()
+            necto_log_events_compat:field_definitions()
         )
     ),
     ?assertEqual(
         [info, warning, warning, warning],
         [
-            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => State})
+            necto_log_events_compat:level(<<"diameter.peer.watchdog">>, #{new_state => State})
          || State <- [okay, suspect, down, reopened]
         ]
     ),
-    ?assertEqual(info, necto_log_events:level(<<"unknown.synthetic">>, #{})).
+    ?assertEqual(info, necto_log_events_compat:level(<<"unknown.synthetic">>, #{})).
 
 capture_events_and_trace_correlation_are_allowlisted_test() ->
     Secret = <<"synthetic-capture-path-and-packet-secret">>,
@@ -99,7 +99,7 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
     ),
     lists:foreach(
         fun({Name, Fields, Expected}) ->
-            {ok, Definition} = necto_log_events:lookup(Name),
+            {ok, Definition} = necto_log_events_compat:lookup(Name),
             ?assertEqual(
                 lists:sort(Expected),
                 lists:sort([Field || {Field, _} <- maps:get(fields, Definition)])
@@ -149,15 +149,15 @@ event_preservation_and_privacy_test() ->
                 {_Event, Bytes} = receive_log_event(Name),
                 ?assertEqual(nomatch, binary:match(Bytes, Secret))
             end,
-            necto_log_events:events()
+            necto_log_events_compat:events()
         ),
         ?assertEqual(
             info,
-            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => okay})
+            necto_log_events_compat:level(<<"diameter.peer.watchdog">>, #{new_state => okay})
         ),
         ?assertEqual(
             warning,
-            necto_log_events:level(<<"diameter.peer.watchdog">>, #{new_state => suspect})
+            necto_log_events_compat:level(<<"diameter.peer.watchdog">>, #{new_state => suspect})
         )
     end).
 
@@ -191,7 +191,7 @@ management_event_fields_and_privacy_test() ->
     },
     lists:foreach(
         fun(Name) ->
-            {ok, _} = necto_log_events:lookup(Name),
+            {ok, _} = necto_log_events_compat:lookup(Name),
             Event = necto_log:event(Name, Fields#{
                 token => Secret,
                 token_digest => Secret,
@@ -216,7 +216,7 @@ management_event_fields_and_privacy_test() ->
         end,
         management_events()
     ),
-    ?assertEqual(warning, necto_log_events:level(<<"authorization.denied">>, #{})).
+    ?assertEqual(warning, necto_log_events_compat:level(<<"authorization.denied">>, #{})).
 
 management_fields_do_not_bleed_into_other_events_test() ->
     Secret = <<"synthetic-reserved-management-secret">>,
@@ -246,7 +246,7 @@ unknown_event_and_malformed_correlation_baseline_test() ->
     ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)).
 
 sealed_table_builder_legacy_owners_test() ->
-    Provider = necto_log_events:definitions(),
+    Provider = necto_log_events_compat:definitions(),
     Empty = #{version => 1, sealed => true, owners => #{
         platform => #{events => []},
         diameter => #{events => []},
@@ -328,7 +328,7 @@ screening_event_privacy_and_fields_test() ->
     Secret = <<"synthetic-sensitive-avp-value">>,
     lists:foreach(
         fun({Name, Fields, Expected}) ->
-            {ok, _} = necto_log_events:lookup(Name),
+            {ok, _} = necto_log_events_compat:lookup(Name),
             Event = necto_log:event(Name, Fields#{
                 packet => Secret,
                 payload => Secret,
@@ -385,7 +385,7 @@ screening_event_privacy_and_fields_test() ->
                 }}
         ]
     ),
-    ?assertEqual(debug, necto_log_events:level(<<"diameter.policy.modified">>, #{})),
+    ?assertEqual(debug, necto_log_events_compat:level(<<"diameter.policy.modified">>, #{})),
     Invalid = necto_log:event(<<"diameter.validation.failed">>, #{
         validation_stage => Secret, avp_code => Secret, avp_vendor_id => -1, result_code => Secret
     }),
@@ -412,7 +412,7 @@ sctp_parameter_event_contract_test() ->
     Fields = Params#{sctp_parameter_set => <<"default">>, path_count => 2},
     lists:foreach(
         fun(Name) ->
-            {ok, Definition} = necto_log_events:lookup(Name),
+            {ok, Definition} = necto_log_events_compat:lookup(Name),
             ?assertEqual(
                 lists:sort(maps:keys(Fields)),
                 lists:sort([Key || {Key, _} <- maps:get(fields, Definition)])
@@ -422,13 +422,13 @@ sctp_parameter_event_contract_test() ->
         end,
         [<<"diameter.sctp.association_up">>, <<"diameter.sctp.parameters_inconsistent">>]
     ),
-    ?assertEqual(warning, necto_log_events:level(<<"diameter.sctp.association_down">>, #{})).
+    ?assertEqual(warning, necto_log_events_compat:level(<<"diameter.sctp.association_down">>, #{})).
 
 configuration_event_fields_and_outcomes_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                {ok, Definition} = necto_log_events:lookup(Name),
+                {ok, Definition} = necto_log_events_compat:lookup(Name),
                 Defined = [Field || {Field, _} <- maps:get(fields, Definition)],
                 ?assertEqual([], maps:keys(Fields) -- Defined),
                 ok = necto_log:emit(Name, Fields),
@@ -457,7 +457,7 @@ configuration_event_fields_and_outcomes_test() ->
         ),
         ?assertEqual(
             error,
-            necto_log_events:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
+            necto_log_events_compat:level(<<"config.apply_failed">>, #{outcome => restoration_failed})
         )
     end).
 
@@ -510,22 +510,22 @@ required_lifecycle_event_contract_test() ->
             ]
         ]
     ),
-    ?assertEqual(info, necto_log_events:level(<<"node.drain_completed">>, #{outcome => drained})),
+    ?assertEqual(info, necto_log_events_compat:level(<<"node.drain_completed">>, #{outcome => drained})),
     ?assertEqual(
         warning,
-        necto_log_events:level(<<"node.drain_completed">>, #{outcome => deadline_expired})
+        necto_log_events_compat:level(<<"node.drain_completed">>, #{outcome => deadline_expired})
     ),
     ?assertEqual(
         error,
-        necto_log_events:level(<<"node.drain_completed">>, #{outcome => disconnect_failed})
+        necto_log_events_compat:level(<<"node.drain_completed">>, #{outcome => disconnect_failed})
     ),
     ?assertEqual(
         info,
-        necto_log_events:level(<<"node.upgrade_completed">>, #{outcome => succeeded})
+        necto_log_events_compat:level(<<"node.upgrade_completed">>, #{outcome => succeeded})
     ),
     ?assertEqual(
         error,
-        necto_log_events:level(<<"node.rollback_performed">>, #{outcome => failed})
+        necto_log_events_compat:level(<<"node.rollback_performed">>, #{outcome => failed})
     ).
 
 lifecycle_event_values_are_bounded_test() ->
@@ -600,7 +600,7 @@ lifecycle_event_values_are_bounded_test() ->
     end).
 
 lookup_event(Name) ->
-    {ok, Definition} = necto_log_events:lookup(Name),
+    {ok, Definition} = necto_log_events_compat:lookup(Name),
     Definition.
 
 configuration_events_reject_unbounded_fields_test() ->
@@ -687,7 +687,7 @@ event_field(Field, Event) ->
     lists:foldl(
         fun(Key, Object) -> maps:get(Key, Object) end,
         Event,
-        binary:split(necto_log_events:field_path(Field), <<".">>, [global])
+        binary:split(necto_log_events_compat:field_path(Field), <<".">>, [global])
     ).
 
 json_value(Value) when is_boolean(Value) -> Value;

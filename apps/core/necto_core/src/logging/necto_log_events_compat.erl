@@ -1,4 +1,4 @@
--module(necto_log_events).
+-module(necto_log_events_compat).
 -behaviour(necto_log_events).
 -moduledoc """
 Platform-owned event definitions and generated legacy catalogue views.

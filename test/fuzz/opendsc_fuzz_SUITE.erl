@@ -53,8 +53,8 @@ malformed_catalogue_inputs(_) ->
         level => all, config => #{owner => self(), tag => catalogue_fuzz_log}
     }),
     try
-        Events = necto_log_events:definitions(),
-        Alarms = necto_alarm_defs:definitions(),
+        Events = necto_log_events_compat:definitions(),
+        Alarms = necto_alarm_defs_compat:definitions(),
         Generator = proper_types:tuple([
             proper_types:elements([
                 event_result,

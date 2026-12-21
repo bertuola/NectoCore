@@ -34,8 +34,8 @@
     ]},
     {env, [
         {owner, platform},
-        {event_providers, [necto_log_events]},
-        {alarm_providers, [necto_alarm_defs]},
+        {event_providers, [necto_log_events_compat]},
+        {alarm_providers, [necto_alarm_defs_compat]},
         {backup_items, [opendsc_pseudonym_backup]}
     ]},
     {modules, []}

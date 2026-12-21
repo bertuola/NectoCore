@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 backend_failure_transitions_round_trip_test() ->
-    {ok, Definition} = necto_alarm_defs:lookup(backend_failing),
+    {ok, Definition} = necto_alarm_defs_compat:lookup(backend_failing),
     Alarm = Definition#{
         key => {backend_failing, {backend, <<"proof-backend">>}},
         details => #{},
@@ -22,7 +22,7 @@ backend_failure_transitions_round_trip_test() ->
 overload_transitions_round_trip_test() ->
     lists:foreach(
         fun({Type, Object}) ->
-            {ok, Definition} = necto_alarm_defs:lookup(Type),
+            {ok, Definition} = necto_alarm_defs_compat:lookup(Type),
             Alarm = Definition#{
                 key => {Type, Object},
                 details => #{},
@@ -65,7 +65,7 @@ round_trip_historical_alarm_test() ->
 sctp_alarm_reasons_round_trip_test() ->
     lists:foreach(
         fun({Type, Object, Severity, EventType}) ->
-            {ok, Definition} = necto_alarm_defs:lookup(Type),
+            {ok, Definition} = necto_alarm_defs_compat:lookup(Type),
             ?assertEqual(EventType, maps:get(event_type, Definition)),
             Record = #{
                 transition => raised,
@@ -88,7 +88,7 @@ sctp_alarm_reasons_round_trip_test() ->
     ).
 
 legacy_sctp_consistency_classification_round_trip_test() ->
-    {ok, Definition} = necto_alarm_defs:lookup(sctp_parameters_inconsistent),
+    {ok, Definition} = necto_alarm_defs_compat:lookup(sctp_parameters_inconsistent),
     Record = #{
         transition => raised,
         alarm => Definition#{
@@ -240,7 +240,7 @@ all_alarm_types_and_accepted_reasons_round_trip_test() ->
     ],
     lists:foreach(
         fun({Type, Object}) ->
-            {ok, Definition} = necto_alarm_defs:lookup(Type),
+            {ok, Definition} = necto_alarm_defs_compat:lookup(Type),
             lists:foreach(
                 fun(AlarmDetails) ->
                     Record = #{

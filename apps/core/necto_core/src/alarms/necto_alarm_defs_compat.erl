@@ -1,4 +1,4 @@
--module(necto_alarm_defs).
+-module(necto_alarm_defs_compat).
 -behaviour(necto_alarm_defs).
 -moduledoc """
 Platform-owned alarm definitions and generated legacy catalogue views.
