@@ -1,0 +1,71 @@
+# NectoCore behaviour workflow: one Spec Kit run per behaviour increment.
+# Usage:  specify workflow add .specify/workflows/necto-behaviour/workflow.yml
+#         specify workflow run necto-behaviour -i spec="<one-line description>"
+# Three gates for the maintainer: after the spec, after plan/tasks/analyze,
+# and after implement. Move increments do not use this workflow; they use
+# scripts/rename_modules.py, scripts/check_move.py and scripts/check.sh.
+#
+# Field names follow the Spec Kit workflow reference (command and gate steps).
+# Check with `specify workflow info necto-behaviour` after adding it.
+schema_version: "1.0"
+
+workflow:
+  id: necto-behaviour
+  name: NectoCore behaviour increment
+  version: "1.0.0"
+  author: NectoCore
+  description: Specify, plan, tasks, analyze and implement with three gates.
+
+requires:
+  integrations:
+    any: ["copilot"]
+
+inputs:
+  spec:
+    type: string
+    required: true
+    prompt: "Describe the behaviour increment in one or two sentences"
+  integration:
+    type: string
+    default: "copilot"
+
+steps:
+  - id: specify
+    command: speckit.specify
+    integration: "{{ inputs.integration }}"
+    input:
+      args: "{{ inputs.spec }}"
+
+  - id: review-spec
+    type: gate
+    message: "Review the spec: scope, operator- and peer-visible changes, state classes."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: plan
+    command: speckit.plan
+    integration: "{{ inputs.integration }}"
+
+  - id: tasks
+    command: speckit.tasks
+    integration: "{{ inputs.integration }}"
+
+  - id: analyze
+    command: speckit.analyze
+    integration: "{{ inputs.integration }}"
+
+  - id: review-plan
+    type: gate
+    message: "Review plan, tasks and the analyze report before implementation."
+    options: [approve, reject]
+    on_reject: abort
+
+  - id: implement
+    command: speckit.implement
+    integration: "{{ inputs.integration }}"
+
+  - id: review-result
+    type: gate
+    message: "Run scripts/check.sh, review the diff, then approve to finish."
+    options: [approve, reject]
+    on_reject: abort
