@@ -39,17 +39,8 @@ jobs:
           path: ~/.cache/rebar3
           key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-rebar-${{ hashFiles('.tool-versions', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-fast-v1
 
-      - name: Build the locked validator
-        run: bash scripts/prepare_validator.sh
-
-      - name: Check formatting
-        run: rebar3 fmt --check
-
-      - name: Compile with warnings as errors
-        run: rebar3 compile
-
-      - name: Check cross-application calls
-        run: rebar3 xref
+      - name: Quick checks (OTP, validator, format, compile, xref, layers)
+        run: bash scripts/check.sh quick
 
       - name: Run product EUnit tests
         run: >-
