@@ -8,6 +8,14 @@
       "source": "bundled",
       "installed_at": "2026-11-01T08:26:47.088275+00:00",
       "updated_at": "2026-11-01T08:26:47.088302+00:00"
+    },
+    "necto-behaviour": {
+      "name": "NectoCore behaviour increment",
+      "version": "1.0.0",
+      "description": "Specify, plan, tasks, analyze and implement with three gates.",
+      "source": ".specify/workflows/necto-behaviour/workflow.yml",
+      "installed_at": "2026-12-21T14:46:26.064075+00:00",
+      "updated_at": "2026-12-21T14:46:26.064090+00:00"
     }
   }
 }
