@@ -152,9 +152,9 @@ prepare_catalogues() ->
     end.
 
 prepare_contributions(Platform, Diameter) ->
-    case nexgen_catalogue_staging:submit(nexgen_catalogue_staging:new(), platform, Platform) of
+    case necto_catalogue_staging:submit(necto_catalogue_staging:new(), platform, Platform) of
         {ok, First} ->
-            case nexgen_catalogue_staging:submit(First, diameter, Diameter) of
+            case necto_catalogue_staging:submit(First, diameter, Diameter) of
                 {ok, Second} -> seal_and_build(Second);
                 {error, _} = Error -> Error
             end;
@@ -163,7 +163,7 @@ prepare_contributions(Platform, Diameter) ->
     end.
 
 seal_and_build(Staging0) ->
-    case nexgen_catalogue_staging:seal(Staging0) of
+    case necto_catalogue_staging:seal(Staging0) of
         {ok, Staging} ->
             case opendsc_log:build_table(Staging) of
                 {ok, Table} -> {ok, Staging, Table};

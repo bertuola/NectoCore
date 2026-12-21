@@ -20,7 +20,7 @@
     {applications, [
         kernel,
         stdlib,
-        plat_log,
+        necto_core,
         crypto,
         public_key,
         ssl,

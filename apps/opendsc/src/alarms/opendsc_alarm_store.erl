@@ -157,7 +157,7 @@ condition_call({clear, Type, Object}, State) when
         true ->
             submit_call(Type, Object, major, Event, State);
         false ->
-            case nexgen_alarm_catalogue:valid(Type, Object, major, maps:get(catalogue, State)) of
+            case necto_alarm_catalogue:valid(Type, Object, major, maps:get(catalogue, State)) of
                 true -> {reply, {error, not_found}, State};
                 false -> {reply, {error, invalid_alarm}, State}
             end
@@ -295,7 +295,7 @@ process_event(
 ) ->
     case
         valid_alarm(Type, Object, Severity, State) andalso
-            nexgen_alarm_catalogue:valid_details(Details, maps:get(catalogue, State))
+            necto_alarm_catalogue:valid_details(Details, maps:get(catalogue, State))
     of
         true ->
             set_alarm(Type, Object, Severity, Details, State);
@@ -678,7 +678,7 @@ set_alarm(Type, Object, Severity, Details, #{active := Active} = State) ->
     Key = {Type, Object},
     case maps:find(Key, Active) of
         error ->
-            {ok, Definition} = nexgen_alarm_catalogue:lookup(Type, maps:get(catalogue, State)),
+            {ok, Definition} = necto_alarm_catalogue:lookup(Type, maps:get(catalogue, State)),
             Time = timestamp(),
             Alarm = Definition#{
                 key => Key,
@@ -1107,12 +1107,12 @@ cancel_history_timer(_) ->
     ok.
 
 valid_alarm(Type, Object, Severity, State) ->
-    nexgen_alarm_catalogue:valid(Type, Object, Severity, maps:get(catalogue, State)) andalso
+    necto_alarm_catalogue:valid(Type, Object, Severity, maps:get(catalogue, State)) andalso
         configured_object(Type, Object, State).
 
 valid_submission(Type, Object, Severity, {clear_alarm, {opendsc_alarm, Type, Object}}, State) ->
     valid_alarm(Type, Object, Severity, State) orelse
-        (nexgen_alarm_catalogue:valid(Type, Object, Severity, maps:get(catalogue, State)) andalso
+        (necto_alarm_catalogue:valid(Type, Object, Severity, maps:get(catalogue, State)) andalso
             maps:is_key({Type, Object}, maps:get(active, State)));
 valid_submission(Type, Object, Severity, _, State) ->
     valid_alarm(Type, Object, Severity, State).

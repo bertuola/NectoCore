@@ -1,12 +1,12 @@
 -module(plat_log_synthetic).
--behaviour(plat_log_event).
+-behaviour(necto_log_event).
 -export([run/0, process_field/2]).
 
 run() ->
     Provider = provider(<<"orchard.harvest">>),
-    {ok, Table} = plat_log_catalogue:build([orchard], #{orchard => [Provider]}),
+    {ok, Table} = necto_log_catalogue:build([orchard], #{orchard => [Provider]}),
     #{<<"orchard.harvest">> := _} = maps:get(events, Table),
-    Invalid = plat_log_catalogue:build([orchard], #{orchard => [Provider#{fields := invalid}]}),
+    Invalid = necto_log_catalogue:build([orchard], #{orchard => [Provider#{fields := invalid}]}),
     Other = provider(<<"garden.harvest">>),
     Conflicting = Other#{
         fields := [
@@ -14,16 +14,16 @@ run() ->
             {secret, <<"secret">>, <<"Masked">>, sensitive}
         ]
     },
-    Conflict = plat_log_catalogue:build(
+    Conflict = necto_log_catalogue:build(
         [orchard, garden], #{orchard => [Provider], garden => [Conflicting]}
     ),
-    Fields = plat_log_event:filter(
+    Fields = necto_log_event:filter(
         #{visible => <<"synthetic">>, secret => <<"987654321">>, payload => <<"discarded">>},
         [visible, secret],
         ?MODULE
     ),
     Event = Fields#{event => <<"orchard.harvest">>},
-    Encoded = plat_log_json_formatter:encode(Event, info, 123456),
+    Encoded = necto_log_json_formatter:encode(Event, info, 123456),
     Isolated =
         lists:all(
             fun(Module) -> code:which(Module) =:= non_existing end,
@@ -44,7 +44,7 @@ run() ->
     io:format("~ts~n", [json:encode(Result)]).
 
 process_field(visible, Value) when is_binary(Value) -> {ok, Value};
-process_field(secret, Value) -> {ok, plat_log_event:mask_digits(Value, 2)};
+process_field(secret, Value) -> {ok, necto_log_event:mask_digits(Value, 2)};
 process_field(_, _) -> drop.
 
 provider(Name) ->

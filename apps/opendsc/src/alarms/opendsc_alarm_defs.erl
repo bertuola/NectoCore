@@ -1,5 +1,5 @@
 -module(opendsc_alarm_defs).
--behaviour(nexgen_alarm_defs).
+-behaviour(necto_alarm_defs).
 -moduledoc """
 Platform-owned alarm definitions and generated legacy catalogue views.
 Runtime alarm validation uses the registered catalogue rather than these

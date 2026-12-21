@@ -1,4 +1,4 @@
 RootConfig = filename:join([filename:dirname(SCRIPT), "..", "..", "rebar.config"]),
 {ok, Root} = file:consult(RootConfig),
-WithDeps = lists:keystore(deps, 1, CONFIG, {deps, [plat_log | proplists:get_value(deps, Root)]}),
+WithDeps = lists:keystore(deps, 1, CONFIG, {deps, [necto_core | proplists:get_value(deps, Root)]}),
 lists:keystore(overrides, 1, WithDeps, {overrides, proplists:get_value(overrides, Root)}).

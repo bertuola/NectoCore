@@ -26,7 +26,7 @@ disk_event(Action, Mount) when is_list(Mount) ->
     try unicode:characters_to_binary(Mount) of
         Binary when is_binary(Binary) ->
             Object = {disk, Binary},
-            case nexgen_alarm_catalogue:valid(disk_almost_full, Object, major) of
+            case necto_alarm_catalogue:valid(disk_almost_full, Object, major) of
                 true -> {Action, disk_almost_full, Object};
                 false -> {error, invalid_identity}
             end;

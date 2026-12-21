@@ -12,7 +12,7 @@ This module reads no configuration.
 -export([
     details/1, event_fields/2, policy_level/3, safe_value/1, process_field/2, context/2, identity/0
 ]).
--behaviour(plat_log_event).
+-behaviour(necto_log_event).
 -import(opendsc_log, [common_fields/0]).
 
 -doc "Apply OpenDSC's trusted field policy after the shared allowlist. Introduced in 1.0.0.".
@@ -22,7 +22,7 @@ process_field(_, Value) -> {ok, Value}.
 -doc "Apply the OpenDSC allowlist and event-specific rules with the current trace context. Introduced in 1.0.0.".
 -spec context(binary(), map()) -> map().
 context(Name, Fields) ->
-    Registered = plat_log_event:filter(
+    Registered = necto_log_event:filter(
         maps:merge(Fields, opendsc_trace:current_ids()),
         opendsc_log:allowed_fields(),
         ?MODULE
@@ -668,7 +668,7 @@ is_nonnegative_integer(Value) ->
 mask_imsi(<<"+", _/binary>>, _) ->
     null;
 mask_imsi(Value, MncDigits) when is_binary(Value), (MncDigits =:= 2 orelse MncDigits =:= 3) ->
-    plat_log_event:mask_digits(Value, 3 + MncDigits);
+    necto_log_event:mask_digits(Value, 3 + MncDigits);
 mask_imsi(_, _) ->
     null.
 
@@ -678,7 +678,7 @@ mask_msisdn(Value, CountryCodeLength) when
     CountryCodeLength >= 1,
     CountryCodeLength =< 3
 ->
-    plat_log_event:mask_digits(Value, CountryCodeLength);
+    necto_log_event:mask_digits(Value, CountryCodeLength);
 mask_msisdn(_, _) ->
     null.
 

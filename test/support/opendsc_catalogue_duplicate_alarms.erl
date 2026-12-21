@@ -1,5 +1,5 @@
 -module(opendsc_catalogue_duplicate_alarms).
--behaviour(nexgen_alarm_defs).
+-behaviour(necto_alarm_defs).
 -export([definitions/0]).
 
 definitions() ->

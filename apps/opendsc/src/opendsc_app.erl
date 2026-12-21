@@ -26,7 +26,7 @@
 -doc "Load this application's catalogue providers as plain data. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec catalogue_contribution() -> {ok, map()} | {error, term()}.
 catalogue_contribution() ->
-    nexgen_catalogue_loader:load(
+    necto_catalogue_loader:load(
         platform,
         application:get_env(opendsc, owner),
         application:get_env(opendsc, event_providers),

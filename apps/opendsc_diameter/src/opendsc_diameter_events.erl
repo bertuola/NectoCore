@@ -1,6 +1,6 @@
 -module(opendsc_diameter_events).
 -moduledoc "Diameter-owned structured event definitions.".
--behaviour(nexgen_log_events).
+-behaviour(necto_log_events).
 -export([definitions/0]).
 
 -doc "Return the owner-local event definitions and metadata. Introduced in 0.1.0. Unreleased P1 addition.".

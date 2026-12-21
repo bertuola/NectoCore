@@ -37,11 +37,11 @@ setup(Module) ->
     try
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, S1} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, S1} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(S2),
+        {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(S2),
         {ok, Events} = opendsc_log:build_table(Stage),
         ok = opendsc_log:publish_table(Stage, Events),
         configure_probe_path(Module, Flags),
@@ -84,7 +84,7 @@ configure_probe_path(Module, Previous) when
     Support = filename:dirname(code:which(?MODULE)),
     Platform = filename:join(code:lib_dir(opendsc), "ebin"),
     Diameter = filename:join(code:lib_dir(opendsc_diameter), "ebin"),
-    Logging = filename:join(code:lib_dir(plat_log), "ebin"),
+    Logging = filename:join(code:lib_dir(necto_core), "ebin"),
     Flags =
         case Previous of
             false -> "";

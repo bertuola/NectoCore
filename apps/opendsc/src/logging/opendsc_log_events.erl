@@ -1,5 +1,5 @@
 -module(opendsc_log_events).
--behaviour(nexgen_log_events).
+-behaviour(necto_log_events).
 -moduledoc """
 Platform-owned event definitions and generated legacy catalogue views.
 Runtime logging uses the registered table rather than these compatibility

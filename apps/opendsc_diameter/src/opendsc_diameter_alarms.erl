@@ -1,6 +1,6 @@
 -module(opendsc_diameter_alarms).
 -moduledoc "Diameter-owned alarm definitions.".
--behaviour(nexgen_alarm_defs).
+-behaviour(necto_alarm_defs).
 -export([definitions/0]).
 
 -doc "Return the owner-local alarm definitions and validation rules. Introduced in 0.1.0. Unreleased P1 addition.".

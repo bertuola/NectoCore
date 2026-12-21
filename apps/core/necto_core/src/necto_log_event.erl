@@ -1,4 +1,4 @@
--module(plat_log_event).
+-module(necto_log_event).
 -moduledoc """
 Apply a caller-supplied trusted policy to allowlisted event data.
 The policy module is selected by composition, never by event fields. The

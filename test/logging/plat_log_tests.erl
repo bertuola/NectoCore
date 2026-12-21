@@ -5,7 +5,7 @@
 owner_neutral_catalogue_test() ->
     First = provider(<<"synthetic.first">>),
     Second = provider(<<"synthetic.second">>),
-    {ok, Table} = plat_log_catalogue:build(
+    {ok, Table} = necto_log_catalogue:build(
         [alpha, beta], #{alpha => [First], beta => [Second]}
     ),
     ?assertMatch(#{version := 1, sealed := true}, Table),
@@ -15,28 +15,28 @@ owner_neutral_catalogue_test() ->
     ),
     ?assertEqual(
         {error, {missing_owner, beta}},
-        plat_log_catalogue:build([alpha, beta], #{alpha => [First]})
+        necto_log_catalogue:build([alpha, beta], #{alpha => [First]})
     ).
 
 invalid_catalogue_never_produces_a_table_test() ->
     First = provider(<<"synthetic.first">>),
     ?assertMatch(
         {error, _},
-        plat_log_catalogue:build([alpha], #{alpha => [First#{fields := invalid}]})
+        necto_log_catalogue:build([alpha], #{alpha => [First#{fields := invalid}]})
     ),
     ?assertMatch(
         {error, {duplicate_event, <<"synthetic.first">>, alpha, beta}},
-        plat_log_catalogue:build([alpha, beta], #{alpha => [First], beta => [First]})
+        necto_log_catalogue:build([alpha, beta], #{alpha => [First], beta => [First]})
     ),
     Other = provider(<<"synthetic.second">>),
     Conflict = Other#{fields := [{visible, <<"other">>, <<"Visible">>, operational}]},
     ?assertMatch(
         {error, {conflicting_metadata, field, visible, {alpha, beta}}},
-        plat_log_catalogue:build([alpha, beta], #{alpha => [First], beta => [Conflict]})
+        necto_log_catalogue:build([alpha, beta], #{alpha => [First], beta => [Conflict]})
     ),
     ?assertMatch(
         {error, _},
-        plat_log_catalogue:build([alpha], #{alpha => [First#{callback => fun() -> ok end}]})
+        necto_log_catalogue:build([alpha], #{alpha => [First#{callback => fun() -> ok end}]})
     ).
 
 trusted_policy_filters_event_data_test() ->
@@ -49,19 +49,19 @@ trusted_policy_filters_event_data_test() ->
     },
     ?assertEqual(
         #{visible => <<"safe">>, secret => <<"***">>},
-        plat_log_event:filter(Input, [visible, secret, count], ?MODULE)
+        necto_log_event:filter(Input, [visible, secret, count], ?MODULE)
     ).
 
 digit_masking_test() ->
-    ?assertEqual(<<"123xxx">>, plat_log_event:mask_digits(<<"123456">>, 3)),
-    ?assertEqual(<<"+12xxx">>, plat_log_event:mask_digits(<<"+12345">>, 2)),
-    ?assertEqual(null, plat_log_event:mask_digits(<<"12abc">>, 2)),
-    ?assertEqual(null, plat_log_event:mask_digits(<<"123">>, 3)),
-    ?assertEqual(null, plat_log_event:mask_digits(<<"12345">>, -1)).
+    ?assertEqual(<<"123xxx">>, necto_log_event:mask_digits(<<"123456">>, 3)),
+    ?assertEqual(<<"+12xxx">>, necto_log_event:mask_digits(<<"+12345">>, 2)),
+    ?assertEqual(null, necto_log_event:mask_digits(<<"12abc">>, 2)),
+    ?assertEqual(null, necto_log_event:mask_digits(<<"123">>, 3)),
+    ?assertEqual(null, necto_log_event:mask_digits(<<"12345">>, -1)).
 
 json_encoding_test() ->
     Bytes = iolist_to_binary(
-        plat_log_json_formatter:encode(
+        necto_log_json_formatter:encode(
             #{event => <<"synthetic.first">>, details => #{visible => <<"a\"b">>}},
             warning,
             123456

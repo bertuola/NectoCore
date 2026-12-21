@@ -151,69 +151,69 @@ staging_handoff(_) ->
         events => [opendsc_diameter_events:definitions()],
         alarms => [opendsc_diameter_alarms:definitions()]
     },
-    Empty = nexgen_catalogue_staging:new(),
-    {ok, One} = nexgen_catalogue_staging:submit(Empty, platform, Platform),
-    ?assertMatch({error, {missing_owner, diameter}}, nexgen_catalogue_staging:seal(One)),
-    {ok, Two} = nexgen_catalogue_staging:submit(One, diameter, Diameter),
-    {ok, Sealed} = nexgen_catalogue_staging:seal(Two),
+    Empty = necto_catalogue_staging:new(),
+    {ok, One} = necto_catalogue_staging:submit(Empty, platform, Platform),
+    ?assertMatch({error, {missing_owner, diameter}}, necto_catalogue_staging:seal(One)),
+    {ok, Two} = necto_catalogue_staging:submit(One, diameter, Diameter),
+    {ok, Sealed} = necto_catalogue_staging:seal(Two),
     ?assertMatch(#{version := 1, sealed := true}, Sealed),
     ?assertMatch(
         {error, sealed},
-        nexgen_catalogue_staging:submit(Sealed, platform, Platform)
+        necto_catalogue_staging:submit(Sealed, platform, Platform)
     ),
     [Duplicate | _] = opendsc_alarm_defs:definitions(),
     Conflicting = Diameter#{alarms := [[Duplicate]]},
-    {ok, DuplicateStage} = nexgen_catalogue_staging:submit(One, diameter, Conflicting),
+    {ok, DuplicateStage} = necto_catalogue_staging:submit(One, diameter, Conflicting),
     ?assertEqual(
         {error, {duplicate_alarm, maps:get(type, Duplicate), platform, diameter}},
-        nexgen_catalogue_staging:seal(DuplicateStage)
+        necto_catalogue_staging:seal(DuplicateStage)
     ),
-    {ok, ReversedFirst} = nexgen_catalogue_staging:submit(Empty, diameter, Diameter),
+    {ok, ReversedFirst} = necto_catalogue_staging:submit(Empty, diameter, Diameter),
     [DiameterDuplicate | _] = opendsc_diameter_alarms:definitions(),
-    {ok, Reversed} = nexgen_catalogue_staging:submit(
+    {ok, Reversed} = necto_catalogue_staging:submit(
         ReversedFirst, platform, Platform#{alarms := [[DiameterDuplicate]]}
     ),
     ?assertEqual(
         {error, {duplicate_alarm, maps:get(type, DiameterDuplicate), platform, diameter}},
-        nexgen_catalogue_staging:seal(Reversed)
+        necto_catalogue_staging:seal(Reversed)
     ),
     #{events := [DiameterEvent | _]} = opendsc_diameter_events:definitions(),
     ?assertEqual(
         {error, {duplicate_event, maps:get(name, DiameterEvent), diameter, diameter}},
-        nexgen_catalogue_staging:submit(DuplicateStage, diameter, Diameter)
+        necto_catalogue_staging:submit(DuplicateStage, diameter, Diameter)
     ),
     DifferentEvents = Diameter#{
         events := maps:get(events, Platform), alarms := maps:get(alarms, Conflicting)
     },
     ?assertEqual(
         {error, {duplicate_alarm, maps:get(type, Duplicate), diameter, diameter}},
-        nexgen_catalogue_staging:submit(DuplicateStage, diameter, DifferentEvents)
+        necto_catalogue_staging:submit(DuplicateStage, diameter, DifferentEvents)
     ),
     ?assertEqual(
         {error, {duplicate_owner, diameter}},
-        nexgen_catalogue_staging:submit(
+        necto_catalogue_staging:submit(
             DuplicateStage, diameter, Diameter#{events := maps:get(events, Platform)}
         )
     ),
     ?assertMatch(
         {ok, #{sealed := true}},
-        nexgen_catalogue_staging:replace(Sealed, diameter, Diameter)
+        necto_catalogue_staging:replace(Sealed, diameter, Diameter)
     ),
     ?assertEqual(
         {error, {duplicate_alarm, maps:get(type, Duplicate), platform, diameter}},
-        nexgen_catalogue_staging:replace(Sealed, diameter, Conflicting)
+        necto_catalogue_staging:replace(Sealed, diameter, Conflicting)
     ),
-    {ok, Repeated} = nexgen_catalogue_staging:submit(
+    {ok, Repeated} = necto_catalogue_staging:submit(
         Empty, platform, Platform#{alarms := [[Duplicate], [Duplicate]]}
     ),
-    {ok, RepeatedWithDiameter} = nexgen_catalogue_staging:submit(Repeated, diameter, Diameter),
+    {ok, RepeatedWithDiameter} = necto_catalogue_staging:submit(Repeated, diameter, Diameter),
     ?assertEqual(
         {error, {duplicate_alarm, maps:get(type, Duplicate), platform, platform}},
-        nexgen_catalogue_staging:seal(RepeatedWithDiameter)
+        necto_catalogue_staging:seal(RepeatedWithDiameter)
     ),
     ?assertMatch(
         {error, invalid_contribution},
-        nexgen_catalogue_staging:submit(
+        necto_catalogue_staging:submit(
             Empty, platform, Platform#{events := [#{nested => [fun() -> ok end]}]}
         )
     ).
@@ -266,11 +266,11 @@ incomplete_direct_contributions(_) ->
                 ]
             }
         end,
-        {ok, First} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, First} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(Second),
         {ok, Table} = opendsc_log:build_table(Stage),
         try
             ok = opendsc_log:publish_table(Stage, Table),
@@ -286,13 +286,13 @@ incomplete_direct_contributions(_) ->
                 end,
                 [{platform, Platform}, {diameter, Diameter}]
             ),
-            {ok, BadFirst} = nexgen_catalogue_staging:submit(
-                nexgen_catalogue_staging:new(), platform, Strip(Platform)
+            {ok, BadFirst} = necto_catalogue_staging:submit(
+                necto_catalogue_staging:new(), platform, Strip(Platform)
             ),
-            {ok, BadSecond} = nexgen_catalogue_staging:submit(
+            {ok, BadSecond} = necto_catalogue_staging:submit(
                 BadFirst, diameter, Strip(Diameter)
             ),
-            {ok, BadStage} = nexgen_catalogue_staging:seal(BadSecond),
+            {ok, BadStage} = necto_catalogue_staging:seal(BadSecond),
             ?assertMatch(
                 {error, {invalid_event_contribution, platform}}, opendsc_log:build_table(BadStage)
             ),
@@ -306,11 +306,11 @@ malformed_alarm_handoffs(_) ->
     with_applications(fun() ->
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, First} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, First} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(Second),
         {ok, Table} = opendsc_log:build_table(Stage),
         try
             ok = opendsc_log:publish_table(Stage, Table),
@@ -329,8 +329,8 @@ malformed_alarm_handoffs(_) ->
                             Bad = Contribution#{alarms := [[BadAlarm | Rest]]},
                             ?assertEqual(
                                 {error, invalid_contribution},
-                                nexgen_catalogue_staging:submit(
-                                    nexgen_catalogue_staging:new(), Owner, Bad
+                                necto_catalogue_staging:submit(
+                                    necto_catalogue_staging:new(), Owner, Bad
                                 )
                             ),
                             ?assertEqual(
@@ -338,10 +338,10 @@ malformed_alarm_handoffs(_) ->
                                 opendsc_log:replace_owner(Owner, Bad)
                             ),
                             ?assertEqual({ok, Before}, opendsc_log:registered_snapshot()),
-                            ?assert(nexgen_alarm_catalogue:valid(
+                            ?assert(necto_alarm_catalogue:valid(
                                 peer_down, {peer, <<"peer">>}, major
                             )),
-                            ?assert(nexgen_alarm_catalogue:valid_details(#{}))
+                            ?assert(necto_alarm_catalogue:valid_details(#{}))
                         end,
                         Invalid
                     )
@@ -366,13 +366,13 @@ owner_specific_fields(_) ->
             fields := maps:get(fields, Provider) ++ ExtraFields,
             allowed_fields := maps:get(allowed_fields, Provider) ++ [owner_extra, owner_secret]
         },
-        {ok, First} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, First} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, Second} = nexgen_catalogue_staging:submit(
+        {ok, Second} = necto_catalogue_staging:submit(
             First, diameter, Diameter#{events := [Extended]}
         ),
-        {ok, Staging} = nexgen_catalogue_staging:seal(Second),
+        {ok, Staging} = necto_catalogue_staging:seal(Second),
         {ok, Table} = opendsc_log:build_table(Staging),
         try
             ok = opendsc_log:publish_table(Staging, Table),
@@ -391,18 +391,18 @@ snapshot_publication_compatibility(_) ->
     with_applications(fun() ->
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, First} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, First} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(Second),
         {ok, Table} = opendsc_log:build_table(Stage),
         Supplied = Table#{compatibility_marker => supplied},
         try
             ok = opendsc_log:publish_table(Stage, Supplied),
             {ok, Snapshot} = opendsc_log:registered_snapshot(),
             ?assertEqual(Supplied, maps:get(events, Snapshot)),
-            ?assertEqual(nexgen_alarm_catalogue:from_staging(Stage), maps:get(alarms, Snapshot)),
+            ?assertEqual(necto_alarm_catalogue:from_staging(Stage), maps:get(alarms, Snapshot)),
             ?assertError(function_clause, opendsc_log:publish_table(#{}, Supplied)),
             ?assertError(function_clause, opendsc_log:publish_table(Stage, #{})),
             ?assertEqual({ok, Snapshot}, opendsc_log:registered_snapshot()),
@@ -429,11 +429,11 @@ concurrent_snapshot_replacement(_) ->
             allowed_fields := maps:get(allowed_fields, Provider) ++ [snapshot_field]
         },
         Updated = Platform#{events := [UpdatedProvider], alarms := [Remaining]},
-        {ok, First} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, First} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, Second} = nexgen_catalogue_staging:submit(First, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(Second),
+        {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(Second),
         {ok, Table} = opendsc_log:build_table(Stage),
         try
             ok = opendsc_log:publish_table(Stage, Table),
@@ -491,10 +491,10 @@ event_table_handoff(_) ->
     with_applications(fun() ->
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        Stage0 = nexgen_catalogue_staging:new(),
-        {ok, Stage1} = nexgen_catalogue_staging:submit(Stage0, platform, Platform),
-        {ok, Stage2} = nexgen_catalogue_staging:submit(Stage1, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(Stage2),
+        Stage0 = necto_catalogue_staging:new(),
+        {ok, Stage1} = necto_catalogue_staging:submit(Stage0, platform, Platform),
+        {ok, Stage2} = necto_catalogue_staging:submit(Stage1, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(Stage2),
         {ok, Table} = opendsc_log:build_table(Stage),
         ?assertMatch(#{version := 1, sealed := true}, Table),
         ?assertEqual(
@@ -507,8 +507,8 @@ event_table_handoff(_) ->
             [opendsc_catalogue_duplicate_events]
         ),
         {ok, Duplicate} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, DuplicateStage} = nexgen_catalogue_staging:submit(Stage1, diameter, Duplicate),
-        {ok, SealedDuplicate} = nexgen_catalogue_staging:seal(DuplicateStage),
+        {ok, DuplicateStage} = necto_catalogue_staging:submit(Stage1, diameter, Duplicate),
+        {ok, SealedDuplicate} = necto_catalogue_staging:seal(DuplicateStage),
         #{events := [First | _]} = opendsc_log_events:definitions(),
         ?assertEqual(
             {error, {duplicate_event, maps:get(name, First), platform, diameter}},
@@ -523,10 +523,10 @@ event_table_handoff(_) ->
             fun(Conflict) ->
                 ok = application:set_env(opendsc_catalogue_test, metadata_conflict, Conflict),
                 {ok, Conflicting} = opendsc_diameter_sup:catalogue_contribution(),
-                {ok, ConflictingStage} = nexgen_catalogue_staging:submit(
+                {ok, ConflictingStage} = necto_catalogue_staging:submit(
                     Stage1, diameter, Conflicting
                 ),
-                {ok, SealedConflict} = nexgen_catalogue_staging:seal(ConflictingStage),
+                {ok, SealedConflict} = necto_catalogue_staging:seal(ConflictingStage),
                 ?assertMatch(
                     {error, {conflicting_metadata, _, _, _}},
                     opendsc_log:build_table(SealedConflict)
@@ -543,11 +543,11 @@ alarm_store_upgrade(_) ->
         ?assertMatch({error, not_registered}, opendsc_alarm_store:code_change(old, Old, [])),
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, S1} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, S1} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(S2),
+        {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(S2),
         {ok, Events} = opendsc_log:build_table(Stage),
         ok = opendsc_log:publish_table(Stage, Events),
         try
@@ -587,11 +587,11 @@ registered_event_access(_) ->
         ?assertEqual(nomatch, binary:match(BootstrapReport, <<"synthetic-private-definition">>)),
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, S1} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, S1} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(S2),
+        {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(S2),
         {ok, Events} = opendsc_log:build_table(Stage),
         ok = opendsc_log:publish_table(Stage, Events),
         try
@@ -622,31 +622,31 @@ registered_event_access(_) ->
 registered_alarm_access(_) ->
     with_applications(fun() ->
         ok = opendsc_log:clear_table(),
-        ?assertError(catalogue_not_registered, nexgen_alarm_catalogue:lookup(peer_down)),
+        ?assertError(catalogue_not_registered, necto_alarm_catalogue:lookup(peer_down)),
         ?assertEqual(
             {error, unavailable},
             opendsc_alarm:raise(peer_down, {peer, <<"peer">>}, major, #{})
         ),
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
-        {ok, S1} = nexgen_catalogue_staging:submit(
-            nexgen_catalogue_staging:new(), platform, Platform
+        {ok, S1} = necto_catalogue_staging:submit(
+            necto_catalogue_staging:new(), platform, Platform
         ),
-        {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
-        {ok, Stage} = nexgen_catalogue_staging:seal(S2),
+        {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
+        {ok, Stage} = necto_catalogue_staging:seal(S2),
         {ok, Events} = opendsc_log:build_table(Stage),
         ok = opendsc_log:publish_table(Stage, Events),
         try
             lists:foreach(
                 fun(#{type := Type}) ->
                     ?assertEqual(
-                        opendsc_alarm_defs:lookup(Type), nexgen_alarm_catalogue:lookup(Type)
+                        opendsc_alarm_defs:lookup(Type), necto_alarm_catalogue:lookup(Type)
                     ),
                     lists:foreach(
                         fun(Object) ->
                             ?assertEqual(
                                 opendsc_alarm_defs:valid(Type, Object, major),
-                                nexgen_alarm_catalogue:valid(Type, Object, major)
+                                necto_alarm_catalogue:valid(Type, Object, major)
                             )
                         end,
                         [
@@ -666,7 +666,7 @@ registered_alarm_access(_) ->
                 fun(Details) ->
                     ?assertEqual(
                         opendsc_alarm_defs:valid_details(Details),
-                        nexgen_alarm_catalogue:valid_details(Details)
+                        necto_alarm_catalogue:valid_details(Details)
                     )
                 end,
                 [#{}, #{reason => watchdog_timeout}, #{reason => invalid}, invalid]
@@ -675,8 +675,8 @@ registered_alarm_access(_) ->
             Filtered = [Alarm || #{type := Type} = Alarm <- PlatformAlarms, Type =/= memory_high],
             ok = opendsc_log:replace_owner(platform, Platform#{alarms := [Filtered]}),
             ?assertMatch({ok, _}, opendsc_alarm_defs:lookup(memory_high)),
-            ?assertEqual(error, nexgen_alarm_catalogue:lookup(memory_high)),
-            ?assertNot(nexgen_alarm_catalogue:valid(memory_high, {node, node()}, major)),
+            ?assertEqual(error, necto_alarm_catalogue:lookup(memory_high)),
+            ?assertNot(necto_alarm_catalogue:valid(memory_high, {node, node()}, major)),
             ?assertNot(opendsc_alarm_query:valid_filters(#{type => memory_high}))
         after
             ok = opendsc_log:clear_table()
@@ -689,8 +689,8 @@ standalone_registration(_) ->
         try
             ok = opendsc_assembly_app:register_catalogues(),
             ?assert(opendsc_log:registered()),
-            ?assertMatch({ok, _}, nexgen_alarm_catalogue:lookup(peer_down)),
-            ?assertMatch({ok, _}, nexgen_alarm_catalogue:lookup(memory_high)),
+            ?assertMatch({ok, _}, necto_alarm_catalogue:lookup(peer_down)),
+            ?assertMatch({ok, _}, necto_alarm_catalogue:lookup(memory_high)),
             ?assertEqual(undefined, whereis(opendsc_sup)),
             ?assertEqual({error, already_registered}, opendsc_assembly_app:register_catalogues()),
             ok = opendsc_log:clear_table(),
@@ -716,7 +716,7 @@ standalone_sampler(Config) ->
             Boot = filename:join([Root, "releases", "test", "start_clean.boot"]),
             Platform = filename:join([Root, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Root, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Root, "lib", "plat_log-test", "ebin"]),
+            Logging = filename:join([Root, "lib", "necto_core-test", "ebin"]),
             Crypto = filename:join([Root, "lib", "crypto-test", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
                 Script, Erl, Boot, Platform, Diameter, Logging, Crypto
@@ -733,7 +733,7 @@ standalone_sampler(Config) ->
             ),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(plat_log), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
             ok = file:make_symlink(filename:join(code:lib_dir(crypto), "ebin"), Crypto),
             Port = open_port({spawn_executable, "/bin/sh"}, [
                 binary,
@@ -785,14 +785,14 @@ standalone_backup_cli(Config) ->
             Release = filename:join(Root, "release"),
             Platform = filename:join([Release, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Release, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Release, "lib", "plat_log-test", "ebin"]),
+            Logging = filename:join([Release, "lib", "necto_core-test", "ebin"]),
             Support = filename:join([Release, "lib", "test-support", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
                 Platform, Diameter, Logging, Support
             ]),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(plat_log), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
             ok = file:make_symlink(filename:dirname(code:which(opendsc_test_hook)), Support),
             {ok, Store0} = opendsc_config_store:prepare(Fixture#{release_root => Release}),
             {ok, Operational, _} = opendsc_config_schema:decode(
@@ -1253,12 +1253,12 @@ catalogue_generator_fixture(Root) ->
     Repo = opendsc_config_test_support:repository_root(),
     Paths = [
         "scripts/gen_catalogues.escript",
-        "apps/plat_log/src/plat_log_catalogue.erl",
+        "apps/core/necto_core/src/necto_log_catalogue.erl",
         "apps/opendsc/src/opendsc.app.src",
-        "apps/opendsc/src/platform/nexgen_log_events.erl",
-        "apps/opendsc/src/platform/nexgen_alarm_defs.erl",
-        "apps/opendsc/src/platform/nexgen_catalogue_staging.erl",
-        "apps/opendsc/src/platform/nexgen_catalogue_loader.erl",
+        "apps/core/necto_core/src/necto_log_events.erl",
+        "apps/core/necto_core/src/necto_alarm_defs.erl",
+        "apps/core/necto_core/src/necto_catalogue_staging.erl",
+        "apps/core/necto_core/src/necto_catalogue_loader.erl",
         "apps/opendsc/src/logging/opendsc_log_events.erl",
         "apps/opendsc/src/logging/opendsc_log.erl",
         "apps/opendsc/src/alarms/opendsc_alarm_defs.erl",

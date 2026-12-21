@@ -83,8 +83,8 @@ event_table() ->
 -doc "Build a complete event table from a sealed owner handoff without publishing it. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec build_table(map()) -> {ok, map()} | {error, term()}.
 build_table(#{version := 1, sealed := true, owners := Owners}) when is_map(Owners) ->
-    plat_log_catalogue:build_staged(
-        [platform, diameter], Owners, {nexgen_catalogue_loader, validate_event_data}
+    necto_log_catalogue:build_staged(
+        [platform, diameter], Owners, {necto_catalogue_loader, validate_event_data}
     );
 build_table(#{version := 1, sealed := true, owners := Owners}) ->
     maps:find(platform, Owners);

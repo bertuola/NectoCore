@@ -1,4 +1,4 @@
--module(plat_log_catalogue).
+-module(necto_log_catalogue).
 -moduledoc """
 Compile explicitly supplied owner event contributions into a plain-data table.
 Owner names and provider data come from trusted composition. The staged

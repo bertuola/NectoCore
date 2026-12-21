@@ -41,8 +41,8 @@ load_registries(Root) ->
     lists:foreach(
         fun(Module) -> load_registry(Root, Module) end,
         [
-            nexgen_log_events, nexgen_alarm_defs, nexgen_catalogue_staging, plat_log_catalogue,
-            nexgen_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
+            necto_log_events, necto_alarm_defs, necto_catalogue_staging, necto_log_catalogue,
+            necto_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
             opendsc_diameter_events, opendsc_diameter_alarms, opendsc_log
         ]
     ).
@@ -90,12 +90,12 @@ source_path(Root, Module) ->
 catalogue_data(Root) ->
     Platform = load_owner(Root, opendsc, platform),
     Diameter = load_owner(Root, opendsc_diameter, diameter),
-    {ok, S1} = nexgen_catalogue_staging:submit(
-        nexgen_catalogue_staging:new(), platform, Platform
+    {ok, S1} = necto_catalogue_staging:submit(
+        necto_catalogue_staging:new(), platform, Platform
     ),
-    {ok, S2} = nexgen_catalogue_staging:submit(S1, diameter, Diameter),
+    {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
     Stage =
-        case nexgen_catalogue_staging:seal(S2) of
+        case necto_catalogue_staging:seal(S2) of
             {ok, S} -> S;
             {error, Reason} -> fail(2, "Invalid alarm catalogue: ~tp", [Reason])
         end,
@@ -154,7 +154,7 @@ load_owner(Root, App, Owner) ->
     case file:consult(Path) of
         {ok, [{application, App, Properties}]} ->
             Env = proplists:get_value(env, Properties, []),
-            case nexgen_catalogue_loader:load(
+            case necto_catalogue_loader:load(
                 Owner, owner_env(owner, Env),
                 owner_env(event_providers, Env),
                 owner_env(alarm_providers, Env)
