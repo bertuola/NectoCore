@@ -35,7 +35,8 @@
     {env, [
         {owner, platform},
         {event_providers, [opendsc_log_events]},
-        {alarm_providers, [opendsc_alarm_defs]}
+        {alarm_providers, [opendsc_alarm_defs]},
+        {backup_items, [opendsc_pseudonym_backup]}
     ]},
     {modules, []}
 ]}.
