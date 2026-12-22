@@ -193,11 +193,11 @@ assert report["eunit"]["exit_status"] == 1
 PY
 
 RELOCATED="$TMP/relocated"
-mkdir -p "$RELOCATED/apps/opendsc/src" "$RELOCATED/apps/opendsc_diameter/src" \
+mkdir -p "$RELOCATED/apps/nf/opendsc/src" "$RELOCATED/apps/nf/opendsc_diameter/src" \
     "$RELOCATED/test/empty" "$RELOCATED/test/sample"
-cp "$CANDIDATE/src/opendsc_sample.erl" "$RELOCATED/apps/opendsc/src/opendsc_sample.erl"
-cp "$CANDIDATE/src/opendsc.app.src" "$RELOCATED/apps/opendsc/src/opendsc.app.src"
-cat >"$RELOCATED/apps/opendsc_diameter/src/opendsc_diameter_sample.erl" <<'EOF'
+cp "$CANDIDATE/src/opendsc_sample.erl" "$RELOCATED/apps/nf/opendsc/src/opendsc_sample.erl"
+cp "$CANDIDATE/src/opendsc.app.src" "$RELOCATED/apps/nf/opendsc/src/opendsc.app.src"
+cat >"$RELOCATED/apps/nf/opendsc_diameter/src/opendsc_diameter_sample.erl" <<'EOF'
 -module(opendsc_diameter_sample).
 -export([value/0]).
 value() -> ok.

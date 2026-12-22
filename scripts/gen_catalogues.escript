@@ -62,8 +62,8 @@ load_registry(Root, Module) ->
 
 source_path(Root, Module) ->
     SourceRoots = [
-        filename:join([Root, "apps", "opendsc", "src"]),
-        filename:join([Root, "apps", "opendsc_diameter", "src"]),
+        filename:join([Root, "apps", "nf", "opendsc", "src"]),
+        filename:join([Root, "apps", "nf", "opendsc_diameter", "src"]),
         filename:join([Root, "apps", "core", "necto_core", "src"]),
         filename:join([Root, "apps", "core", "necto_log", "src"])
     ],
@@ -151,7 +151,7 @@ catalogue_data(Root) ->
     }.
 
 load_owner(Root, App, Owner) ->
-    Path = filename:join([Root, "apps", atom_to_list(App), "src", atom_to_list(App) ++ ".app.src"]),
+    Path = filename:join([Root, "apps", "nf", atom_to_list(App), "src", atom_to_list(App) ++ ".app.src"]),
     case file:consult(Path) of
         {ok, [{application, App, Properties}]} ->
             Env = proplists:get_value(env, Properties, []),
@@ -242,7 +242,7 @@ write_compat(ScriptRoot, Root, Data) ->
             {ok, Text, []} -> unicode:characters_to_binary(Text);
             Error -> fail(2, "Cannot format compatibility catalogue: ~tp", [Error])
         end,
-    Path = filename:join([Root, "apps", "opendsc", "src", "platform", "opendsc_catalogue_compat.erl"]),
+    Path = filename:join([Root, "apps", "nf", "opendsc", "src", "platform", "opendsc_catalogue_compat.erl"]),
     ok = filelib:ensure_dir(Path),
     write_output(Path, Formatted).
 

@@ -10,7 +10,7 @@ defmodule OpenDSC.Management.DependencyInventoryTest do
 
     assert tooling.management.core_dependency == %{
              name: :opendsc,
-             path: ~c"../apps/opendsc",
+             path: ~c"../apps/nf/opendsc",
              manager: :rebar3
            }
 
@@ -29,7 +29,7 @@ defmodule OpenDSC.Management.DependencyInventoryTest do
     assert {:opendsc, options} =
              Enum.find(Mix.Project.config()[:deps], fn {name, _opts} -> name == :opendsc end)
 
-    assert options == [path: "../apps/opendsc", manager: :rebar3, override: true]
+    assert options == [path: "../apps/nf/opendsc", manager: :rebar3, override: true]
 
     assert Enum.sort(Map.keys(locked)) == Enum.sort(Enum.map(packages, & &1.name))
 

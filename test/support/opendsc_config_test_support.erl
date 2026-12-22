@@ -130,11 +130,11 @@ find_repository_root(Directory) ->
 -doc "Check either supported project source layout.".
 has_source_root(Directory) ->
     filelib:is_regular(filename:join([Directory, "src", "opendsc.erl"])) orelse
-        filelib:is_regular(filename:join([Directory, "apps", "opendsc", "src", "opendsc.erl"])).
+        filelib:is_regular(filename:join([Directory, "apps", "nf", "opendsc", "src", "opendsc.erl"])).
 
 -doc "Select the relocated application manifest or the legacy project manifest.".
 application_manifest(Root) ->
-    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    Relocated = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
     case file:read_file_info(Relocated) of
         {ok, #file_info{type = regular}} -> Relocated;
         {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);
@@ -143,11 +143,11 @@ application_manifest(Root) ->
 
 -doc "Return the handwritten source directories for the selected project layout.".
 application_source_directories(Root) ->
-    Relocated = filename:join([Root, "apps", "opendsc", "src"]),
+    Relocated = filename:join([Root, "apps", "nf", "opendsc", "src"]),
     RelocatedManifest = filename:join(Relocated, "opendsc.app.src"),
     case application_manifest(Root) of
         RelocatedManifest ->
-            [Relocated, filename:join([Root, "apps", "opendsc_diameter", "src"])];
+            [Relocated, filename:join([Root, "apps", "nf", "opendsc_diameter", "src"])];
         _ ->
             [filename:join(Root, "src")]
     end.

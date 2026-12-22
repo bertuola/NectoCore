@@ -34,7 +34,7 @@ management_lock_reconciliation() ->
         Extra = FirstRow#{<<"name">> => <<"unexpected_package">>},
         lists:foreach(
             fun(AlteredRows) ->
-                write_fake_mix(Root, <<"../apps/opendsc">>, AlteredRows),
+                write_fake_mix(Root, <<"../apps/nf/opendsc">>, AlteredRows),
                 {1, PackageOutput} = run(Root),
                 ?assertNotEqual(
                     nomatch,
@@ -65,7 +65,7 @@ setup(Root) ->
     ok = filelib:ensure_dir(filename:join([Root, "bin", "mix"])),
     {ok, _} = file:copy("config/tooling.lock", ToolingPath),
     {ok, _} = file:copy(".tool-versions", filename:join(Root, ".tool-versions")),
-    write_fake_mix(Root, <<"../apps/opendsc">>).
+    write_fake_mix(Root, <<"../apps/nf/opendsc">>).
 
 write_fake_mix(Root, CorePath) ->
     write_fake_mix(Root, CorePath, mix_rows()).

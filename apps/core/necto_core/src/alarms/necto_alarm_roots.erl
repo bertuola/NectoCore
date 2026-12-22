@@ -73,7 +73,7 @@ project_root(Directory) ->
         filelib:is_regular(filename:join(Directory, "rebar.config")) andalso
             (filelib:is_regular(filename:join([Directory, "src", "opendsc.app.src"])) orelse
                 filelib:is_regular(
-                    filename:join([Directory, "apps", "opendsc", "src", "opendsc.app.src"])
+                    filename:join([Directory, "apps", "nf", "opendsc", "src", "opendsc.app.src"])
                 ))
     of
         true ->

@@ -2213,7 +2213,7 @@ management_inventory_rejects_mismatch_and_input_race_test_() ->
                 <<"otp_release">> => <<"29">>,
                 <<"core_dependency">> => #{
                     <<"name">> => <<"opendsc">>,
-                    <<"path">> => <<"../apps/opendsc">>,
+                    <<"path">> => <<"../apps/nf/opendsc">>,
                     <<"manager">> => <<"rebar3">>
                 }
             },

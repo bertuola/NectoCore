@@ -885,8 +885,8 @@ project_root_markers(Config) ->
                             [filename:join(Project, "src")];
                         "relocated" ->
                             [
-                                filename:join([Project, "apps", "opendsc", "src"]),
-                                filename:join([Project, "apps", "opendsc_diameter", "src"])
+                                filename:join([Project, "apps", "nf", "opendsc", "src"]),
+                                filename:join([Project, "apps", "nf", "opendsc_diameter", "src"])
                             ]
                     end,
                 ?assertEqual(
@@ -908,7 +908,7 @@ project_root_markers(Config) ->
             end,
             [
                 {"legacy", ["src", "opendsc.app.src"]},
-                {"relocated", ["apps", "opendsc", "src", "opendsc.app.src"]}
+                {"relocated", ["apps", "nf", "opendsc", "src", "opendsc.app.src"]}
             ]
         )
     end).
@@ -1202,7 +1202,7 @@ generated_event_order(Config) ->
     catalogue_generator_fixture(Root),
     Script = filename:join([Root, "scripts", "gen_catalogues.escript"]),
     Diameter = filename:join([
-        Root, "apps", "opendsc_diameter", "src", "opendsc_diameter_events.erl"
+        Root, "apps", "nf", "opendsc_diameter", "src", "opendsc_diameter_events.erl"
     ]),
     {0, Events} = catalogue_generator(Script, ["--print"]),
     {ok, DiameterSource} = file:read_file(Diameter),
@@ -1262,7 +1262,7 @@ catalogue_generator_fixture(Root) ->
     Paths = [
         "scripts/gen_catalogues.escript",
         "apps/core/necto_log/src/necto_log_catalogue.erl",
-        "apps/opendsc/src/opendsc.app.src",
+        "apps/nf/opendsc/src/opendsc.app.src",
         "apps/core/necto_core/src/necto_log_events.erl",
         "apps/core/necto_core/src/necto_alarm_defs.erl",
         "apps/core/necto_core/src/necto_catalogue_staging.erl",
@@ -1270,9 +1270,9 @@ catalogue_generator_fixture(Root) ->
         "apps/core/necto_core/src/logging/necto_log_events_compat.erl",
         "apps/core/necto_core/src/logging/necto_core_log.erl",
         "apps/core/necto_core/src/alarms/necto_alarm_defs_compat.erl",
-        "apps/opendsc_diameter/src/opendsc_diameter.app.src",
-        "apps/opendsc_diameter/src/opendsc_diameter_events.erl",
-        "apps/opendsc_diameter/src/opendsc_diameter_alarms.erl"
+        "apps/nf/opendsc_diameter/src/opendsc_diameter.app.src",
+        "apps/nf/opendsc_diameter/src/opendsc_diameter_events.erl",
+        "apps/nf/opendsc_diameter/src/opendsc_diameter_alarms.erl"
     ],
     lists:foreach(
         fun(Relative) ->
