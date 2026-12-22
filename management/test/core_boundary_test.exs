@@ -63,7 +63,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
       for path <- source_files(),
           [_, module, function] <-
             Regex.scan(
-              ~r/:(opendsc(?:_[a-z0-9_]+)?)\.([a-z][a-z0-9_]*)\s*\(/,
+              ~r/:((?:opendsc|necto)(?:_[a-z0-9_]+)?)\.([a-z][a-z0-9_]*)\s*\(/,
               File.read!(path)
             ),
           do: {path, {module, function}}
