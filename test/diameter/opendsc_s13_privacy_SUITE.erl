@@ -146,7 +146,7 @@ s13_diagnostic_artifacts_exclude_markers(_Config) ->
                             <<"imei">> => Marker
                         },
                         fun(_Span) ->
-                            necto_log:emit(<<"diameter.request.invalid">>, #{
+                            necto_core_log:emit(<<"diameter.request.invalid">>, #{
                                 application_id => 16777252,
                                 command_code => 324,
                                 result_code => 5005,

@@ -165,7 +165,7 @@ prepare_contributions(Platform, Diameter) ->
 seal_and_build(Staging0) ->
     case necto_catalogue_staging:seal(Staging0) of
         {ok, Staging} ->
-            case necto_log:build_table(Staging) of
+            case necto_core_log:build_table(Staging) of
                 {ok, Table} -> {ok, Staging, Table};
                 {error, _} = Error -> Error
             end;

@@ -44,6 +44,7 @@ fi
 
 [ "$mode" = "quick" ] && { step "Quick checks passed"; exit 0; }
 
+rm -rf _build/plat-log-synthetic
 step "EUnit ($EUNIT_DIRS)"
 rebar3 eunit --dir="$EUNIT_DIRS"
 

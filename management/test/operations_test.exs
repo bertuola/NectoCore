@@ -35,7 +35,7 @@ defmodule OpenDSC.Management.OperationsTest do
     def execute_audit(context, effect, timeout),
       do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :necto_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
   end
 
   defmodule BodyAdapter do

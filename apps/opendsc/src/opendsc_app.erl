@@ -62,9 +62,9 @@ begin_boot(OldHandler) ->
         audit_handler => logger:get_handler_config(necto_audit)
     },
     try
-        ok = necto_log:configure(),
+        ok = necto_core_log:configure(),
         ok = opendsc_systemd:starting(),
-        ok = necto_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
+        ok = necto_core_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
         case prepare_configured() of
             {ok, Bootstrap, Store} -> {ok, Bootstrap, Store, State};
             {error, Reason} -> abort_boot(State, Reason)
@@ -146,7 +146,7 @@ report_capture_configuration() ->
         ok ->
             ok;
         {error, _Reason} ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => capture_configuration_failed
             })
     end.
@@ -159,13 +159,13 @@ confirm_after_public_start() ->
                     confirm_readiness();
                 {error, _Reason} ->
                     mark_startup_failed(),
-                    necto_log:emit(<<"diameter.integration.error">>, #{
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{
                         reason => startup_confirmation_failed
                     })
             end;
         {error, _Reason} ->
             mark_startup_failed(),
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -173,13 +173,13 @@ confirm_after_public_start() ->
 confirm_readiness() ->
     case opendsc_lifecycle:mark_ready() of
         ok ->
-            ok = necto_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
+            ok = necto_core_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
             ok = opendsc_systemd:ready();
         {error, doic_not_ready} ->
             ok;
         {error, _Reason} ->
             mark_startup_failed(),
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -206,7 +206,7 @@ mark_startup_failed() ->
         {error, not_started} ->
             ok;
         {error, invalid_transition} ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             })
     end.
@@ -231,7 +231,7 @@ await_public_start_until(Deadline) ->
 
 report_disabled_alarm_platform() ->
     case os:type() of
-        {win32, _} -> necto_log:emit(<<"alarm.disabled">>, #{reason => unsupported_platform});
+        {win32, _} -> necto_core_log:emit(<<"alarm.disabled">>, #{reason => unsupported_platform});
         _ -> ok
     end.
 
@@ -342,4 +342,4 @@ restore_filters(Filters) ->
         end,
         Filters
     ).
-publish(#{event := Name} = D) -> necto_log:emit(Name, D).
+publish(#{event := Name} = D) -> necto_core_log:emit(Name, D).

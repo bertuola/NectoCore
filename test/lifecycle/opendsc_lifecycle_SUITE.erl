@@ -71,7 +71,7 @@ logger_lifecycle_without_existing_audit(PreviousAudit) ->
         },
         lists:foreach(
             fun(Mode) ->
-                ok = necto_log:configure(),
+                ok = necto_core_log:configure(),
                 ok = necto_audit_handler:install(),
                 case Mode of
                     stop -> ok = opendsc_app:stop(State);
@@ -85,7 +85,7 @@ logger_lifecycle_without_existing_audit(PreviousAudit) ->
             end,
             [stop, stop, failed_start]
         ),
-        ok = necto_log:configure(),
+        ok = necto_core_log:configure(),
         ok = logger:add_handler(necto_audit, opendsc_capture_handler, #{
             config => #{owner => self()}
         }),

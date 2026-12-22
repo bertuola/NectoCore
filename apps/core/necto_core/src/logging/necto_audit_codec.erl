@@ -38,7 +38,7 @@ encode(Name, Fields, Time) when
 ->
     case valid_fields(Name, Fields) of
         true ->
-            Event = necto_log:event(Name, Fields),
+            Event = necto_core_log:event(Name, Fields),
             Line = iolist_to_binary(
                 necto_json_formatter:format(
                     #{level => info, msg => {report, Event}, meta => #{time => Time}}, #{}
@@ -132,7 +132,7 @@ valid_fields(Name, Fields) ->
     lists:member(Name, [<<"audit.intent">>, <<"audit.outcome">>, <<"audit.reconciled">>]) andalso
         map_size(Required) =:= length(?FIELDS) andalso
         map_size(Context) =:= length(?CONFIG_FIELDS) andalso
-        maps:get(details, necto_log:event(Name, maps:merge(Required, Context))) =:=
+        maps:get(details, necto_core_log:event(Name, maps:merge(Required, Context))) =:=
             maps:merge(Required, Context) andalso
         valid_configuration_context(Context) andalso
         erlang:external_size(maps:get(version, Required)) =< 64.
@@ -165,7 +165,7 @@ valid_decoded_fields(Name, Fields) ->
     Required = maps:with(?FIELDS, Fields),
     lists:member(Name, [<<"audit.intent">>, <<"audit.outcome">>, <<"audit.reconciled">>]) andalso
         map_size(Required) =:= length(?FIELDS) andalso
-        maps:get(details, necto_log:event(Name, Required)) =:= Required andalso
+        maps:get(details, necto_core_log:event(Name, Required)) =:= Required andalso
         erlang:external_size(maps:get(version, Required)) =< 64.
 
 valid_decoded_configuration(Details) ->

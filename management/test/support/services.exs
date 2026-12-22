@@ -29,7 +29,7 @@ defmodule OpenDSC.Management.TestServices do
       do: {:ok, %{user_id: "operator", token_id: "operator-token", role: :operator}}
 
     def authenticate(_), do: {:error, :authentication_failed}
-    def emit_event(name, fields), do: :necto_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def execute_audit(context, effect, timeout),
       do: :necto_audit.execute(context, effect, timeout)

@@ -35,7 +35,7 @@ span_context_propagates_and_restores_test() ->
                 end
             end
         ),
-        Event = necto_log:event(<<"diameter.routing.selected">>, #{}),
+        Event = necto_core_log:event(<<"diameter.routing.selected">>, #{}),
         ?assertEqual(TraceId, maps:get(trace_id, maps:get(details, Event))),
         ?assertEqual(RootSpan, maps:get(span_id, maps:get(details, Event)))
     end),

@@ -2,16 +2,16 @@
 -include_lib("eunit/include/eunit.hrl").
 
 catalogue_unavailable_formatter_baseline_test() ->
-    {ok, #{staging := Staging, events := Events}} = necto_log:registered_snapshot(),
-    ?assert(necto_log:registered()),
-    ?assert(lists:member(reason, necto_log:allowed_fields())),
-    ?assertEqual(warning, necto_log:level(<<"diameter.peer.down">>, #{})),
-    ?assertEqual(info, necto_log:level(<<"unknown.synthetic">>, #{})),
+    {ok, #{staging := Staging, events := Events}} = necto_core_log:registered_snapshot(),
+    ?assert(necto_core_log:registered()),
+    ?assert(lists:member(reason, necto_core_log:allowed_fields())),
+    ?assertEqual(warning, necto_core_log:level(<<"diameter.peer.down">>, #{})),
+    ?assertEqual(info, necto_core_log:level(<<"unknown.synthetic">>, #{})),
     try
-        ok = necto_log:clear_table(),
-        ?assertNot(necto_log:registered()),
-        ?assertEqual({error, not_registered}, necto_log:registered_snapshot()),
-        ?assertError(catalogue_not_registered, necto_log:allowed_fields()),
+        ok = necto_core_log:clear_table(),
+        ?assertNot(necto_core_log:registered()),
+        ?assertEqual({error, not_registered}, necto_core_log:registered_snapshot()),
+        ?assertError(catalogue_not_registered, necto_core_log:allowed_fields()),
         Secret = <<"synthetic-private-report">>,
         Bytes = iolist_to_binary(necto_json_formatter:format(
             #{
@@ -30,7 +30,7 @@ catalogue_unavailable_formatter_baseline_test() ->
         ),
         ?assertEqual(nomatch, binary:match(Bytes, Secret))
     after
-        ok = necto_log:publish_table(Staging, Events)
+        ok = necto_core_log:publish_table(Staging, Events)
     end.
 
 configuration_catalogue_contract_test_() ->

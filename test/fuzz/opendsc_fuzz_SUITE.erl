@@ -123,7 +123,7 @@ malformed_contribution(alarm_severity, _Value, Events, [Alarm | Rest]) ->
     {Events, [Alarm#{severity := invalid, specific_problem := ?SECRET} | Rest]}.
 
 event_table_unavailable() ->
-    try necto_log:event(<<"node.starting">>, #{}) of
+    try necto_core_log:event(<<"node.starting">>, #{}) of
         _ -> false
     catch
         error:_ -> true

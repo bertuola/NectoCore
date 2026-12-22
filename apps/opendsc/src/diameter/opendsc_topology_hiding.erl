@@ -78,7 +78,7 @@ transform_packet_ingress(Packet, Partner, Realm, Ring) ->
 hide_identity(Partner, Host, Realm, Ring, RetentionDays) ->
     case opendsc_pseudonym:issue(Partner, Host, Realm, Ring, RetentionDays) of
         {ok, Pseudonym} ->
-            _ = necto_log:emit(<<"topology.identity_hidden">>, #{
+            _ = necto_core_log:emit(<<"topology.identity_hidden">>, #{
                 partner_id => Partner,
                 application_id => 16777251,
                 avp_category => host_identity,
@@ -96,7 +96,7 @@ hide_identity(Partner, Host, Realm, Ring, RetentionDays) ->
 restore_identity(Partner, Pseudonym, Realm, Ring) ->
     case opendsc_pseudonym:resolve(Partner, Pseudonym, Realm, Ring) of
         {ok, Host} ->
-            _ = necto_log:emit(<<"topology.pseudonym_resolved">>, #{
+            _ = necto_core_log:emit(<<"topology.pseudonym_resolved">>, #{
                 partner_id => Partner,
                 application_id => 16777251,
                 avp_category => host_identity,
@@ -105,7 +105,7 @@ restore_identity(Partner, Pseudonym, Realm, Ring) ->
             }),
             {ok, Host};
         {error, Reason} = Error ->
-            _ = necto_log:emit(<<"topology.pseudonym_unresolvable">>, #{
+            _ = necto_core_log:emit(<<"topology.pseudonym_unresolvable">>, #{
                 partner_id => Partner,
                 application_id => 16777251,
                 avp_category => host_identity,

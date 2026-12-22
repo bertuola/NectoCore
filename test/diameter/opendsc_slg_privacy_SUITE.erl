@@ -137,7 +137,7 @@ diagnostic_exports_exclude_sl_g_markers(_Config) ->
                     <<"payload">> => lists:nth(5, Markers)
                 },
                 fun(_Span) ->
-                    necto_log:emit(<<"diameter.validation.failed">>, #{
+                    necto_core_log:emit(<<"diameter.validation.failed">>, #{
                         application_id => 16777255,
                         command_code => 8388620,
                         result_code => 5005,

@@ -316,7 +316,7 @@ handle_call({record_peer_disconnect, Observation}, _From, State) ->
 handle_call({release_event, Name, Fields}, _From, State) ->
     case valid_release_event(Name, Fields) of
         true ->
-            ok = necto_log:emit(Name, Fields),
+            ok = necto_core_log:emit(Name, Fields),
             {reply, ok, State};
         false ->
             {reply, {error, invalid_release_event}, State}

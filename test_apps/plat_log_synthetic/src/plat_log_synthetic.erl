@@ -27,7 +27,7 @@ run() ->
     Isolated =
         lists:all(
             fun(Module) -> code:which(Module) =:= non_existing end,
-            [necto_log, necto_alarm, diameter]
+            [necto_core_log, necto_alarm, diameter]
         ) andalso
             lists:all(
                 fun(App) -> not lists:keymember(App, 1, application:which_applications()) end,

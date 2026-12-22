@@ -172,7 +172,7 @@ install_handler(Pid, Owner) ->
     end.
 
 lost(State) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => alarm_handler_lost}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => alarm_handler_lost}),
     _ = erlang:send_after(100, self(), reinstall),
     {noreply, State#{pid => undefined, monitor => undefined}}.
 
@@ -213,7 +213,7 @@ check_default_handler(#{event_manager := Manager, owner := Owner, default_lost :
     end.
 
 emit_default_loss() ->
-    necto_log:emit(<<"diameter.integration.error">>, #{
+    necto_core_log:emit(<<"diameter.integration.error">>, #{
         reason => alarm_handler_lost,
         reason_detail => unrelated_sasl_state_unrecoverable
     }).

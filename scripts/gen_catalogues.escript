@@ -43,7 +43,7 @@ load_registries(Root) ->
         [
             necto_log_events, necto_alarm_defs, necto_catalogue_staging, necto_log_catalogue,
             necto_catalogue_loader, necto_log_events_compat, necto_alarm_defs_compat,
-            opendsc_diameter_events, opendsc_diameter_alarms, necto_log
+            opendsc_diameter_events, opendsc_diameter_alarms, necto_core_log
         ]
     ).
 
@@ -101,7 +101,7 @@ catalogue_data(Root) ->
             {error, Reason} -> fail(2, "Invalid alarm catalogue: ~tp", [Reason])
         end,
     Table =
-        case necto_log:build_table(Stage) of
+        case necto_core_log:build_table(Stage) of
             {ok, T} -> T;
             {error, Reason2} -> fail(2, "Invalid event catalogue: ~tp", [Reason2])
         end,

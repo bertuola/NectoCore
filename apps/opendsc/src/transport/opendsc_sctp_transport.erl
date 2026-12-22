@@ -35,7 +35,7 @@ start(Transport, Service, Config) ->
         ok ->
             start_eligible(Transport, Service, Config);
         {error, Reason} = Error ->
-            necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
+            necto_core_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
             Error
     end.
 
@@ -154,7 +154,7 @@ initial_endpoints(Pid, Type, Device, Peer, Ref, Reported) ->
                                         case Reported of
                                             true -> ok;
                                             false ->
-                                                necto_log:emit(
+                                                necto_core_log:emit(
                                                     <<"diameter.integration.error">>,
                                                     Context#{
                                                         reason => endpoint_observation_failed,
@@ -236,7 +236,7 @@ record(Socket, Device, Assoc) ->
                 Device
             );
         _ ->
-            necto_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => endpoint_observation_failed}
             ),
@@ -357,7 +357,7 @@ observation_failed(Owner, Fields, Reason, Key, Failures) ->
                     ->
                         #{}
                 end,
-            necto_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 (maps:merge(Context, Fields))#{reason => Reason, transport_protocol => sctp}
             )
@@ -420,7 +420,7 @@ ignored_transition(Context, Addr, Reason, Previous, States) ->
         {ok, {ignored, _, Reason}} ->
             ok;
         _ ->
-            necto_log:emit(
+            necto_core_log:emit(
                 <<"diameter.sctp.path_ignored">>,
                 (maps:merge(Context, fields(Addr)))#{reason => Reason}
             )
@@ -446,12 +446,12 @@ path_event(_, _, Active, {ok, {Active, _}}) ->
 path_event(_, _, true, error) ->
     ok;
 path_event(Context, Addr, false, _) ->
-    necto_log:emit(
+    necto_core_log:emit(
         <<"diameter.sctp.path_down">>,
         (maps:merge(Context, fields(Addr)))#{reason => path_inactive}
     );
 path_event(Context, Addr, true, _) ->
-    necto_log:emit(<<"diameter.sctp.path_up">>, maps:merge(Context, fields(Addr))).
+    necto_core_log:emit(<<"diameter.sctp.path_up">>, maps:merge(Context, fields(Addr))).
 
 raise_path(Context, Addr) ->
     Id = path_object(Context, Addr),
@@ -476,7 +476,7 @@ clear_path(Id) -> alarm_result(necto_alarm:clear(sctp_path_down, Id)).
 alarm_result(ok) ->
     ok;
 alarm_result({error, Reason}) ->
-    necto_log:emit(
+    necto_core_log:emit(
         <<"diameter.integration.error">>,
         #{reason => sctp_alarm_submission_failed, reason_detail => Reason}
     ),
@@ -526,7 +526,7 @@ state_alarm({_, Id}) -> Id;
 state_alarm(undefined) -> undefined.
 
 cleanup_retired() ->
-    necto_log:emit(
+    necto_core_log:emit(
         <<"diameter.integration.error">>,
         #{reason => sctp_alarm_cleanup_store_lost}
     ),

@@ -126,7 +126,7 @@ handler_rejects_alternate_sinks_and_ignores_non_audit_reports_test() ->
     ?assertEqual(
         ok,
         necto_audit_handler:log(
-            #{msg => {report, necto_log:event(<<"node.ready">>, #{})}}, Config
+            #{msg => {report, necto_core_log:event(<<"node.ready">>, #{})}}, Config
         )
     ).
 
@@ -165,7 +165,7 @@ application_stop_restores_audit_and_default_logger_state_test() ->
         audit_handler => PreviousAudit
     },
     try
-        ok = necto_log:configure(),
+        ok = necto_core_log:configure(),
         ok = necto_audit_handler:install(),
         ok = opendsc_app:stop(State),
         ?assertEqual(PreviousAudit, logger:get_handler_config(necto_audit)),
@@ -176,7 +176,7 @@ application_stop_restores_audit_and_default_logger_state_test() ->
             maps:get(level, Primary), maps:get(level, logger:get_primary_config())
         )
     after
-        ok = necto_log:configure(),
+        ok = necto_core_log:configure(),
         ok = opendsc_app:stop(State)
     end.
 

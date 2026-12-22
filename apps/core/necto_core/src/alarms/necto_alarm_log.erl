@@ -13,19 +13,19 @@
 -spec emit(map()) -> ok.
 emit(Record) ->
     {Name, Fields} = event(Record, false),
-    necto_log:emit(Name, Fields).
+    necto_core_log:emit(Name, Fields).
 
 -doc "Format and synchronously submit one replay transition to the supplied output. Introduced in F5 (unreleased).".
 -spec replay(map(), fun((iolist()) -> ok | {error, term()})) -> ok | {error, term()}.
 replay(Record, Sink) ->
     {Name, Fields} = event(Record, true),
-    Normalized = necto_log:event(Name, Fields),
+    Normalized = necto_core_log:event(Name, Fields),
     LogEvent = #{
-        level => necto_log:level(Name, Fields),
+        level => necto_core_log:level(Name, Fields),
         msg => {report, Normalized},
         meta => #{time => erlang:system_time(microsecond)}
     },
-    case necto_log:safety_filter(LogEvent, undefined) of
+    case necto_core_log:safety_filter(LogEvent, undefined) of
         stop -> {error, unsafe_event};
         _ -> write_output(Sink, necto_json_formatter:format(LogEvent, #{}))
     end.
@@ -59,7 +59,7 @@ validate_stdout(#{
 }) ->
     case lists:keyfind(opendsc_safety, 1, Filters) of
         {opendsc_safety, {Filter, _}} ->
-            case Filter =:= fun necto_log:safety_filter/2 of
+            case Filter =:= fun necto_core_log:safety_filter/2 of
                 true -> ok;
                 false -> {error, unsupported_log_destination}
             end;

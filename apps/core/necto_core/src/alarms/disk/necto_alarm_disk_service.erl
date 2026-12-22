@@ -21,7 +21,7 @@ report_failure(Reason) ->
 -doc "Run the disk sampler only inside its expected systemd user-service cgroup. Introduced in F5 (unreleased).".
 -spec start(file:filename_all()) -> {error, term()}.
 start(History) ->
-    case necto_log:configure() of
+    case necto_core_log:configure() of
         ok ->
             case logger:get_handler_config(default) of
                 {ok, Config} ->
@@ -254,10 +254,10 @@ send_result(Client, Result) ->
     end.
 
 log_error(Reason) ->
-    necto_log:emit(<<"alarm.disk_sampler.error">>, #{reason => Reason}).
+    necto_core_log:emit(<<"alarm.disk_sampler.error">>, #{reason => Reason}).
 
 log_rejection(Reason) ->
-    necto_log:emit(<<"alarm.disk_sampler.request_rejected">>, #{reason => Reason}).
+    necto_core_log:emit(<<"alarm.disk_sampler.request_rejected">>, #{reason => Reason}).
 
 startup_reason(invalid_arguments) -> invalid_arguments;
 startup_reason(invalid_history_path) -> invalid_history_path;
@@ -270,13 +270,13 @@ startup_reason(sampler_stopped) -> sampler_stopped;
 startup_reason(_) -> sampler_startup_failed.
 
 write_failure_event(Name, Fields) ->
-    Event = necto_log:event(Name, Fields),
+    Event = necto_core_log:event(Name, Fields),
     LogEvent = #{
         level => error,
         msg => {report, Event},
         meta => #{time => erlang:system_time(microsecond)}
     },
-    case necto_log:safety_filter(LogEvent, undefined) of
+    case necto_core_log:safety_filter(LogEvent, undefined) of
         stop ->
             {error, unsafe_event};
         _ ->

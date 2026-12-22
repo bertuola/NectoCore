@@ -40,4 +40,4 @@ shutdown(State) ->
     opentelemetry_exporter:shutdown(State).
 
 report_failure(Reason) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).

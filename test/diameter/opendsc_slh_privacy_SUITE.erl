@@ -244,7 +244,7 @@ slh_diagnostic_artifacts_exclude_markers(_Config) ->
                     <<"payload">> => lists:nth(6, Markers)
                 },
                 fun(_Span) ->
-                    necto_log:emit(<<"diameter.validation.failed">>, #{
+                    necto_core_log:emit(<<"diameter.validation.failed">>, #{
                         application_id => 16777291,
                         command_code => 8388622,
                         result_code => 5005,

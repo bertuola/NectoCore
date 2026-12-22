@@ -130,7 +130,7 @@ test_safe_attributes(Attributes) ->
 -doc "Emit and return a bounded exporter diagnostic for tests. Introduced in 0.1.0.".
 test_report_export_unavailable(Reason) ->
     report_export_unavailable(Reason),
-    necto_log:event(<<"diameter.integration.error">>, #{
+    necto_core_log:event(<<"diameter.integration.error">>, #{
         reason => export_failure_reason(Reason)
     }).
 -endif.
@@ -266,7 +266,7 @@ safe_attribute(_, _) ->
     error.
 
 report_export_unavailable(Reason) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{
+    necto_core_log:emit(<<"diameter.integration.error">>, #{
         reason => export_failure_reason(Reason)
     }),
     ok.

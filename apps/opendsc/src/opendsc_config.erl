@@ -470,7 +470,7 @@ authenticate(Token, Timeout) when is_integer(Timeout), Timeout > 0 ->
         exit:{timeout, _} ->
             {error, not_ready};
         exit:{noproc, _} ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => management_authentication_unavailable
             }),
             {error, not_ready}
@@ -886,7 +886,7 @@ report_startup_refusal(
                     false -> <<"config.diameter_file_invalid">>
                 end
         end,
-    necto_log:emit(Event, #{reason => Reason});
+    necto_core_log:emit(Event, #{reason => Reason});
 report_startup_refusal(_, _) ->
     ok.
 
@@ -1237,7 +1237,7 @@ handle_manager_call(_Request, _From, State) ->
 -doc "Reject unsupported asynchronous writes; all configuration changes must use serialized calls. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec handle_cast(term(), manager_state()) -> {noreply, manager_state()}.
 handle_cast(_Request, State) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_call}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_call}),
     {noreply, State}.
 
 -doc "Report unexpected manager messages through the bounded integration event. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1254,7 +1254,9 @@ handle_info({retry_persistence, _Token}, State) ->
 handle_info({'DOWN', Ref, process, Pid, _}, #{alarm_monitor := {Pid, Ref}} = State) ->
     {noreply, queue_active_sctp_alarms(State#{alarm_monitor => undefined})};
 handle_info(_Message, State) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => invalid_config_manager_message}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{
+        reason => invalid_config_manager_message
+    }),
     {noreply, State}.
 
 -doc "Release manager-owned runtime resources during supervised termination. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1509,7 +1511,7 @@ known_stored_versions(Store) ->
                         {ok, Document} ->
                             merge_version_contents(Known, version_contents([Document]));
                         {error, _} ->
-                            necto_log:emit(<<"config.snapshot_invalid">>, #{
+                            necto_core_log:emit(<<"config.snapshot_invalid">>, #{
                                 reason => invalid_history_version
                             }),
                             {ok, Known}
@@ -2076,7 +2078,7 @@ retry_startup_confirmation(#{startup_confirmation_retry := true} = State) ->
         {error, {persistence_alarm_failed, _, _}, State1} ->
             State1;
         {error, _Reason, State1} ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             }),
             State1#{startup_confirmation_retry => false}
@@ -2567,7 +2569,7 @@ notify_guard_persisted(State, _Version) ->
 
 -spec guard_persistence_failed() -> no_return().
 guard_persistence_failed() ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => guard_persistence_failed}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => guard_persistence_failed}),
     exit(guard_persistence_failed).
 
 apply_change(_Expected, _Document, #{confirmed := false} = State) ->
@@ -4675,7 +4677,7 @@ reconcile_sctp_alarms(Previous, Snapshot, State) ->
                         false ->
                             #{operational := #{peers := Peers}} = Snapshot,
                             [Peer] = [P || #{id := PeerId} = P <- Peers, PeerId =:= Id],
-                            necto_log:emit(
+                            necto_core_log:emit(
                                 <<"diameter.sctp.parameters_inconsistent">>,
                                 (sctp_parameter_context(Peer, Acc))#{
                                     reason => sctp_parameters_inconsistent
@@ -4825,7 +4827,7 @@ alarm_delivery_failed(#{alarm_pending := Pending} = State, Type, Action) ->
         true ->
             ok;
         false ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => alarm_condition_delivery_failed,
                 reason_detail => alarm_type(Type)
             })
@@ -4872,7 +4874,7 @@ log_rejection(State, Phase, Reasons) ->
 
 emit_configuration(Name, Fields, #{active_snapshot := #{operational := Operational}}) ->
     Identity = maps:with([origin_host, origin_realm], maps:get(global, Operational, #{})),
-    necto_log:emit(Name, maps:merge(Fields, Identity)).
+    necto_core_log:emit(Name, maps:merge(Fields, Identity)).
 
 log_reason(Reason) ->
     Field = maps:get(field, Reason, document),

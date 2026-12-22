@@ -46,7 +46,7 @@ main(["check-store", Ebin, Expected]) ->
     end;
 main([Ebin, OperationId]) ->
     true = code:add_patha(Ebin),
-    ok = necto_log:configure(),
+    ok = necto_core_log:configure(),
     {ok, #{uid := 1000, pid := Pid}} = necto_alarm_disk_ipc:self_credentials(),
     Sender = #{uid => 1000, pid => Pid, unit => <<"opendsc.service">>},
     {ok, MachineBytes} = file:read_file("/etc/machine-id"),
@@ -222,7 +222,7 @@ check_logger(Deadline) ->
     try
         Id = binary:encode_hex(crypto:strong_rand_bytes(16), lowercase),
         logger:notice(
-            necto_log:event(<<"audit.outcome">>, #{
+            necto_core_log:event(<<"audit.outcome">>, #{
                 actor_id => <<"fixture-administrator">>,
                 actor_role => administrator,
                 operation => <<"addPeer">>,
@@ -232,7 +232,7 @@ check_logger(Deadline) ->
                 operation_id => Id
             })
         ),
-        logger:notice(necto_log:event(<<"node.ready">>, #{})),
+        logger:notice(necto_core_log:event(<<"node.ready">>, #{})),
         {ok, #{items := Views, next_cursor := null}} =
             necto_audit_handler:history(#{}, Deadline),
         9 = length(Views),

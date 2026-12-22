@@ -46,7 +46,7 @@ replay_reports_output_exception_test() ->
     ).
 
 stdout_destination_must_be_the_f4_pipeline_test() ->
-    Filter = {fun necto_log:safety_filter/2, undefined},
+    Filter = {fun necto_core_log:safety_filter/2, undefined},
     Config = #{
         module => logger_std_h,
         config => #{type => standard_io},
@@ -102,7 +102,7 @@ stdout_submission_uses_the_f4_output_device() ->
     ?assertEqual(nomatch, binary:match(Bytes, <<"/private/mount">>)).
 
 stdout_probe() ->
-    ok = necto_log:configure(),
+    ok = necto_core_log:configure(),
     ok = necto_alarm_log:replay(record(), fun necto_alarm_log:stdout/1).
 
 receive_probe(Port, Acc) ->

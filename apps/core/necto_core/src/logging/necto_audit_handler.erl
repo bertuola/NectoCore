@@ -105,7 +105,7 @@ log(#{msg := {report, #{event := Name, details := Fields} = Report}}, _) when
     (Name =:= <<"audit.intent">> orelse Name =:= <<"audit.outcome">> orelse
         Name =:= <<"audit.reconciled">>)
 ->
-    case necto_log:is_normalized(Report) of
+    case necto_core_log:is_normalized(Report) of
         true ->
             case write(Name, Fields, erlang:monotonic_time(millisecond) + 5000) of
                 ok -> ok;
@@ -394,7 +394,7 @@ budget(_) ->
     {error, invalid_request}.
 
 report_failure() ->
-    necto_log:emit(<<"management.request">>, #{
+    necto_core_log:emit(<<"management.request">>, #{
         actor_id => null,
         actor_role => null,
         operation => unknown_operation,

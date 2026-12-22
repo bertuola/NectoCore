@@ -2,7 +2,7 @@ defmodule OpenDSC.Management.CaptureResourcesTest.LiveProvider do
   alias OpenDSC.Management.TestServices.Provider
 
   def authenticate(token), do: Provider.authenticate(token)
-  def emit_event(name, fields), do: :necto_log.emit(name, fields)
+  def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
   def execute_audit(context, effect, timeout),
     do: :necto_audit.execute(context, effect, timeout)

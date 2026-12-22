@@ -134,7 +134,7 @@ claim_new(Key, Now, Count, State) ->
         none ->
             {reply, store_full, State#{count := Count}};
         {ok, _EvictedKey} ->
-            necto_log:emit(<<"backend.duplicate.evicted">>, #{reason => capacity_eviction}),
+            necto_core_log:emit(<<"backend.duplicate.evicted">>, #{reason => capacity_eviction}),
             Token = make_ref(),
             ok = necto_state_store:put(Key, #{
                 status => in_flight,

@@ -73,7 +73,7 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
     CaptureId = binary:copy(<<"a">>, 32),
     TraceId = binary:copy(<<"b">>, 32),
     SpanId = binary:copy(<<"c">>, 16),
-    Started = necto_log:event(<<"capture.started">>, #{
+    Started = necto_core_log:event(<<"capture.started">>, #{
         capture_id => CaptureId,
         peer_id => <<"configured-peer">>,
         masking_mode => masked,
@@ -104,7 +104,7 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
                 lists:sort(Expected),
                 lists:sort([Field || {Field, _} <- maps:get(fields, Definition)])
             ),
-            Event = necto_log:event(Name, Fields),
+            Event = necto_core_log:event(Name, Fields),
             ?assertEqual(
                 nomatch,
                 binary:match(term_to_binary(Event), Secret)
@@ -123,7 +123,7 @@ capture_events_and_trace_correlation_are_allowlisted_test() ->
             }
         ]
     ),
-    Invalid = necto_log:event(<<"capture.started">>, #{
+    Invalid = necto_core_log:event(<<"capture.started">>, #{
         capture_id => CaptureId,
         trace_id => binary:copy(<<"A">>, 32),
         span_id => <<0:128>>,
@@ -142,7 +142,7 @@ event_preservation_and_privacy_test() ->
         lists:foreach(
             fun(Definition) ->
                 Name = maps:get(name, Definition),
-                ok = necto_log:emit(
+                ok = necto_core_log:emit(
                     Name,
                     #{reason => tested, packet => Secret, session_id => Secret}
                 ),
@@ -163,7 +163,7 @@ event_preservation_and_privacy_test() ->
 
 backend_event_privacy_test() ->
     Secret = <<"synthetic-backend-subscriber-secret">>,
-    Event = necto_log:event(<<"backend.failed">>, #{
+    Event = necto_core_log:event(<<"backend.failed">>, #{
         backend_id => <<"test-hss">>,
         application_id => 16777251,
         reason => backend_crashed,
@@ -192,7 +192,7 @@ management_event_fields_and_privacy_test() ->
     lists:foreach(
         fun(Name) ->
             {ok, _} = necto_log_events_compat:lookup(Name),
-            Event = necto_log:event(Name, Fields#{
+            Event = necto_core_log:event(Name, Fields#{
                 token => Secret,
                 token_digest => Secret,
                 key => Secret,
@@ -226,7 +226,7 @@ management_fields_do_not_bleed_into_other_events_test() ->
     ]),
     lists:foreach(
         fun(Name) ->
-            Event = necto_log:event(Name, Fields),
+            Event = necto_core_log:event(Name, Fields),
             ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret))
         end,
         [<<"backend.failed">>, <<"diameter.integration.error">>, <<"unknown.synthetic">>]
@@ -234,15 +234,15 @@ management_fields_do_not_bleed_into_other_events_test() ->
 
 unknown_event_and_malformed_correlation_baseline_test() ->
     Secret = <<"synthetic-correlation-secret">>,
-    Event = necto_log:event(<<"unknown.synthetic">>, #{
+    Event = necto_core_log:event(<<"unknown.synthetic">>, #{
         trace_id => Secret,
         span_id => Secret,
         operation => Secret,
         payload => Secret
     }),
     ?assertEqual(<<"unknown.synthetic">>, maps:get(event, Event)),
-    ?assertEqual(info, necto_log:level(<<"unknown.synthetic">>, #{})),
-    ?assertEqual(warning, necto_log:level(<<"diameter.peer.watchdog">>, #{new_state => down})),
+    ?assertEqual(info, necto_core_log:level(<<"unknown.synthetic">>, #{})),
+    ?assertEqual(warning, necto_core_log:level(<<"diameter.peer.watchdog">>, #{new_state => down})),
     ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)).
 
 sealed_table_builder_legacy_owners_test() ->
@@ -253,26 +253,26 @@ sealed_table_builder_legacy_owners_test() ->
         ignored => #{events => [invalid]}
     }},
     ?assertMatch({ok, #{owners := #{platform := [], diameter := []}}},
-        necto_log:build_table(Empty)),
+        necto_core_log:build_table(Empty)),
     OnlyPlatform = Empty#{owners := #{platform => #{events => [Provider]}}},
-    ?assertEqual({error, {missing_owner, diameter}}, necto_log:build_table(OnlyPlatform)),
-    ?assertEqual({error, unsealed_catalogue}, necto_log:build_table(#{})),
+    ?assertEqual({error, {missing_owner, diameter}}, necto_core_log:build_table(OnlyPlatform)),
+    ?assertEqual({error, unsealed_catalogue}, necto_core_log:build_table(#{})),
     Invalid = Empty#{owners := #{
         platform => #{events => [Provider#{fields := invalid}]},
         diameter => #{events => []}
     }},
     ?assertEqual(
-        {error, {invalid_event_contribution, platform}}, necto_log:build_table(Invalid)
+        {error, {invalid_event_contribution, platform}}, necto_core_log:build_table(Invalid)
     ).
 
 management_identifier_bounds_test() ->
     lists:foreach(
         fun({Field, Valid, Invalid}) ->
-            Event = necto_log:event(<<"audit.intent">>, #{Field => Valid}),
+            Event = necto_core_log:event(<<"audit.intent">>, #{Field => Valid}),
             ?assertEqual(Valid, maps:get(Field, maps:get(details, Event))),
             lists:foreach(
                 fun(Value) ->
-                    Rejected = necto_log:event(<<"audit.intent">>, #{Field => Value}),
+                    Rejected = necto_core_log:event(<<"audit.intent">>, #{Field => Value}),
                     ?assertEqual(#{}, maps:get(details, Rejected))
                 end,
                 Invalid
@@ -306,7 +306,7 @@ management_malformed_fields_test_() ->
                         4 -> [Secret]
                     end,
                 Input = maps:from_list([{Field, Bad} || Field <- Fields]),
-                Event = necto_log:event(<<"audit.intent">>, Input),
+                Event = necto_core_log:event(<<"audit.intent">>, Input),
                 ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
                 ?assertEqual(#{}, maps:get(details, Event)),
                 ?assertEqual(null, maps:get(category, maps:get(reason, Event)))
@@ -329,7 +329,7 @@ screening_event_privacy_and_fields_test() ->
     lists:foreach(
         fun({Name, Fields, Expected}) ->
             {ok, _} = necto_log_events_compat:lookup(Name),
-            Event = necto_log:event(Name, Fields#{
+            Event = necto_core_log:event(Name, Fields#{
                 packet => Secret,
                 payload => Secret,
                 session_id => Secret,
@@ -386,14 +386,14 @@ screening_event_privacy_and_fields_test() ->
         ]
     ),
     ?assertEqual(debug, necto_log_events_compat:level(<<"diameter.policy.modified">>, #{})),
-    Invalid = necto_log:event(<<"diameter.validation.failed">>, #{
+    Invalid = necto_core_log:event(<<"diameter.validation.failed">>, #{
         validation_stage => Secret, avp_code => Secret, avp_vendor_id => -1, result_code => Secret
     }),
     ?assertEqual(nomatch, binary:match(term_to_binary(Invalid), Secret)),
     ?assertEqual(#{}, maps:get(details, Invalid)),
     lists:foreach(
         fun({Name, Fields}) ->
-            Event = necto_log:event(Name, Fields),
+            Event = necto_core_log:event(Name, Fields),
             ?assertEqual(nomatch, binary:match(term_to_binary(Event), Secret)),
             ?assertEqual(#{}, maps:get(details, Event))
         end,
@@ -417,7 +417,7 @@ sctp_parameter_event_contract_test() ->
                 lists:sort(maps:keys(Fields)),
                 lists:sort([Key || {Key, _} <- maps:get(fields, Definition)])
             ),
-            Event = necto_log:event(Name, Fields),
+            Event = necto_core_log:event(Name, Fields),
             ?assertEqual(Fields, maps:get(details, Event))
         end,
         [<<"diameter.sctp.association_up">>, <<"diameter.sctp.parameters_inconsistent">>]
@@ -431,7 +431,7 @@ configuration_event_fields_and_outcomes_test() ->
                 {ok, Definition} = necto_log_events_compat:lookup(Name),
                 Defined = [Field || {Field, _} <- maps:get(fields, Definition)],
                 ?assertEqual([], maps:keys(Fields) -- Defined),
-                ok = necto_log:emit(Name, Fields),
+                ok = necto_core_log:emit(Name, Fields),
                 {Event, _} = receive_log_event(Name),
                 maps:foreach(
                     fun(Field, Value) ->
@@ -444,7 +444,7 @@ configuration_event_fields_and_outcomes_test() ->
         ),
         lists:foreach(
             fun(Outcome) ->
-                ok = necto_log:emit(<<"config.apply_failed">>, #{
+                ok = necto_core_log:emit(<<"config.apply_failed">>, #{
                     version => 2,
                     phase => warm,
                     reason => transport_start_failed,
@@ -465,7 +465,7 @@ configuration_events_retain_only_valid_local_identities_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                ok = necto_log:emit(Name, Fields#{
+                ok = necto_core_log:emit(Name, Fields#{
                     origin_host => <<"dra.example.net">>, origin_realm => <<"example.net">>
                 }),
                 {Event, _} = receive_log_event(Name),
@@ -473,7 +473,7 @@ configuration_events_retain_only_valid_local_identities_test() ->
                 ?assertEqual(<<"example.net">>, event_field(origin_realm, Event)),
                 lists:foreach(
                     fun(Invalid) ->
-                        ok = necto_log:emit(Name, Fields#{
+                        ok = necto_core_log:emit(Name, Fields#{
                             origin_host => Invalid, origin_realm => Invalid
                         }),
                         {Rejected, _} = receive_log_event(Name),
@@ -561,7 +561,7 @@ lifecycle_event_values_are_bounded_test() ->
     with_capture(fun() ->
         lists:foreach(
             fun({Name, Fields}) ->
-                ok = necto_log:emit(Name, Fields),
+                ok = necto_core_log:emit(Name, Fields),
                 {Event, _Bytes} = receive_log_event(Name),
                 maps:foreach(
                     fun(Field, Value) ->
@@ -573,13 +573,13 @@ lifecycle_event_values_are_bounded_test() ->
             Cases
         ),
         Marker = <<"unbounded-lifecycle-value-secret-payload">>,
-        ok = necto_log:emit(<<"node.starting">>, #{phase => Marker, outcome => Marker}),
+        ok = necto_core_log:emit(<<"node.starting">>, #{phase => Marker, outcome => Marker}),
         {Event, Bytes} = receive_log_event(<<"node.starting">>),
         ?assertEqual(nomatch, binary:match(Bytes, Marker)),
         Details = maps:get(<<"details">>, Event),
         ?assertEqual(false, maps:is_key(<<"phase">>, Details)),
         ?assertEqual(false, maps:is_key(<<"outcome">>, Details)),
-        ok = necto_log:emit(<<"node.drain_completed">>, #{
+        ok = necto_core_log:emit(<<"node.drain_completed">>, #{
             phase => complete,
             outcome => unexpected
         }),
@@ -590,7 +590,7 @@ lifecycle_event_values_are_bounded_test() ->
             false,
             maps:is_key(<<"outcome">>, maps:get(<<"details">>, DrainEvent))
         ),
-        ok = necto_log:emit(<<"node.peer_disconnect_sent">>, #{
+        ok = necto_core_log:emit(<<"node.peer_disconnect_sent">>, #{
             phase => disconnecting,
             outcome => sent,
             disconnect_cause => 3
@@ -622,7 +622,7 @@ configuration_events_reject_unbounded_fields_test() ->
             fun({Name, Fields}) ->
                 lists:foreach(
                     fun(Probe) ->
-                        ok = necto_log:emit(Name, maps:merge(Fields, Probe)),
+                        ok = necto_core_log:emit(Name, maps:merge(Fields, Probe)),
                         {_Event, Bytes} = receive_log_event(Name),
                         ?assertEqual(nomatch, binary:match(Bytes, Marker), {Name, maps:keys(Probe)})
                     end,

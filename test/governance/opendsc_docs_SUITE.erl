@@ -520,10 +520,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.origin_host">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
+                    <<"necto_core_log reads origin_host from an event context map; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.origin_host">>,
@@ -541,10 +541,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.origin_realm">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
+                    <<"necto_core_log reads origin_realm from an event context map; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.origin_realm">>,
@@ -660,10 +660,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"global.vendor_id">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads vendor_id from event context; it does not read bootstrap configuration.">>
+                    <<"necto_core_log reads vendor_id from event context; it does not read bootstrap configuration.">>
             },
             #{
                 parameter => <<"global.vendor_id">>,
@@ -681,17 +681,17 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].diameter_host">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                    <<"necto_core_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].diameter_realm">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
+                    <<"necto_core_log reads exchanged/configured identity fields from event context, not peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].diameter_realm">>,
@@ -723,10 +723,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].peer_id">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads peer_id from event context; it does not read startup route configuration.">>
+                    <<"necto_core_log reads peer_id from event context; it does not read startup route configuration.">>
             },
             #{
                 parameter => <<"routes[].peer_id">>,
@@ -744,10 +744,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].direction">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads direction from event context; it does not read peer-file configuration.">>
+                    <<"necto_core_log reads direction from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].enabled">>,
@@ -772,17 +772,17 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].local_address">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads local_address from event context; it does not read peer-file configuration.">>
+                    <<"necto_core_log reads local_address from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"peers[].local_port">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads local_port from event context; it does not read peer-file configuration.">>
+                    <<"necto_core_log reads local_port from event context; it does not read peer-file configuration.">>
             },
             #{
                 parameter => <<"global.vendor_id">>,
@@ -800,10 +800,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"routes[].application_id">>,
-                module => necto_log,
+                module => necto_core_log,
                 classification => context_key_collision,
                 evidence =>
-                    <<"necto_log reads application_id from event context, not route configuration.">>
+                    <<"necto_core_log reads application_id from event context, not route configuration.">>
             },
             #{
                 parameter => <<"routes[].action">>,

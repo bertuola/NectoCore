@@ -1,5 +1,5 @@
 {application, necto_log, [
-    {description, "NectoCore structured event logging"},
+    {description, "Reusable structured event logging"},
     {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
     {applications, [kernel, stdlib]},

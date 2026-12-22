@@ -21,7 +21,7 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
     def execute_audit(context, effect, timeout),
       do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :necto_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def start_capture(_peer_id, _owner_id, _mode, _duration_ms),
       do: {:error, :unsupported}

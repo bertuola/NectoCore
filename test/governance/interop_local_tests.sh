@@ -63,10 +63,10 @@ case "$*" in
                 shift
             done
             ERL_CRASH_DUMP=/dev/null erl -noshell -pa "$INTEROP_TEST_EBIN" -eval "
-                ok = necto_log:configure(),
+                ok = necto_core_log:configure(),
                 $prelude
                 lists:foreach(fun(Name) ->
-                    true = logger:allow(necto_log_events_compat:level(Name, #{}), necto_log)
+                    true = logger:allow(necto_log_events_compat:level(Name, #{}), necto_core_log)
                 end, [<<\"diameter.routing.selected\">>, <<\"diameter.routing.forwarded\">>]),
                 halt().
             "

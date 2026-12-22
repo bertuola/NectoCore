@@ -45,7 +45,7 @@ defmodule OpenDSC.Management.TracingTest do
   test "structured logs include safe active trace and span identifiers" do
     event =
       :necto_trace.with_span("opendsc.request", %{"stage" => :request}, fn _span ->
-        :necto_log.event("diameter.routing.selected", %{
+        :necto_core_log.event("diameter.routing.selected", %{
           imsi: "001010123456789",
           session_id: "raw-session",
           payload: "subscriber-payload"
@@ -64,7 +64,7 @@ defmodule OpenDSC.Management.TracingTest do
     secret = "collector-secret-" <> String.duplicate("x", 256)
 
     event =
-      :necto_log.event("diameter.integration.error", %{
+      :necto_core_log.event("diameter.integration.error", %{
         reason: :configuration_unavailable,
         endpoint: secret
       })

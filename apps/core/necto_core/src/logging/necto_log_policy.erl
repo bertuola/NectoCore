@@ -1,7 +1,7 @@
 -module(necto_log_policy).
 -moduledoc """
 OpenDSC-specific validation, sensitivity and masking policy for structured events.
-The `necto_log` compatibility facade retains normalization and safety-filter
+The `necto_core_log` compatibility facade retains normalization and safety-filter
 ownership. This policy supplies identity, trace context and field rules to the
 generic logging mechanisms.
 
@@ -13,7 +13,7 @@ This module reads no configuration.
     details/1, event_fields/2, policy_level/3, safe_value/1, process_field/2, context/2, identity/0
 ]).
 -behaviour(necto_log_event).
--import(necto_log, [common_fields/0]).
+-import(necto_core_log, [common_fields/0]).
 
 -doc "Apply OpenDSC's trusted field policy after the shared allowlist. Introduced in 1.0.0.".
 -spec process_field(atom(), term()) -> {ok, term()} | drop.
@@ -24,7 +24,7 @@ process_field(_, Value) -> {ok, Value}.
 context(Name, Fields) ->
     Registered = necto_log_event:filter(
         maps:merge(Fields, necto_trace:current_ids()),
-        necto_log:allowed_fields(),
+        necto_core_log:allowed_fields(),
         ?MODULE
     ),
     event_fields(Name, Registered).
@@ -97,7 +97,7 @@ details(Allowed) ->
         {Field, sanitize_detail(Field, Value, Allowed)}
      || {Field, Value} <- maps:to_list(Allowed),
         not lists:member(Field, Fixed),
-        not lists:member(necto_log:sensitivity(Field), [never_log])
+        not lists:member(necto_core_log:sensitivity(Field), [never_log])
     ]).
 
 sanitize_detail(imsi, Value, Allowed) ->
@@ -113,7 +113,7 @@ sanitize_detail(changes, Value, _) ->
 sanitize_detail(reasons, Value, _) ->
     safe_reasons(Value);
 sanitize_detail(Field, Value, _) ->
-    safe_value(Value, necto_log:sensitivity(Field)).
+    safe_value(Value, necto_core_log:sensitivity(Field)).
 
 configuration_event_fields(Name, Fields) when
     Name =:= <<"config.applied">>;

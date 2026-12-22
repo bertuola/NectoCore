@@ -651,7 +651,7 @@ doic_report_event(Owner, Context, Outcome, Reason) ->
     end.
 
 doic_boundary_error(Reason) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
 
 doic_boundary_error(Reason, Owner, Context) ->
     Fields =
@@ -660,11 +660,11 @@ doic_boundary_error(Reason, Owner, Context) ->
                 selected := {Owner, PeerId},
                 doic_peer_context := {Owner, PeerId, PeerContext}
             } when is_map(PeerContext) ->
-                maps:with([transport_protocol | necto_log:common_fields()], PeerContext);
+                maps:with([transport_protocol | necto_core_log:common_fields()], PeerContext);
             _ ->
                 #{}
         end,
-    necto_log:emit(<<"diameter.integration.error">>, Fields#{reason => Reason}).
+    necto_core_log:emit(<<"diameter.integration.error">>, Fields#{reason => Reason}).
 
 -doc "Return a call failure to the ingress adapter. Introduced in 0.1.0. Unreleased F3 addition.".
 handle_error(Reason, _, _, _, _) -> {error, Reason}.
@@ -767,7 +767,7 @@ bounded_topology_reason(_) -> resolution_failed.
 
 report_topology_failure(Packet, Owner, Reason) ->
     SafeReason = bounded_topology_reason(Reason),
-    _ = necto_log:emit(<<"topology.pseudonym_unresolvable">>, #{
+    _ = necto_core_log:emit(<<"topology.pseudonym_unresolvable">>, #{
         partner_id => partner_id(Owner),
         application_id => packet_application_id(Packet),
         avp_category => host_identity,
@@ -868,7 +868,7 @@ handle_routed_request(
                             ok = opendsc_lifecycle:complete_request(RequestRef, error),
                             request_answer(Packet, Caps, 3002, Owner);
                         {error, _Reason} ->
-                            necto_log:emit(<<"diameter.integration.error">>, #{
+                            necto_core_log:emit(<<"diameter.integration.error">>, #{
                                 reason => shutdown_failed
                             }),
                             request_answer(Packet, Caps, 3002, Owner)
@@ -2092,7 +2092,7 @@ record_backend_health_failure(Backend, Failure) ->
         ok ->
             ok;
         {error, Reason} ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => alarm_transition_failed
             }),
             _ = Reason,
@@ -2100,7 +2100,7 @@ record_backend_health_failure(Backend, Failure) ->
     end.
 
 emit_backend_event(Backend, Name, Fields) ->
-    necto_log:emit(Name, Fields#{backend_id => maps:get(id, Backend)}).
+    necto_core_log:emit(Name, Fields#{backend_id => maps:get(id, Backend)}).
 
 result_class({answer, _}) ->
     complete_answer;
@@ -3215,7 +3215,7 @@ registry_capture_peer_id(Owner) ->
         _ -> undefined
     catch
         exit:_Reason ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => capture_peer_lookup_failed
             }),
             undefined

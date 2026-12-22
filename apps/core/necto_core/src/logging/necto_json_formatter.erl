@@ -15,7 +15,7 @@ format(#{level := Level, msg := Msg, meta := Meta}, _) ->
 normalized_event({report, #{'$opendsc_normalized' := _} = Event}, Meta) when
     is_map(Event)
 ->
-    case necto_log:is_normalized(Event) of
+    case necto_core_log:is_normalized(Event) of
         true -> maps:remove('$opendsc_normalized', Event);
         false -> runtime_event(Meta)
     end;
@@ -39,7 +39,7 @@ runtime_event(Meta) ->
     registered_event(Name, #{}).
 
 registered_event(Name, Fields) ->
-    try necto_log:event(Name, Fields) of
+    try necto_core_log:event(Name, Fields) of
         Event -> Event
     catch
         error:catalogue_not_registered ->

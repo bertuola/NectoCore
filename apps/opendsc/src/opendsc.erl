@@ -46,9 +46,11 @@ start() ->
         {ok, _} ->
             await_dispatch_ready(erlang:monotonic_time(millisecond) + 30000);
         {error, Reason} ->
-            case necto_log:registered() of
+            case necto_core_log:registered() of
                 true ->
-                    necto_log:emit(<<"diameter.integration.error">>, #{reason => startup_failed});
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{
+                        reason => startup_failed
+                    });
                 false ->
                     ok
             end,
@@ -83,7 +85,7 @@ wait_for_dispatch(Deadline) ->
             timer:sleep(min(10, Remaining)),
             await_dispatch_ready(Deadline);
         _ ->
-            necto_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             }),
             {error, startup_confirmation_timeout}
@@ -107,7 +109,9 @@ stop_application() ->
         {error, {not_started, opendsc}} ->
             ok;
         {error, _} = Error ->
-            necto_log:emit(<<"diameter.integration.error">>, #{reason => application_stop_failed}),
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
+                reason => application_stop_failed
+            }),
             Error;
         ok ->
             ok
@@ -485,7 +489,7 @@ service_request(
                         Service, LocalIdentity, Application, Dictionary, Packet, Timeout
                     ),
                     emit_outbound_answer_metrics(Result, MetricDimensions, RequestStarted),
-                    necto_log:emit(<<"backend.request.sent">>, #{
+                    necto_core_log:emit(<<"backend.request.sent">>, #{
                         backend_id => maps:get(id, Backend),
                         application_id => ApplicationId,
                         command_code => Code,

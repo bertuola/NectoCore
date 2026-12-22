@@ -71,7 +71,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       do: {:ok, %{user_id: "operator", token_id: "operator-token", role: :operator}}
 
     def authenticate(_), do: {:error, :authentication_failed}
-    def emit_event(name, fields), do: :necto_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def peers do
       Agent.get(__MODULE__, fn state ->

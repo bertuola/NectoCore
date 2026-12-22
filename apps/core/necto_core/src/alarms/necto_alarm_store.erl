@@ -586,7 +586,7 @@ environment_apply(Key, {error, Reason}, State) when
     Reason =:= output_too_large;
     Reason =:= invalid_threshold
 ->
-    necto_log:emit(<<"diameter.integration.error">>, #{
+    necto_core_log:emit(<<"diameter.integration.error">>, #{
         reason => alarm_environment_sample_failed, reason_detail => Reason
     }),
     environment_schedule(Key, State);
@@ -1191,10 +1191,10 @@ severity_rank(critical) -> 4.
 
 timestamp() -> erlang:system_time(microsecond).
 integration_error(Reason) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => Reason}).
 
 history_start_error(history_writer_busy) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{
+    necto_core_log:emit(<<"diameter.integration.error">>, #{
         reason => alarm_history_unavailable,
         reason_detail => history_writer_busy
     });

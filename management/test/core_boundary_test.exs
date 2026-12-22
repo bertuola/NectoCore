@@ -36,7 +36,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc_config", "command"},
                        {"opendsc_config", "management_status"},
                        {"necto_audit_sup", "activate"},
-                       {"necto_log", "emit"},
+                       {"necto_core_log", "emit"},
                        {"necto_audit", "execute"},
                        {"necto_audit", "timeout"},
                        {"necto_audit", "history"}

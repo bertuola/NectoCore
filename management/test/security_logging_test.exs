@@ -34,7 +34,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
     def execute_audit(context, effect, timeout),
       do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :necto_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
   end
 
   setup context do
@@ -51,7 +51,7 @@ defmodule OpenDSC.Management.SecurityLoggingTest do
            %{
              write: fn name, fields, _ ->
                send(caller, {:journal, name, fields})
-               :necto_log.emit(name, fields)
+               :necto_core_log.emit(name, fields)
 
                if fail_outcome and name == "audit.outcome",
                  do: {:error, :synthetic_journal_failure},

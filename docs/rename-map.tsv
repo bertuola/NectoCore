@@ -60,7 +60,7 @@ opendsc_audit_reader	necto_audit_reader
 opendsc_audit_sup	necto_audit_sup
 opendsc_audit_sync	necto_audit_sync
 opendsc_json_formatter	necto_json_formatter
-opendsc_log	necto_log
+opendsc_log	necto_core_log
 opendsc_log_events	necto_log_events_compat
 opendsc_log_policy	necto_log_policy
 opendsc_metrics	necto_metrics
@@ -69,7 +69,7 @@ opendsc_trace	necto_trace
 opendsc_trace_exporter	necto_trace_exporter
 "apps", "opendsc", "src", "alarms", "opendsc_alarm_defs.erl"	"apps", "core", "necto_core", "src", "alarms", "necto_alarm_defs_compat.erl"
 apps/opendsc/src/alarms/opendsc_alarm_defs.erl	apps/core/necto_core/src/alarms/necto_alarm_defs_compat.erl
-apps/opendsc/src/logging/opendsc_log.erl	apps/core/necto_core/src/logging/necto_log.erl
+apps/opendsc/src/logging/opendsc_log.erl	apps/core/necto_core/src/logging/necto_core_log.erl
 apps/opendsc/src/logging/opendsc_log_events.erl	apps/core/necto_core/src/logging/necto_log_events_compat.erl
 BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),	BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
 "-pa", BeamDir, "-pa", Ebin	"-pa", BeamDir, "-pa", CoreEbin, "-pa", Ebin

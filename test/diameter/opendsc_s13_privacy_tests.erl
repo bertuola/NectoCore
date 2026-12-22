@@ -85,7 +85,7 @@ diagnostic_fields_do_not_accept_s13_identity_markers_test() ->
         #{peer_id => <<"mme">>, application => <<"s13">>, command => <<"ecr">>},
         SafeDimensions
     ),
-    Event = necto_log:event(<<"diameter.validation.failed">>, #{
+    Event = necto_core_log:event(<<"diameter.validation.failed">>, #{
         validation_stage => request,
         avp_code => 1402,
         avp_vendor_id => 10415,

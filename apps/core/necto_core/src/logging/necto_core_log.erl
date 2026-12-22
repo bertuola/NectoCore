@@ -1,4 +1,4 @@
--module(necto_log).
+-module(necto_core_log).
 -moduledoc <<
     "Allowlisted structured events shared by all OpenDSC components.\n\n",
     "## Configuration\n\n",
@@ -202,10 +202,10 @@ ensure_safety_filter() ->
                     logger:add_handler_filter(
                         default,
                         opendsc_safety,
-                        {fun necto_log:safety_filter/2, undefined}
+                        {fun necto_core_log:safety_filter/2, undefined}
                     );
                 {opendsc_safety, {Filter, _}} ->
-                    case Filter =:= fun necto_log:safety_filter/2 of
+                    case Filter =:= fun necto_core_log:safety_filter/2 of
                         true -> ok;
                         false -> {error, conflicting_safety_filter}
                     end

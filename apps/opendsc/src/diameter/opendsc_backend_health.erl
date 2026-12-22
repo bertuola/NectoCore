@@ -262,5 +262,5 @@ schedule_tick() ->
     ok.
 
 log_transition_error(_Reason) ->
-    necto_log:emit(<<"diameter.integration.error">>, #{reason => alarm_transition_failed}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => alarm_transition_failed}),
     ok.

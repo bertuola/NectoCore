@@ -23,7 +23,7 @@ ct_cleanup(State) ->
     cleanup(State).
 
 setup(Module) ->
-    Previous = necto_log:registered_snapshot(),
+    Previous = necto_core_log:registered_snapshot(),
     Environments = [{App, application:get_all_env(App)} || App <- [opendsc, opendsc_diameter]],
     Apps =
         try
@@ -42,8 +42,8 @@ setup(Module) ->
         ),
         {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(S2),
-        {ok, Events} = necto_log:build_table(Stage),
-        ok = necto_log:publish_table(Stage, Events),
+        {ok, Events} = necto_core_log:build_table(Stage),
+        ok = necto_core_log:publish_table(Stage, Events),
         configure_probe_path(Module, Flags),
         #{snapshot => Previous, applications => Apps, flags => Flags, environments => Environments}
     catch
@@ -123,9 +123,9 @@ cleanup(#{
 }) ->
     case Snapshot of
         {ok, #{staging := Staging, events := Events}} ->
-            ok = necto_log:publish_table(Staging, Events);
+            ok = necto_core_log:publish_table(Staging, Events);
         {error, not_registered} ->
-            ok = necto_log:clear_table()
+            ok = necto_core_log:clear_table()
     end,
     case Flags of
         false -> true = os:unsetenv("ERL_AFLAGS");

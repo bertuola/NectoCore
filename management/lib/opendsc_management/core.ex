@@ -319,7 +319,7 @@ defmodule OpenDSC.Management.Core.Erlang do
   end
 
   @doc "Emit a registered operational event through the shared core logging pipeline."
-  def emit_event(name, fields), do: :necto_log.emit(name, fields)
+  def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
   @doc "Preserve the documented native audit transaction result, including explicit uncertainty."
   def execute_audit(context, effect, timeout),
