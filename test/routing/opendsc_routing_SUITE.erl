@@ -225,7 +225,7 @@ start_f5_test_runtime(Root) ->
     Socket = filename:join(Root, ".opendsc-disk-sample.sock"),
     Runtime = #{root => Root, history => History, lock => Lock, unit => Unit, socket => Socket},
     try
-        BeamDir = code:lib_dir(necto_core, ebin),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "

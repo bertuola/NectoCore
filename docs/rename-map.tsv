@@ -72,7 +72,7 @@ opendsc_trace_exporter	necto_trace_exporter
 apps/opendsc/src/alarms/opendsc_alarm_defs.erl	apps/core/necto_core/src/alarms/necto_alarm_defs_compat.erl
 apps/opendsc/src/logging/opendsc_log.erl	apps/core/necto_core/src/logging/necto_log.erl
 apps/opendsc/src/logging/opendsc_log_events.erl	apps/core/necto_core/src/logging/necto_log_events_compat.erl
-BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),	BeamDir = filename:join(code:lib_dir(opendsc), "ebin"), CoreEbin = code:lib_dir(necto_core, ebin),
+BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),	BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
 "-pa", BeamDir, "-pa", Ebin	"-pa", BeamDir, "-pa", CoreEbin, "-pa", Ebin
-filename:dirname(code:which(opendsc_alarm_disk_service))	code:lib_dir(necto_core, ebin)
+filename:dirname(code:which(opendsc_alarm_disk_service))	filename:join(code:lib_dir(necto_core), "ebin")
 "-pa", BeamDir, "-eval", Eval	"-pa", BeamDir, "-pa", CoreEbin, "-eval", Eval

@@ -121,7 +121,7 @@ supervisor_rejects_project_history() ->
     ok = file:write_file(AppFile, <<"{application, opendsc, [{vsn, \"1\"}]}.\n">>),
     try
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"), CoreEbin = code:lib_dir(necto_core, ebin),
+        BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
         Eval =
             "C=#{alarm_history_limit=>10,alarm_history_disk_limit=>10,"
             "alarm_history_path=>os:getenv(\"F5_TEST_HISTORY\"),"
