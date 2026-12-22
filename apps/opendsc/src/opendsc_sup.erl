@@ -31,9 +31,9 @@ init_for_platform(Platform, {Bootstrap, Store}) ->
     CoreChildren = [
         #{
             id => lifecycle,
-            start => {opendsc_lifecycle, start_link, [Bootstrap]}
+            start => {necto_lifecycle, start_link, [Bootstrap]}
         },
-        #{id => config_guard, start => {opendsc_config_guard, start_link, [Budget]}},
+        #{id => config_guard, start => {necto_config_guard, start_link, [Budget]}},
         #{
             id => config,
             start =>

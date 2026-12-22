@@ -504,19 +504,19 @@ offline_global_migration_reads_only_protected_token_files_test() ->
         Path = filename:join(maps:get(directory, Options), "migration.token"),
         Token = maps:get(token, Options),
         ok = write_private(Path, <<Token/binary, "\n">>),
-        ?assertEqual({ok, Token}, opendsc_config_credentials:read_token_file(Path)),
+        ?assertEqual({ok, Token}, necto_credentials:read_token_file(Path)),
         ok = file:change_mode(Path, 8#644),
         ?assertEqual(
-            {error, invalid_credentials}, opendsc_config_credentials:read_token_file(Path)
+            {error, invalid_credentials}, necto_credentials:read_token_file(Path)
         ),
         ok = file:change_mode(Path, 8#600),
         Link = Path ++ ".link",
         ok = file:make_symlink(Path, Link),
         ?assertEqual(
-            {error, invalid_credentials}, opendsc_config_credentials:read_token_file(Link)
+            {error, invalid_credentials}, necto_credentials:read_token_file(Link)
         ),
         ok = file:write_file(Path, <<Token/binary, "\n\n">>),
-        ?assertEqual({error, invalid_credentials}, opendsc_config_credentials:read_token_file(Path))
+        ?assertEqual({error, invalid_credentials}, necto_credentials:read_token_file(Path))
     end).
 
 offline_global_migration_rejects_duplicate_global_members_test() ->
@@ -576,10 +576,10 @@ with_global_migration(Fun) ->
     opendsc_config_test_support:with_fixture("/tmp", fun(#{directory := Directory} = Fixture) ->
         Release = code:lib_dir(opendsc),
         Options0 = Fixture#{release_root => Release},
-        {ok, Users, #{token := Token}} = opendsc_config_credentials:mutate(
+        {ok, Users, #{token := Token}} = necto_credentials:mutate(
             {create_token, <<"migration-admin">>, administrator}, []
         ),
-        {ok, Authority, #{token := OperatorToken}} = opendsc_config_credentials:mutate(
+        {ok, Authority, #{token := OperatorToken}} = necto_credentials:mutate(
             {create_token, <<"migration-operator">>, operator}, Users
         ),
         {ok, Operational, _} = opendsc_config_schema:decode(
@@ -669,7 +669,7 @@ schema1_encrypted_restore_preserves_credential_authority_test() ->
         {ok, Operational, _} = opendsc_config_schema:decode(
             #{<<"schema_version">> => 1, <<"peers">> => []}, #{}
         ),
-        {ok, Users, #{token := Secret}} = opendsc_config_credentials:mutate(
+        {ok, Users, #{token := Secret}} = necto_credentials:mutate(
             {create_token, <<"admin">>, administrator}, []
         ),
         Authority = Operational#{management_users => Users},
@@ -707,7 +707,7 @@ schema1_encrypted_restore_preserves_credential_authority_test() ->
         ?assertEqual(Users, RestoredUsers),
         ?assertMatch(
             {ok, #{user_id := <<"admin">>, role := administrator}},
-            opendsc_config_credentials:authenticate(Secret, RestoredUsers)
+            necto_credentials:authenticate(Secret, RestoredUsers)
         )
     end).
 

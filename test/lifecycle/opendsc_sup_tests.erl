@@ -55,7 +55,7 @@ alarm_supervisor_child_is_platform_gated_test() ->
 lifecycle_receives_bootstrap_test() ->
     Config = (config())#{local_capacity_reference => 10},
     {ok, {_Flags, Children}} = opendsc_sup:init({Config, #{}}),
-    [#{start := {opendsc_lifecycle, start_link, [Config]}}] =
+    [#{start := {necto_lifecycle, start_link, [Config]}}] =
         [Child || #{id := lifecycle} = Child <- Children].
 
 runtime_supervisor_restarts_audit_and_service_together_test() ->

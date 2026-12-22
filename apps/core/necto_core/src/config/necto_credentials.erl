@@ -1,4 +1,4 @@
--module(opendsc_config_credentials).
+-module(necto_credentials).
 -moduledoc """
 Pure credential validation and transformations for the F10 authority.
 

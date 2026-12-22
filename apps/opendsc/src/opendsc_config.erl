@@ -103,6 +103,7 @@ to `opendsc_config_schema:schema/0`.
     rollback/2,
     rollback/3,
     bootstrap/1,
+    local_doic_bootstrap/1,
     prepare_bootstrap/2,
     alarm_history/2,
     open_audit_sequence/3,
@@ -459,13 +460,13 @@ inside each manager-owned operation. Failed/timed-out RPCs report `not_ready`
 without propagating bearer-bearing call contexts. Introduced in 0.1.0. F15 addition.
 """.
 -spec authenticate(term()) ->
-    {ok, opendsc_config_credentials:actor()} | {error, authentication_failed | not_ready}.
+    {ok, necto_credentials:actor()} | {error, authentication_failed | not_ready}.
 authenticate(Token) ->
     authenticate(Token, 5000).
 
 -doc "Verify a management bearer token against the active authority within the supplied positive millisecond budget. Introduced in 0.1.0.".
 -spec authenticate(term(), pos_integer()) ->
-    {ok, opendsc_config_credentials:actor()} | {error, authentication_failed | not_ready}.
+    {ok, necto_credentials:actor()} | {error, authentication_failed | not_ready}.
 authenticate(Token, Timeout) when is_integer(Timeout), Timeout > 0 ->
     try gen_server:call(?MODULE, {authenticate, Token}, Timeout) of
         Reply -> Reply
@@ -601,7 +602,7 @@ Issuance and rotation require synchronized audit before delivery over a
 protected channel; no raw token may enter logs, audit, exports or subsequent
 reads. Introduced in 0.1.0. F15 addition.
 """.
--spec update(term(), term(), opendsc_config_credentials:actor()) ->
+-spec update(term(), term(), necto_credentials:actor()) ->
     {ok, map()} | mutation_error() | {error, atom()}.
 update(ExpectedVersion, Operation, Actor) ->
     manager_call({update, ExpectedVersion, Operation, Actor}).
@@ -638,7 +639,7 @@ enabled administrator. Viewers and stale/revoked identities are denied before
 effects. Actorless rollback/2 and caller-supplied identities do not authorize
 mutations. Introduced in 0.1.0. F15 addition.
 """.
--spec rollback(term(), term(), opendsc_config_credentials:actor()) ->
+-spec rollback(term(), term(), necto_credentials:actor()) ->
     {ok, map()} | mutation_error() | {error, authorization_denied}.
 rollback(ExpectedVersion, TargetVersion, Actor) ->
     manager_call({rollback, ExpectedVersion, TargetVersion, Actor}).
@@ -857,13 +858,13 @@ init(Options) ->
     case manager_initial_state(Options) of
         {ok, State} ->
             VersionedState = State#{state_version => 6, offline_migration => none},
-            case {whereis(opendsc_config_guard), maps:get(require_guard, Options, false)} of
+            case {whereis(necto_config_guard), maps:get(require_guard, Options, false)} of
                 {undefined, false} ->
                     {ok, VersionedState};
                 {undefined, _} ->
                     {stop, guard_unavailable};
                 {Pid, _} when is_pid(Pid) ->
-                    case opendsc_config_guard:bind_authority(self()) of
+                    case necto_config_guard:bind_authority(self()) of
                         ok -> {ok, VersionedState#{guard_pid => Pid}};
                         {error, Reason} -> {stop, {guard_bind_failed, Reason}}
                     end
@@ -1105,13 +1106,13 @@ handle_manager_call(confirm_start, _From, #{confirmed := true} = State) ->
 handle_manager_call(confirm_start, _From, State) ->
     {reply, {error, not_committed}, State};
 handle_manager_call(prepare_stop, _From, State) ->
-    case whereis(opendsc_config_guard) of
+    case whereis(necto_config_guard) of
         undefined ->
             {reply, {error, guard_unavailable}, State};
         _ ->
-            case opendsc_config_guard:quiesce() of
+            case necto_config_guard:quiesce() of
                 ok ->
-                    case opendsc_config_guard:prepare_stop() of
+                    case necto_config_guard:prepare_stop() of
                         ok -> {reply, ok, State};
                         {error, Reason} -> {reply, {error, Reason}, State}
                     end;
@@ -1129,7 +1130,7 @@ handle_manager_call({apply, Expected, Document}, _From, State) ->
 handle_manager_call({authenticate, Token}, _From, State) ->
     Reply =
         case management_ready(State) of
-            true -> opendsc_config_credentials:authenticate(Token, management_authority(State));
+            true -> necto_credentials:authenticate(Token, management_authority(State));
             false -> {error, not_ready}
         end,
     {reply, Reply, State};
@@ -1178,7 +1179,7 @@ handle_manager_call(management_users, _From, State) ->
             true ->
                 {ok, #{
                     version => maps:get(version, maps:get(active_snapshot, State)),
-                    users => opendsc_config_credentials:view(management_authority(State))
+                    users => necto_credentials:view(management_authority(State))
                 }};
             false ->
                 {error, not_ready}
@@ -2423,7 +2424,7 @@ public_snapshot(#{operational := Operational} = Snapshot) ->
 guard_available(#{guard_pid := undefined}) ->
     ok;
 guard_available(#{guard_pid := Pid}) ->
-    case whereis(opendsc_config_guard) of
+    case whereis(necto_config_guard) of
         Pid -> ok;
         _ -> {error, guard_unavailable}
     end.
@@ -2433,7 +2434,7 @@ persistence_guard_available(#{guard_pid := undefined}) ->
 persistence_guard_available(State) ->
     case guard_available(State) of
         ok ->
-            try opendsc_config_guard:status() of
+            try necto_config_guard:status() of
                 #{fenced := false} -> guard_available(State);
                 _ -> {error, guard_unavailable}
             catch
@@ -2469,12 +2470,12 @@ guard_activate(Version, Persisted, State) ->
     guard_with_budget(
         State,
         opendsc_service:shutdown_budget(effective_bootstrap(State)),
-        fun() -> opendsc_config_guard:activate(Version, Persisted) end
+        fun() -> necto_config_guard:activate(Version, Persisted) end
     ).
 
 guard_with_budget(State, Budget, Action) ->
     guard_acknowledgement(State, fun() ->
-        case opendsc_config_guard:set_budget(Budget) of
+        case necto_config_guard:set_budget(Budget) of
             ok -> Action();
             {error, _} = Error -> Error
         end
@@ -2491,12 +2492,12 @@ guard_arm(ChangeId, Deadline, State) ->
 
 guard_arm(ChangeId, Deadline, Budget, State) ->
     guard_with_budget(State, Budget, fun() ->
-        case opendsc_config_guard:arm(ChangeId, Deadline) of
+        case necto_config_guard:arm(ChangeId, Deadline) of
             ok ->
                 ok;
             {error, _} = Error ->
                 case
-                    opendsc_config_guard:set_budget(
+                    necto_config_guard:set_budget(
                         opendsc_service:shutdown_budget(effective_bootstrap(State))
                     )
                 of
@@ -2507,7 +2508,7 @@ guard_arm(ChangeId, Deadline, Budget, State) ->
     end).
 
 guard_fail_closed(ChangeId, Reason, State) ->
-    case guard_action(State, fun() -> opendsc_config_guard:fail_closed(ChangeId, Reason) end) of
+    case guard_action(State, fun() -> necto_config_guard:fail_closed(ChangeId, Reason) end) of
         ok -> ok;
         {error, _} -> exit(guard_fail_closed_failed)
     end.
@@ -2539,7 +2540,7 @@ guard_complete(ChangeId, Version, Persisted, State) ->
     guard_with_budget(
         State,
         opendsc_service:shutdown_budget(effective_bootstrap(State)),
-        fun() -> opendsc_config_guard:complete(ChangeId, Version, Persisted) end
+        fun() -> necto_config_guard:complete(ChangeId, Version, Persisted) end
     ).
 
 settle_guard(ChangeId, Version, Persisted, Phase, State) ->
@@ -2561,7 +2562,7 @@ settle_guard(ChangeId, Version, Persisted, Phase, State) ->
     end.
 
 notify_guard_persisted(#{confirmed := true} = State, Version) ->
-    case guard_acknowledgement(State, fun() -> opendsc_config_guard:persisted(Version) end) of
+    case guard_acknowledgement(State, fun() -> necto_config_guard:persisted(Version) end) of
         ok ->
             State;
         {error, _} ->
@@ -2633,7 +2634,7 @@ consume_audit_permit(OperationId, Token, Request, Actor, State) ->
             case
                 {
                     Valid,
-                    opendsc_config_credentials:authenticate(Token, management_authority(State)),
+                    necto_credentials:authenticate(Token, management_authority(State)),
                     permit_request_matches(Request, Permit)
                 }
             of
@@ -2705,7 +2706,7 @@ execute_permitted_command(Permit, Request, Actor, State) ->
     Expected = maps:get(expected_version, Permit),
     case Request of
         {apply, Expected, Document} ->
-            case opendsc_config_credentials:actor(Actor, management_authority(State)) of
+            case necto_credentials:actor(Actor, management_authority(State)) of
                 {ok, #{role := administrator}} -> apply_change(Expected, Document, State);
                 _ -> {{error, authorization_denied}, State}
             end;
@@ -2733,7 +2734,7 @@ Build the allowlisted audit target and action for a typed command after the
 caller has authenticated. It grants no mutation authority.
 Introduced in 0.1.0.
 """.
--spec command_context(term(), opendsc_config_credentials:actor()) ->
+-spec command_context(term(), necto_credentials:actor()) ->
     {ok, map(), binary(), tuple()} | {error, invalid_request}.
 command_context({migrate_globals, Expected, Options}, Actor) when
     is_integer(Expected), Expected > 0, is_map(Options)
@@ -3089,7 +3090,7 @@ Execute the fixed typed-command manager operation with the audit owner's
 operation identifier. An active manager permit is still required.
 Introduced in 0.1.0.
 """.
--spec audit_effect(binary(), term(), opendsc_config_credentials:actor(), binary()) -> tuple().
+-spec audit_effect(binary(), term(), necto_credentials:actor(), binary()) -> tuple().
 audit_effect(Token, Request, Actor, OperationId) ->
     Reply = manager_call({command_effect, OperationId, Token, Request, Actor}),
     case Reply of
@@ -3127,7 +3128,7 @@ management_update(Expected, Operation, Actor, State) ->
         false ->
             {{error, not_ready}, State};
         true ->
-            case opendsc_config_credentials:actor(Actor, management_authority(State)) of
+            case necto_credentials:actor(Actor, management_authority(State)) of
                 {ok, #{role := administrator}} -> management_mutation(Expected, Operation, State);
                 _ -> {{error, authorization_denied}, State}
             end
@@ -3449,9 +3450,7 @@ management_candidate({set_peer_enabled, PeerId, Enabled}, Operational) when
 management_candidate({set_peer_enabled, _, _}, _Operational) ->
     {error, {peer, invalid_type}};
 management_candidate(Operation, Operational) ->
-    case
-        opendsc_config_credentials:mutate(Operation, maps:get(management_users, Operational, []))
-    of
+    case necto_credentials:mutate(Operation, maps:get(management_users, Operational, [])) of
         {ok, Users, Delivery} ->
             Candidate = Operational#{schema_version => 1, management_users => Users},
             {ok, json:decode(opendsc_config_store:canonical_operational(Candidate)), Delivery};
@@ -3947,7 +3946,7 @@ management_rollback(Expected, Target, Actor, State) ->
         false ->
             {{error, not_ready}, State};
         true ->
-            case opendsc_config_credentials:actor(Actor, management_authority(State)) of
+            case necto_credentials:actor(Actor, management_authority(State)) of
                 {ok, #{role := administrator}} -> rollback_change(Expected, Target, State);
                 {ok, #{role := operator}} -> operator_rollback(Expected, Target, State);
                 _ -> {{error, authorization_denied}, State}
@@ -3957,9 +3956,7 @@ management_rollback(Expected, Target, Actor, State) ->
 operator_rollback(Expected, Target, State) ->
     case rollback_document(Target, State) of
         {ok, Document} ->
-            case
-                opendsc_config_credentials:decode(maps:get(<<"management_users">>, Document, []))
-            of
+            case necto_credentials:decode(maps:get(<<"management_users">>, Document, [])) of
                 {ok, Users} ->
                     case Users =:= management_authority(State) of
                         true -> rollback_change(Expected, Target, State);
@@ -5283,7 +5280,7 @@ valid_operational(
         valid_policy_data(Partners, Roles, Peers) andalso
         case maps:find(management_users, Operational) of
             error -> true;
-            {ok, Users} -> opendsc_config_credentials:valid(Users)
+            {ok, Users} -> necto_credentials:valid(Users)
         end;
 valid_operational(_) ->
     false.
@@ -5613,6 +5610,11 @@ prepare_bootstrap(Environment, Store) ->
         {ok, State} -> {ok, maps:get(bootstrap, State)};
         {error, _} = Error -> Error
     end.
+
+-doc "Validate local DOIC bootstrap settings through the DRA configuration schema.".
+-spec local_doic_bootstrap(map()) -> {ok, map()} | {error, map()}.
+local_doic_bootstrap(Input) ->
+    opendsc_config_schema:local_doic_bootstrap(Input).
 
 -doc "Validate F5 history paths against the actual release root. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.

@@ -114,11 +114,11 @@ assert_logger_state(Before, Level, Audit) ->
 
 delayed_local_listener_does_not_report_ready(_Config) ->
     Port = unused_port(),
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
-        ?assertEqual(not_ready, maps:get(readiness, opendsc_lifecycle:status())),
+        ?assertEqual(not_ready, maps:get(readiness, necto_lifecycle:status())),
         timer:sleep(100),
-        ?assertEqual(starting, maps:get(phase, opendsc_lifecycle:status())),
+        ?assertEqual(starting, maps:get(phase, necto_lifecycle:status())),
         {ok, Registry} = opendsc_registry:start_link({bootstrap(Port), [inbound_peer()]}),
         try
             {ok, Service} = opendsc_service:start_link(
@@ -127,8 +127,8 @@ delayed_local_listener_does_not_report_ready(_Config) ->
                 #{<<"in">> => make_ref()}
             ),
             try
-                ok = opendsc_lifecycle:mark_ready(),
-                ?assertEqual(ready, maps:get(readiness, opendsc_lifecycle:status())),
+                ok = necto_lifecycle:mark_ready(),
+                ?assertEqual(ready, maps:get(readiness, necto_lifecycle:status())),
                 ?assertEqual(2001, cer_result(Port))
             after
                 ok = opendsc_service:stop(),
@@ -144,7 +144,7 @@ delayed_local_listener_does_not_report_ready(_Config) ->
 listener_start_failure_never_reports_ready(_Config) ->
     Port = unused_port(),
     {ok, Occupied} = gen_tcp:listen(Port, [{ip, ?IP}, {active, false}]),
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
         {ok, Registry} = opendsc_registry:start_link({bootstrap(Port), [inbound_peer()]}),
         try
@@ -157,9 +157,9 @@ listener_start_failure_never_reports_ready(_Config) ->
                     )
                 end),
             ?assertMatch({error, _}, Result),
-            ok = opendsc_lifecycle:mark_startup_failed(),
-            ?assertEqual(not_ready, maps:get(readiness, opendsc_lifecycle:status())),
-            ?assertEqual(stopped, maps:get(phase, opendsc_lifecycle:status()))
+            ok = necto_lifecycle:mark_startup_failed(),
+            ?assertEqual(not_ready, maps:get(readiness, necto_lifecycle:status())),
+            ?assertEqual(stopped, maps:get(phase, necto_lifecycle:status()))
         after
             ok = gen_server:stop(Registry)
         end

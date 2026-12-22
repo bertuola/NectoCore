@@ -49,7 +49,7 @@ init_per_suite(Config) ->
     {ok, SystemdStarted} = application:ensure_all_started(systemd),
     {ok, DiameterStarted} = application:ensure_all_started(diameter),
     {ok, TelemetryStarted} = application:ensure_all_started(telemetry),
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     unlink(Lifecycle),
     [
         {lifecycle, Lifecycle},

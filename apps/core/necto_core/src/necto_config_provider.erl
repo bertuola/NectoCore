@@ -40,6 +40,8 @@ environment and defaults to `opendsc_config`.
 -callback observability_settings() -> {ok, map()} | {error, term()}.
 -doc "Check whether a value has valid Diameter identity syntax.".
 -callback valid_identity(term()) -> boolean().
+-doc "Validate local DOIC bootstrap settings through the configuration provider.".
+-callback local_doic_bootstrap(map()) -> {ok, map()} | {error, map()}.
 
 -doc "Return the configured provider module, defaulting to opendsc_config.".
 -spec configured_provider() -> module().

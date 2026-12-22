@@ -118,9 +118,9 @@ proxy_drain_waits_for_call_timeout(_) -> callback_drain_timeout(proxy).
 resend_drain_waits_for_call_timeout(_) -> callback_drain_timeout(resend).
 
 callback_drain_timeout(Mode) ->
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         Service = {?MODULE, Mode, drain_timeout, self()},
         Port = free_port(),
         true = diameter:subscribe(Service),
@@ -146,8 +146,8 @@ callback_drain_timeout(Mode) ->
                     after 1000 ->
                         ct:fail(request_not_admitted)
                     end,
-                    {ok, Drain, _} = opendsc_lifecycle:begin_drain(1000),
-                    ?assertEqual({ok, deadline_expired, [Ref]}, opendsc_lifecycle:await_drain(Drain)),
+                    {ok, Drain, _} = necto_lifecycle:begin_drain(1000),
+                    ?assertEqual({ok, deadline_expired, [Ref]}, necto_lifecycle:await_drain(Drain)),
                     ?assertEqual({error, timeout}, gen_tcp:recv(Source, 0, 250)),
                     {ok, Returned} = opendsc_test_peer:recv(Source, 3000),
                     ?assertEqual([<<3002:32>>], [
@@ -168,9 +168,9 @@ callback_drain_timeout(Mode) ->
     end.
 
 callback_drain(Mode) ->
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         Service = {?MODULE, Mode, drain_completion, self()},
         Port = free_port(),
         true = diameter:subscribe(Service),
@@ -196,8 +196,8 @@ callback_drain(Mode) ->
                     after 1000 ->
                         ct:fail(request_not_admitted)
                     end,
-                    {ok, Drain, _} = opendsc_lifecycle:begin_drain(1000),
-                    ?assertEqual({ok, deadline_expired, [Ref]}, opendsc_lifecycle:await_drain(Drain)),
+                    {ok, Drain, _} = necto_lifecycle:begin_drain(1000),
+                    ?assertEqual({ok, deadline_expired, [Ref]}, necto_lifecycle:await_drain(Drain)),
                     Answer = optional_unknown(opendsc_s6a_peer:answer(Forward)),
                     ok = gen_tcp:send(Target, opendsc_s6a_peer:encode(Answer)),
                     {ok, Returned} = opendsc_test_peer:recv(Source, 2000),
@@ -793,18 +793,18 @@ handle_answer(Packet, Request, Service, _, initial) ->
 handle_answer(Packet, _, _, _, final) ->
     Packet;
 handle_answer(Packet, _, _, _, {drain, Ref, Fallback}) ->
-    case opendsc_lifecycle:complete_request(Ref, answer) of
+    case necto_lifecycle:complete_request(Ref, answer) of
         ok ->
             Packet;
         {error, deadline_expired} ->
-            ok = opendsc_lifecycle:complete_request(Ref, error),
+            ok = necto_lifecycle:complete_request(Ref, error),
             Fallback
     end.
 handle_error(Reason, _, _, _) -> {error, Reason}.
 handle_error(timeout, Request, {?MODULE, _, retry_timeout, _} = Service, _, initial) ->
     retry_from_callback(Request, Service);
 handle_error(Reason, _, _, _, {drain, Ref, _}) ->
-    ok = opendsc_lifecycle:complete_request(Ref, error),
+    ok = necto_lifecycle:complete_request(Ref, error),
     {error, Reason};
 handle_error(Reason, _, _, _, _) ->
     {error, Reason}.
@@ -858,7 +858,7 @@ handle_request(#diameter_packet{avps = Avps} = Packet, {?MODULE, Mode, Kind, Own
             retry_timeout -> [{extra, [initial]}];
             DrainKind when DrainKind =:= drain_completion; DrainKind =:= drain_timeout ->
                 Ref = make_ref(),
-                ok = opendsc_lifecycle:admit_request(Ref),
+                ok = necto_lifecycle:admit_request(Ref),
                 Owner ! {spike_admitted, Ref},
                 Fallback0 = result_code_answer(optional_unknown(opendsc_s6a_peer:answer(Packet))),
                 Fallback = local_error_origin(Fallback0),

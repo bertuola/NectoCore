@@ -1082,7 +1082,7 @@ guard_tracks_latest_durable_retry_test() ->
                 ),
                 ?assertEqual([2, 3], retry_writes(primary)),
                 ?assertMatch(
-                    #{active_version := 3, persisted_version := 1}, opendsc_config_guard:status()
+                    #{active_version := 3, persisted_version := 1}, necto_config_guard:status()
                 ),
                 Pid = whereis(opendsc_config),
                 {Timer, Token} = retry_timer(Pid),
@@ -1094,7 +1094,7 @@ guard_tracks_latest_durable_retry_test() ->
                     opendsc_config:status()
                 ),
                 ?assertMatch(
-                    #{active_version := 3, persisted_version := 3}, opendsc_config_guard:status()
+                    #{active_version := 3, persisted_version := 3}, necto_config_guard:status()
                 )
             end)
         end)
@@ -1124,7 +1124,7 @@ guard_distinguishes_durable_primary_from_pending_recovery_test() ->
                     opendsc_config:status()
                 ),
                 ?assertMatch(
-                    #{active_version := 2, persisted_version := 2}, opendsc_config_guard:status()
+                    #{active_version := 2, persisted_version := 2}, necto_config_guard:status()
                 ),
                 Pid = whereis(opendsc_config),
                 {Timer, Token} = retry_timer(Pid),
@@ -1133,7 +1133,7 @@ guard_distinguishes_durable_primary_from_pending_recovery_test() ->
                 await_retry_write(lkg, 1),
                 ?assertMatch({ok, #{pending := []}}, opendsc_config:status()),
                 ?assertMatch(
-                    #{active_version := 2, persisted_version := 2}, opendsc_config_guard:status()
+                    #{active_version := 2, persisted_version := 2}, necto_config_guard:status()
                 )
             end)
         end)
@@ -1254,7 +1254,7 @@ guard_expired_completion_never_reports_applied_test() ->
                         {'DOWN', Monitor, process, Pid, Reason} -> error({unexpected_exit, Reason})
                     after 1000 -> error(guard_completion_not_fatal)
                     end,
-                    ?assertMatch(#{fenced := true}, opendsc_config_guard:status()),
+                    ?assertMatch(#{fenced := true}, necto_config_guard:status()),
                     ?assert(
                         lists:any(
                             fun
@@ -1399,7 +1399,7 @@ guard_enforcer_loss_before_activation_fences_guard_test() ->
     },
     ?assertMatch(
         {noreply, #{enforcer := undefined, enforcer_monitor := undefined, fenced := true}},
-        opendsc_config_guard:handle_info({'DOWN', Monitor, process, Enforcer, killed}, State)
+        necto_config_guard:handle_info({'DOWN', Monitor, process, Enforcer, killed}, State)
     ).
 
 guard_missing_at_completion_never_reports_applied_test() ->
@@ -1545,10 +1545,10 @@ guard_fenced_during_retry_acknowledgement_stops_authority_test() ->
                                 error({unexpected_exit, Reason})
                         after 1000 -> error(fenced_acknowledgement_did_not_stop)
                         end,
-                        ?assertMatch(#{fenced := true}, opendsc_config_guard:status()),
+                        ?assertMatch(#{fenced := true}, necto_config_guard:status()),
                         ?assertMatch(
                             {reply, {error, guard_fenced}, _},
-                            opendsc_config_guard:handle_call(
+                            necto_config_guard:handle_call(
                                 {persisted, 2},
                                 {Pid, make_ref()},
                                 #{authority => Pid, active_version => 2, fenced => true}
@@ -5069,7 +5069,7 @@ guard_expired_compensation_never_reports_rollback_test() ->
                             {stub_removed, <<"additional">>, [Ref]} -> ok
                         after 1000 -> error(missing_stub_inverse)
                         end,
-                        ?assertMatch(#{fenced := true}, opendsc_config_guard:status()),
+                        ?assertMatch(#{fenced := true}, necto_config_guard:status()),
                         Events = captured_config_logs(),
                         Outcomes = [
                             maps:get(<<"outcome">>, maps:get(<<"details">>, Event))
@@ -5127,7 +5127,7 @@ retry_after_fatal_restoration_does_not_write_test() ->
                                     {stub_removed, <<"additional">>, [Ref]} -> ok
                                 after 1000 -> error(missing_stub_inverse)
                                 end,
-                                ?assertMatch(#{fenced := true}, opendsc_config_guard:status()),
+                                ?assertMatch(#{fenced := true}, necto_config_guard:status()),
                                 ?assertMatch(
                                     {ok, #{outcome := restoration_failed}},
                                     opendsc_config:status()
@@ -5609,7 +5609,7 @@ named_stub_loop(Handler) ->
 with_guard_stub(Fun) ->
     Parent = self(),
     Pid = spawn_link(fun() ->
-        true = register(opendsc_config_guard, self()),
+        true = register(necto_config_guard, self()),
         Parent ! {guard_stub_ready, self()},
         guard_stub_loop(#{
             enforcer => self(),
@@ -5667,7 +5667,7 @@ guard_stub_loop(State) ->
                     ok;
                 _ ->
                     State1 = guard_stub_request_state(Request, State),
-                    {reply, Reply, Next} = opendsc_config_guard:handle_call(Request, From, State1),
+                    {reply, Reply, Next} = necto_config_guard:handle_call(Request, From, State1),
                     gen:reply(From, Reply),
                     guard_stub_loop(Next)
             end;
@@ -5687,7 +5687,7 @@ guard_stub_loop(State) ->
             Caller ! guard_stub_controlled,
             guard_stub_loop(State#{fence_next_persisted => true});
         {control, unregister, Caller} ->
-            true = unregister(opendsc_config_guard),
+            true = unregister(necto_config_guard),
             Caller ! guard_stub_controlled,
             guard_stub_loop(State);
         stop ->
@@ -5706,7 +5706,7 @@ guard_stub_request_state(_Request, State) ->
     State.
 
 guard_stub_control(Control) ->
-    opendsc_config_guard ! {control, Control, self()},
+    necto_config_guard ! {control, Control, self()},
     receive
         guard_stub_controlled -> ok
     after 1000 -> error(guard_stub_unavailable)

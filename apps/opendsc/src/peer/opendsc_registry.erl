@@ -1101,7 +1101,7 @@ handle_call({disconnect, Tcp, Direction, Request, Hop, End, Cause}, _, S) ->
                             <<"diameter.peer.dpr_sent">>,
                             C#{disconnect_cause => Cause}
                         ),
-                        case {Cause, opendsc_lifecycle:drain_status()} of
+                        case {Cause, necto_lifecycle:drain_status()} of
                             {2, #{phase := disconnecting}} ->
                                 necto_core_log:emit(<<"node.peer_disconnect_sent">>, #{
                                     phase => disconnecting,
@@ -2424,7 +2424,7 @@ doic_alarm_raised(#{doic_alarm_peers := Peers}) ->
     [{raise, peer_overloaded, {peer, Peer}, major} || Peer <- maps:keys(Peers)].
 
 local_alarm_sync(State) ->
-    case whereis(opendsc_lifecycle) of
+    case whereis(necto_lifecycle) of
         undefined ->
             State;
         Pid ->
@@ -2436,7 +2436,7 @@ local_alarm_observe(Pid, Sequence, Active, #{local_alarm_observation := Previous
     Current =
         case Previous of
             {Pid, PreviousSequence, _} when PreviousSequence >= Sequence -> false;
-            _ -> whereis(opendsc_lifecycle) =:= Pid
+            _ -> whereis(necto_lifecycle) =:= Pid
         end,
     case Current of
         false ->
@@ -2765,7 +2765,7 @@ record_shutdown_disconnect(
         tcp_terminated := true
     } = C
 ) ->
-    case {maps:get(shutdown_disconnect_recorded, C, false), opendsc_lifecycle:drain_status()} of
+    case {maps:get(shutdown_disconnect_recorded, C, false), necto_lifecycle:drain_status()} of
         {true, _} ->
             C;
         {false, #{phase := disconnecting}} ->
@@ -2775,7 +2775,7 @@ record_shutdown_disconnect(
                     false -> timeout
                 end,
             case
-                opendsc_lifecycle:record_peer_disconnect(#{
+                necto_lifecycle:record_peer_disconnect(#{
                     cause => 2,
                     dpr_sent => true,
                     dpa => Dpa,

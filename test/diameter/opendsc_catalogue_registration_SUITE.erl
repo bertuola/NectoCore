@@ -1034,12 +1034,12 @@ direct_lifecycle(Config) ->
                             restart_prerequisite(),
                             restart_registration_owner();
                         second ->
-                            ok = opendsc_lifecycle:mark_stopping(),
+                            ok = necto_lifecycle:mark_stopping(),
                             ?assertMatch(
                                 {ok, #{version := 1}}, opendsc_assembly_ready:init([])
                             ),
                             ?assertMatch(
-                                #{phase := stopping}, opendsc_lifecycle:status()
+                                #{phase := stopping}, necto_lifecycle:status()
                             )
                     end,
                     ok = application:stop(opendsc),
@@ -1155,14 +1155,14 @@ restart_registration_owner() ->
             _ -> opendsc_assembly_sup
         end,
     Owner = registration_owner(Root),
-    Lifecycle = whereis(opendsc_lifecycle),
+    Lifecycle = whereis(necto_lifecycle),
     Service = whereis(opendsc_service),
     ?assert(is_pid(Owner)),
     ?assert(is_pid(Lifecycle)),
     ?assert(is_pid(Service)),
     exit(Owner, kill),
     await_replacement(fun() -> registration_owner(Root) end, Owner, 1500),
-    await_replacement(fun() -> whereis(opendsc_lifecycle) end, Lifecycle, 1500),
+    await_replacement(fun() -> whereis(necto_lifecycle) end, Lifecycle, 1500),
     await_replacement(fun() -> whereis(opendsc_service) end, Service, 1500),
     await_ready(1500).
 
@@ -1651,7 +1651,7 @@ non_linux_alarm_validation(_) ->
             ?assertNotEqual(nomatch, binary:match(Reason, <<"duplicate">>)),
             ?assertEqual(undefined, whereis(necto_alarm_store)),
             ?assertEqual(undefined, whereis(opendsc_service)),
-            ?assertEqual(undefined, whereis(opendsc_lifecycle)),
+            ?assertEqual(undefined, whereis(necto_lifecycle)),
             assert_no_bootstrap_events()
         end)
     end).
@@ -1716,7 +1716,7 @@ assert_start_error(Expected) ->
         Reason = iolist_to_binary(io_lib:format("~tp", [Error])),
         ?assertNotEqual(nomatch, binary:match(Reason, Expected)),
         ?assertEqual(undefined, whereis(opendsc_service)),
-        ?assertEqual(undefined, whereis(opendsc_lifecycle)),
+        ?assertEqual(undefined, whereis(necto_lifecycle)),
         {ok, AfterHandler} = logger:get_handler_config(default),
         AfterPrimary = logger:get_primary_config(),
         ?assertEqual(

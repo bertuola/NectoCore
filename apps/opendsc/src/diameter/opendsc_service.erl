@@ -399,14 +399,14 @@ stop() ->
 -doc "Withdraw readiness, notify systemd, fence registry admission, and emit the bounded shutdown-start event. Repeated calls are idempotent. Introduced in 0.1.0.".
 -spec prepare_shutdown() -> ok | {error, term()}.
 prepare_shutdown() ->
-    case whereis(opendsc_lifecycle) of
+    case whereis(necto_lifecycle) of
         undefined ->
             {error, lifecycle_unavailable};
         _ ->
-            case opendsc_lifecycle:status() of
+            case necto_lifecycle:status() of
                 #{phase := Phase} when Phase =:= starting; Phase =:= ready ->
-                    ok = opendsc_lifecycle:mark_stopping(),
-                    ok = opendsc_systemd:stopping(),
+                    ok = necto_lifecycle:mark_stopping(),
+                    ok = necto_systemd:stopping(),
                     ok = opendsc_registry:stopping(),
                     necto_core_log:emit(<<"node.shutdown_started">>, #{
                         phase => quiescing,
@@ -785,7 +785,7 @@ service_quiescent(#{transport_refs := Refs, listener_refs := Listeners, services
         true ->
             case opendsc_registry:quiescent() of
                 ok ->
-                    case opendsc_lifecycle:quiescent() of
+                    case necto_lifecycle:quiescent() of
                         ok -> ok;
                         _ -> {error, global_requests_active}
                     end;
@@ -857,7 +857,7 @@ handle_info(
             ok -> DrainOutcome;
             _ -> teardown_failed
         end,
-    ok = opendsc_lifecycle:finish_shutdown(FinalOutcome),
+    ok = necto_lifecycle:finish_shutdown(FinalOutcome),
     necto_core_log:emit(<<"node.drain_completed">>, #{
         phase =>
             case FinalOutcome of
@@ -990,7 +990,7 @@ force_cleanup(Deadline) ->
             )
     end.
 record_shutdown_failure(Outcome) ->
-    case opendsc_lifecycle:finish_shutdown(Outcome) of
+    case necto_lifecycle:finish_shutdown(Outcome) of
         ok ->
             ok;
         {error, _Reason} ->
@@ -1041,7 +1041,7 @@ shutdown_outcome(_DrainOutcome, {error, _}) ->
 shutdown_outcome(deadline_expired, ok) ->
     deadline_expired;
 shutdown_outcome(drained, ok) ->
-    case opendsc_lifecycle:drain_status() of
+    case necto_lifecycle:drain_status() of
         #{peer_disconnects := Disconnects} ->
             case
                 lists:any(
@@ -1062,13 +1062,13 @@ shutdown_outcome(teardown_failed, ok) ->
 
 drain_requests(Config, Deadline) ->
     case
-        opendsc_lifecycle:begin_drain(
+        necto_lifecycle:begin_drain(
             maps:get(drain_timeout_ms, Config, 30000), Deadline
         )
     of
         {ok, OperationId, _DrainDeadline} ->
-            ok = opendsc_systemd:status(draining),
-            case opendsc_lifecycle:await_drain(OperationId) of
+            ok = necto_systemd:status(draining),
+            case necto_lifecycle:await_drain(OperationId) of
                 {ok, drained} ->
                     drained;
                 {ok, deadline_expired, _Pending} ->
@@ -1087,7 +1087,7 @@ drain_requests(Config, Deadline) ->
     end.
 
 await_pending_responses(Deadline) ->
-    case opendsc_lifecycle:drain_status() of
+    case necto_lifecycle:drain_status() of
         #{in_flight := 0} ->
             ok;
         #{in_flight := _} ->

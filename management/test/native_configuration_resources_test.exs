@@ -2534,7 +2534,7 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
 
   test "health REST and HTTPS CLI report actual lifecycle state without registry or remote peers",
        %{token: token} = context do
-    start_supervised!(%{id: :opendsc_lifecycle, start: {:opendsc_lifecycle, :start_link, []}})
+    start_supervised!(%{id: :necto_lifecycle, start: {:necto_lifecycle, :start_link, []}})
     refute Process.whereis(:opendsc_registry)
     reply = request(:get, "/v1/health/live", token)
     assert reply.status == 200
@@ -2545,18 +2545,18 @@ defmodule OpenDSC.Management.NativeConfigurationResourcesTest do
              OpenDSC.Management.CLI.run(options ++ ~w(health ready), environment_token: token)
 
     assert JSON.decode!(IO.iodata_to_binary(output))["reasons"] == ["startup_in_progress"]
-    assert :opendsc_lifecycle.mark_ready() == :ok
+    assert :necto_lifecycle.mark_ready() == :ok
 
     assert JSON.decode!(request(:get, "/v1/health/ready", token).resp_body)["readiness"] ==
              "ready"
 
-    assert :opendsc_lifecycle.mark_stopping() == :ok
+    assert :necto_lifecycle.mark_stopping() == :ok
 
     assert JSON.decode!(request(:get, "/v1/health/ready", token).resp_body)["reasons"] == [
              "shutting_down"
            ]
 
-    stop_supervised!(:opendsc_lifecycle)
+    stop_supervised!(:necto_lifecycle)
     assert request(:get, "/v1/health/live", token).status == 503
   end
 

@@ -47,7 +47,7 @@ notification_and_watchdog(_Config) ->
     PreviousEnvironment = save_environment(["NOTIFY_SOCKET", "WATCHDOG_PID", "WATCHDOG_USEC"]),
     PreviousFormatter = logger:get_handler_config(default),
     PreviousFormatterSetting = application:get_env(systemd, auto_formatter),
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
         ok = socket:bind(Socket, #{family => local, path => SocketPath}),
         ok = application:set_env(systemd, auto_formatter, false),
@@ -56,17 +56,17 @@ notification_and_watchdog(_Config) ->
         true = os:putenv("WATCHDOG_USEC", "400000"),
         {ok, Started} = application:ensure_all_started(systemd),
         try
-            ok = opendsc_lifecycle:mark_ready(),
-            ?assertEqual(healthy, maps:get(watchdog_state, opendsc_lifecycle:status())),
-            ok = opendsc_systemd:starting(),
+            ok = necto_lifecycle:mark_ready(),
+            ?assertEqual(healthy, maps:get(watchdog_state, necto_lifecycle:status())),
+            ok = necto_systemd:starting(),
             ok = expect_notification(Socket, <<"STATUS=Starting\n">>),
-            ok = opendsc_systemd:ready(),
+            ok = necto_systemd:ready(),
             ok = expect_notification(Socket, <<"STATUS=Ready\n">>),
             ok = expect_notification(Socket, <<"READY=1\n">>),
-            ok = opendsc_systemd:watchdog(),
+            ok = necto_systemd:watchdog(),
             ok = expect_notification(Socket, <<"WATCHDOG=1\n">>),
             ?assertEqual(PreviousFormatter, logger:get_handler_config(default)),
-            ok = opendsc_systemd:stopping(),
+            ok = necto_systemd:stopping(),
             ok = expect_notification(Socket, <<"STATUS=Stopping\n">>),
             ok = expect_notification(Socket, <<"STOPPING=1\n">>),
             ok = application:stop(systemd),
@@ -143,13 +143,13 @@ run_managed_stop(Socket, ReplyDpa) ->
         local_address => {127, 0, 0, 1},
         listener_id => <<"tcp-primary">>
     },
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     try
         {ok, Registry} = opendsc_registry:start_link({Config, [Peer]}),
         try
             {ok, Service} = opendsc_service:start_link(Config, [Peer], #{<<"in">> => make_ref()}),
             try
-                ok = opendsc_lifecycle:mark_ready(),
+                ok = necto_lifecycle:mark_ready(),
                 {ok, Connection} =
                     gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}], 1000),
                 try
@@ -193,7 +193,7 @@ run_managed_stop(Socket, ReplyDpa) ->
                         {stop_result, ok} ->
                             ?assert(erlang:monotonic_time(millisecond) - StartedAt < 3000),
                             #{outcome := Outcome, peer_disconnects := Disconnects} =
-                                opendsc_lifecycle:drain_status(),
+                                necto_lifecycle:drain_status(),
                             ExpectedOutcome =
                                 case ReplyDpa of
                                     true -> drained;

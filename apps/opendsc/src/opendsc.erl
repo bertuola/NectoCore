@@ -58,7 +58,7 @@ start() ->
     end.
 
 await_dispatch_ready(Deadline) ->
-    case whereis(opendsc_config_guard) of
+    case whereis(necto_config_guard) of
         undefined ->
             wait_for_dispatch(Deadline);
         _ ->
@@ -71,7 +71,7 @@ await_dispatch_ready(Deadline) ->
     end.
 
 guard_dispatch_allowed() ->
-    try opendsc_config_guard:dispatch_allowed() of
+    try necto_config_guard:dispatch_allowed() of
         Allowed -> Allowed
     catch
         exit:{noproc, _} -> false;
@@ -127,7 +127,7 @@ stop_application() ->
     }}
     | {error, not_started}.
 status() ->
-    case opendsc_lifecycle:status() of
+    case necto_lifecycle:status() of
         {error, not_started} ->
             {error, not_started};
         Status ->
@@ -137,7 +137,7 @@ status() ->
 -doc "Return the number of admitted application requests without changing admission behavior. Introduced in 0.1.0.".
 -spec in_flight() -> {ok, non_neg_integer()} | {error, not_started}.
 in_flight() ->
-    opendsc_lifecycle:in_flight().
+    necto_lifecycle:in_flight().
 
 -doc """
 Start a finite capture for one configured peer. `OwnerId` and `Mode` must
@@ -655,7 +655,7 @@ valid_application_request(_, _) ->
 
 tracked_backend_request(Service, LocalIdentity, Application, Dictionary, Packet, Timeout) ->
     RequestRef = make_ref(),
-    case opendsc_lifecycle:admit_request(RequestRef) of
+    case necto_lifecycle:admit_request(RequestRef) of
         ok ->
             Result =
                 case
@@ -677,7 +677,7 @@ tracked_backend_request(Service, LocalIdentity, Application, Dictionary, Packet,
                     {ok, _} -> answer;
                     _ -> error
                 end,
-            case opendsc_lifecycle:complete_request(RequestRef, Outcome) of
+            case necto_lifecycle:complete_request(RequestRef, Outcome) of
                 ok -> Result;
                 {error, deadline_expired} -> {error, timeout};
                 {error, Reason} -> {error, {request_completion_failed, Reason}}

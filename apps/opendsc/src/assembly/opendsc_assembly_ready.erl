@@ -16,7 +16,7 @@ start_link() ->
 init([]) ->
     case opendsc_assembly_app:was_started() of
         true ->
-            case opendsc_lifecycle:status() of
+            case necto_lifecycle:status() of
                 #{phase := starting} ->
                     case opendsc_app:resume_boot() of
                         ok -> {ok, #{version => 1}};

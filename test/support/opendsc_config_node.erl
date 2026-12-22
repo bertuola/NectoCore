@@ -220,14 +220,14 @@ guard_child([Scenario]) ->
             {application, ?APP, [
                 {description, "F10 production guard test"},
                 {vsn, "0"},
-                {modules, [?MODULE, opendsc_config_guard]},
-                {registered, [opendsc_config_guard]},
+                {modules, [?MODULE, necto_config_guard]},
+                {registered, [necto_config_guard]},
                 {applications, [kernel, stdlib]},
                 {mod, {?MODULE, {production_guard, Scenario}}}
             ]}
         ),
         ok = application:start(?APP),
-        Guard = whereis(opendsc_config_guard),
+        Guard = whereis(necto_config_guard),
         Parent = self(),
         Authority = spawn(fun() -> guard_authority(Parent) end),
         receive
@@ -238,13 +238,13 @@ guard_child([Scenario]) ->
             {guard_authority_active, Authority} -> ok
         after 1000 -> error(authority_bind_timeout)
         end,
-        true = opendsc_config_guard:dispatch_allowed(),
+        true = necto_config_guard:dispatch_allowed(),
         case Scenario of
             clean_stop_unpersisted ->
                 ok = call(Authority, arm),
                 ok = call(Authority, complete_unpersisted),
                 #{active_version := 2, persisted_version := undefined} =
-                    opendsc_config_guard:status(),
+                    necto_config_guard:status(),
                 production_guard_clean_stop(Authority);
             clean_stop ->
                 production_guard_clean_stop(Authority);
@@ -257,7 +257,7 @@ guard_child([Scenario]) ->
                 ok = call(Authority, arm),
                 ok = call(Authority, complete_unpersisted),
                 #{active_version := 2, persisted_version := undefined} =
-                    opendsc_config_guard:status(),
+                    necto_config_guard:status(),
                 erlang:display(f10_fatal),
                 exit(Guard, kill),
                 guard_await_exit();
@@ -289,9 +289,9 @@ guard_child([Scenario]) ->
 
 production_guard_clean_stop(Authority) ->
     ok = call(Authority, quiesce),
-    false = opendsc_config_guard:dispatch_allowed(),
+    false = necto_config_guard:dispatch_allowed(),
     ok = call(Authority, prepare_stop),
-    case opendsc_config_guard:status() of
+    case necto_config_guard:status() of
         #{active_version := undefined} ->
             ok;
         #{active_version := Active, persisted_version := Persisted} when Active =/= Persisted ->
@@ -344,7 +344,7 @@ stop(_) -> ok.
 init({production_guard, Scenario}) ->
     Guard = #{
         id => production_guard,
-        start => {opendsc_config_guard, start_link, [?BUDGET]},
+        start => {necto_config_guard, start_link, [?BUDGET]},
         shutdown => ?BUDGET + 1000
     },
     Children =
@@ -726,8 +726,8 @@ guard_scenarios() ->
 
 guard_authority(Parent) ->
     Parent ! {guard_authority_ready, self()},
-    ok = opendsc_config_guard:bind_authority(self()),
-    ok = opendsc_config_guard:activate(),
+    ok = necto_config_guard:bind_authority(self()),
+    ok = necto_config_guard:activate(),
     Parent ! {guard_authority_active, self()},
     guard_authority_loop(undefined).
 
@@ -735,23 +735,23 @@ guard_authority_loop(Armed) ->
     receive
         {call, Caller, Ref, arm} ->
             ChangeId = make_ref(),
-            Reply = opendsc_config_guard:arm(
+            Reply = necto_config_guard:arm(
                 ChangeId,
                 erlang:monotonic_time(millisecond) + ?BUDGET
             ),
             Caller ! {Ref, Reply},
             guard_authority_loop(ChangeId);
         {call, Caller, Ref, quiesce} ->
-            Caller ! {Ref, opendsc_config_guard:quiesce()},
+            Caller ! {Ref, necto_config_guard:quiesce()},
             guard_authority_loop(Armed);
         {call, Caller, Ref, prepare_stop} ->
-            Caller ! {Ref, opendsc_config_guard:prepare_stop()},
+            Caller ! {Ref, necto_config_guard:prepare_stop()},
             guard_authority_loop(Armed);
         {call, Caller, Ref, complete_unpersisted} ->
-            Caller ! {Ref, opendsc_config_guard:complete(Armed, 2, false)},
+            Caller ! {Ref, necto_config_guard:complete(Armed, 2, false)},
             guard_authority_loop(undefined);
         {call, Caller, Ref, fail_closed} ->
-            Caller ! {Ref, opendsc_config_guard:fail_closed(Armed, restoration_failed)},
+            Caller ! {Ref, necto_config_guard:fail_closed(Armed, restoration_failed)},
             guard_authority_loop(Armed);
         {call, Caller, Ref, stop} ->
             Caller ! {Ref, ok}

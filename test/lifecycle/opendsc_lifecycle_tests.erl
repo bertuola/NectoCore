@@ -3,7 +3,7 @@
 
 startup_status_is_live_but_not_ready_test() ->
     with_lifecycle(fun() ->
-        Status = opendsc_lifecycle:status(),
+        Status = necto_lifecycle:status(),
         assert_status(Status, #{
             liveness => alive,
             readiness => not_ready,
@@ -16,8 +16,8 @@ startup_status_is_live_but_not_ready_test() ->
 
 readiness_clears_reasons_only_after_ready_transition_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
-        Status = opendsc_lifecycle:status(),
+        ok = necto_lifecycle:mark_ready(),
+        Status = necto_lifecycle:status(),
         assert_status(Status, #{
             liveness => alive,
             readiness => ready,
@@ -42,27 +42,27 @@ public_status_hides_internal_lifecycle_fields_test() ->
 
 stopping_is_monotonic_and_not_ready_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
-        ok = opendsc_lifecycle:mark_stopping(),
-        assert_status(opendsc_lifecycle:status(), #{
+        ok = necto_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_stopping(),
+        assert_status(necto_lifecycle:status(), #{
             liveness => alive,
             readiness => not_ready,
             phase => stopping,
             reasons => [shutting_down]
         }),
-        ?assertEqual({error, invalid_transition}, opendsc_lifecycle:mark_ready())
+        ?assertEqual({error, invalid_transition}, necto_lifecycle:mark_ready())
     end).
 
 startup_failure_never_reports_ready_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_startup_failed(),
-        assert_status(opendsc_lifecycle:status(), #{
+        ok = necto_lifecycle:mark_startup_failed(),
+        assert_status(necto_lifecycle:status(), #{
             liveness => alive,
             readiness => not_ready,
             phase => stopped,
             reasons => [startup_failed]
         }),
-        ?assertEqual({error, invalid_transition}, opendsc_lifecycle:mark_ready())
+        ?assertEqual({error, invalid_transition}, necto_lifecycle:mark_ready())
     end).
 
 release_events_accept_only_bounded_versions_and_fields_test() ->
@@ -73,19 +73,19 @@ release_events_accept_only_bounded_versions_and_fields_test() ->
             from_version => <<"0.1.0">>,
             to_version => <<"0.2.0">>
         },
-        ?assertEqual(ok, opendsc_lifecycle:emit_release_event(
+        ?assertEqual(ok, necto_lifecycle:emit_release_event(
             <<"node.upgrade_started">>, EventFields
         )),
         ?assertEqual(
             {error, invalid_release_event},
-            opendsc_lifecycle:emit_release_event(
+            necto_lifecycle:emit_release_event(
                 <<"node.upgrade_started">>,
                 EventFields#{to_version => <<"secret-payload">>}
             )
         ),
         ?assertEqual(
             {error, invalid_release_event},
-            opendsc_lifecycle:emit_release_event(
+            necto_lifecycle:emit_release_event(
                 <<"node.upgrade_started">>,
                 EventFields#{key => <<"not-allowed">>}
             )
@@ -94,22 +94,22 @@ release_events_accept_only_bounded_versions_and_fields_test() ->
 
 drain_refuses_admission_and_tracks_terminal_requests_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         First = make_ref(),
         Second = make_ref(),
-        ok = opendsc_lifecycle:admit_request(First),
-        ok = opendsc_lifecycle:admit_request(Second),
-        {ok, OperationId, Deadline} = opendsc_lifecycle:begin_drain(1000),
+        ok = necto_lifecycle:admit_request(First),
+        ok = necto_lifecycle:admit_request(Second),
+        {ok, OperationId, Deadline} = necto_lifecycle:begin_drain(1000),
         ?assert(is_reference(OperationId)),
         ?assert(is_integer(Deadline)),
-        ?assertEqual({error, quiescing}, opendsc_lifecycle:admit_request(make_ref())),
-        ?assertEqual({ok, Deadline}, opendsc_lifecycle:request_deadline(First)),
-        ?assertEqual(2, maps:get(in_flight, opendsc_lifecycle:drain_status())),
-        ok = opendsc_lifecycle:complete_request(First),
-        ?assertEqual(1, maps:get(in_flight, opendsc_lifecycle:drain_status())),
-        ok = opendsc_lifecycle:complete_request(Second),
-        ?assertEqual({ok, drained}, opendsc_lifecycle:await_drain(OperationId)),
-        ?assertEqual(drained, maps:get(outcome, opendsc_lifecycle:drain_status()))
+        ?assertEqual({error, quiescing}, necto_lifecycle:admit_request(make_ref())),
+        ?assertEqual({ok, Deadline}, necto_lifecycle:request_deadline(First)),
+        ?assertEqual(2, maps:get(in_flight, necto_lifecycle:drain_status())),
+        ok = necto_lifecycle:complete_request(First),
+        ?assertEqual(1, maps:get(in_flight, necto_lifecycle:drain_status())),
+        ok = necto_lifecycle:complete_request(Second),
+        ?assertEqual({ok, drained}, necto_lifecycle:await_drain(OperationId)),
+        ?assertEqual(drained, maps:get(outcome, necto_lifecycle:drain_status()))
     end).
 
 request_lifetime_is_not_limited_by_drain_timeout_test() ->
@@ -117,12 +117,12 @@ request_lifetime_is_not_limited_by_drain_timeout_test() ->
     try
         ok = application:set_env(opendsc, drain_timeout_ms, 1000),
         with_lifecycle(fun() ->
-            ok = opendsc_lifecycle:mark_ready(),
+            ok = necto_lifecycle:mark_ready(),
             Request = make_ref(),
-            ok = opendsc_lifecycle:admit_request(Request),
-            ?assertEqual({error, not_draining}, opendsc_lifecycle:request_deadline(Request)),
+            ok = necto_lifecycle:admit_request(Request),
+            ?assertEqual({error, not_draining}, necto_lifecycle:request_deadline(Request)),
             timer:sleep(1100),
-            ?assertEqual(ok, opendsc_lifecycle:complete_request(Request))
+            ?assertEqual(ok, necto_lifecycle:complete_request(Request))
         end)
     after
         case PreviousTimeout of
@@ -133,26 +133,26 @@ request_lifetime_is_not_limited_by_drain_timeout_test() ->
 
 answer_completed_before_deadline_is_preserved_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         Request = make_ref(),
-        ok = opendsc_lifecycle:admit_request(Request),
-        {ok, OperationId, _Deadline} = opendsc_lifecycle:begin_drain(1000),
-        ok = opendsc_lifecycle:complete_request(Request),
-        ?assertEqual({ok, drained}, opendsc_lifecycle:await_drain(OperationId))
+        ok = necto_lifecycle:admit_request(Request),
+        {ok, OperationId, _Deadline} = necto_lifecycle:begin_drain(1000),
+        ok = necto_lifecycle:complete_request(Request),
+        ?assertEqual({ok, drained}, necto_lifecycle:await_drain(OperationId))
     end).
 
 deadline_marks_pending_request_without_replacing_terminal_outcome_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         Request = make_ref(),
-        ok = opendsc_lifecycle:admit_request(Request),
-        {ok, OperationId, _Deadline} = opendsc_lifecycle:begin_drain(1000),
+        ok = necto_lifecycle:admit_request(Request),
+        {ok, OperationId, _Deadline} = necto_lifecycle:begin_drain(1000),
         timer:sleep(1000),
-        ?assertEqual({ok, deadline_expired, [Request]}, opendsc_lifecycle:await_drain(OperationId)),
-        ?assertEqual({error, deadline_expired}, opendsc_lifecycle:complete_request(Request)),
-        ok = opendsc_lifecycle:complete_request(Request, error),
-        ok = opendsc_lifecycle:finish_shutdown(deadline_expired),
-        Status = opendsc_lifecycle:drain_status(),
+        ?assertEqual({ok, deadline_expired, [Request]}, necto_lifecycle:await_drain(OperationId)),
+        ?assertEqual({error, deadline_expired}, necto_lifecycle:complete_request(Request)),
+        ok = necto_lifecycle:complete_request(Request, error),
+        ok = necto_lifecycle:finish_shutdown(deadline_expired),
+        Status = necto_lifecycle:drain_status(),
         ?assertEqual(deadline_expired, maps:get(outcome, Status)),
         ?assertEqual(0, maps:get(in_flight, Status)),
         ?assertEqual(complete, maps:get(phase, Status))
@@ -161,60 +161,60 @@ deadline_marks_pending_request_without_replacing_terminal_outcome_test() ->
 watchdog_remains_healthy_during_maximum_bounded_drain_test_() ->
     {timeout, 15, fun() ->
         with_lifecycle(fun() ->
-            ok = opendsc_lifecycle:mark_ready(),
+            ok = necto_lifecycle:mark_ready(),
             Request = make_ref(),
-            ok = opendsc_lifecycle:admit_request(Request),
-            {ok, OperationId, Deadline} = opendsc_lifecycle:begin_drain(300000),
+            ok = necto_lifecycle:admit_request(Request),
+            {ok, OperationId, Deadline} = necto_lifecycle:begin_drain(300000),
             timer:sleep(5100),
             ?assert(Deadline > erlang:monotonic_time(millisecond)),
             ?assertEqual({ok, draining}, drain_phase(OperationId)),
-            ?assert(opendsc_lifecycle:watchdog_healthy()),
-            ok = opendsc_lifecycle:complete_request(Request, error),
-            ?assertEqual({ok, drained}, opendsc_lifecycle:await_drain(OperationId)),
+            ?assert(necto_lifecycle:watchdog_healthy()),
+            ok = necto_lifecycle:complete_request(Request, error),
+            ?assertEqual({ok, drained}, necto_lifecycle:await_drain(OperationId)),
             timer:sleep(5100),
-            ?assert(opendsc_lifecycle:watchdog_healthy())
+            ?assert(necto_lifecycle:watchdog_healthy())
         end)
     end}.
 
 shutdown_records_disconnects_and_terminal_outcome_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
-        {ok, OperationId, _Deadline} = opendsc_lifecycle:begin_drain(1000),
-        ?assertEqual({ok, drained}, opendsc_lifecycle:await_drain(OperationId)),
+        ok = necto_lifecycle:mark_ready(),
+        {ok, OperationId, _Deadline} = necto_lifecycle:begin_drain(1000),
+        ?assertEqual({ok, drained}, necto_lifecycle:await_drain(OperationId)),
         Observation = #{cause => 2, dpr_sent => true, dpa => received, terminal => joined},
-        ok = opendsc_lifecycle:record_peer_disconnect(Observation),
-        ok = opendsc_lifecycle:finish_shutdown(drained),
-        ok = opendsc_lifecycle:finish_shutdown(drained),
-        Status = opendsc_lifecycle:drain_status(),
+        ok = necto_lifecycle:record_peer_disconnect(Observation),
+        ok = necto_lifecycle:finish_shutdown(drained),
+        ok = necto_lifecycle:finish_shutdown(drained),
+        Status = necto_lifecycle:drain_status(),
         ?assertEqual(complete, maps:get(phase, Status)),
         ?assertEqual(drained, maps:get(outcome, Status)),
         ?assertEqual([Observation], maps:get(peer_disconnects, Status)),
-        ?assertEqual({error, invalid_transition}, opendsc_lifecycle:finish_shutdown(teardown_failed)),
+        ?assertEqual({error, invalid_transition}, necto_lifecycle:finish_shutdown(teardown_failed)),
         ?assertEqual(
             {error, invalid_disconnect_observation},
-            opendsc_lifecycle:record_peer_disconnect(Observation#{peer_id => <<"peer">>})
+            necto_lifecycle:record_peer_disconnect(Observation#{peer_id => <<"peer">>})
         )
     end).
 
 drain_phase(OperationId) ->
-    case opendsc_lifecycle:drain_status() of
+    case necto_lifecycle:drain_status() of
         #{operation_id := OperationId, phase := Phase} -> {ok, Phase};
         Other -> {error, Other}
     end.
 
 failed_teardown_records_pending_drain_failure_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
+        ok = necto_lifecycle:mark_ready(),
         Request = make_ref(),
-        ok = opendsc_lifecycle:admit_request(Request),
-        {ok, OperationId, _Deadline} = opendsc_lifecycle:begin_drain(1000),
+        ok = necto_lifecycle:admit_request(Request),
+        {ok, OperationId, _Deadline} = necto_lifecycle:begin_drain(1000),
         timer:sleep(1000),
         ?assertMatch(
             {ok, deadline_expired, [Request]},
-            opendsc_lifecycle:await_drain(OperationId)
+            necto_lifecycle:await_drain(OperationId)
         ),
-        ok = opendsc_lifecycle:finish_shutdown(teardown_failed),
-        Status = opendsc_lifecycle:drain_status(),
+        ok = necto_lifecycle:finish_shutdown(teardown_failed),
+        Status = necto_lifecycle:drain_status(),
         ?assertEqual(failed, maps:get(phase, Status)),
         ?assertEqual(teardown_failed, maps:get(outcome, Status))
     end).
@@ -258,10 +258,10 @@ priority_shutdown_control_overtakes_queued_ordinary_messages_test() ->
 
 priority_shutdown_control_marks_lifecycle_stopping_test() ->
     with_lifecycle(fun() ->
-        ok = opendsc_lifecycle:mark_ready(),
-        Alias = opendsc_lifecycle:control_alias(),
+        ok = necto_lifecycle:mark_ready(),
+        Alias = necto_lifecycle:control_alias(),
         ok = erlang:send(Alias, {lifecycle_control, mark_stopping}, [priority]),
-        ?assertEqual(stopping, maps:get(phase, opendsc_lifecycle:status()))
+        ?assertEqual(stopping, maps:get(phase, necto_lifecycle:status()))
     end).
 
 assert_status(Status, Expected) ->
@@ -295,7 +295,7 @@ collect_priority_deliveries(Pid, Remaining, Acc) ->
     end.
 
 with_lifecycle(Fun) ->
-    {ok, Pid} = opendsc_lifecycle:start_link(),
+    {ok, Pid} = necto_lifecycle:start_link(),
     try
         Fun()
     after

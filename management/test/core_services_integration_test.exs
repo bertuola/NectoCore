@@ -603,11 +603,11 @@ defmodule OpenDSC.Management.CoreServicesIntegrationTest do
     {:ok, %{token: viewer_token}} =
       audited_update(admin_token, initial_version, {:create_token, "read-viewer", :viewer})
 
-    start_supervised!(%{id: :opendsc_lifecycle, start: {:opendsc_lifecycle, :start_link, []}})
+    start_supervised!(%{id: :necto_lifecycle, start: {:necto_lifecycle, :start_link, []}})
     start_supervised!(%{id: :opendsc_registry, start: {:opendsc_registry, :start_link, []}})
     start_supervised!({PeerTransport, self()})
 
-    :ok = :opendsc_lifecycle.mark_ready()
+    :ok = :necto_lifecycle.mark_ready()
     assert {:ok, %{phase: :ready, liveness: :alive, readiness: :ready}} = :opendsc.status()
     assert {:ok, %{items: [], version: version}} = :opendsc.peers()
     assert {:ok, current} = :opendsc_config.export(version)
