@@ -1,4 +1,4 @@
--module(opendsc_backend).
+-module(necto_diameter_backend).
 -moduledoc """
 Backend callback contract for hosted Diameter applications.
 

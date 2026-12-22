@@ -90,7 +90,7 @@ s13_capture_masks_both_modes(Config) ->
                 opendsc_capture:stop_capture(CaptureId, Owner, IsAdministrator)
             ),
             {ok, Capture} = file:read_file(capture_file(?config(directory, Config), CaptureId)),
-            ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+            ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
             lists:foreach(
                 fun(Marker) -> ?assertEqual(nomatch, binary:match(Capture, Marker)) end,
                 Markers

@@ -34,7 +34,7 @@ loss_and_overlap(_) ->
                 PeerDraw < PeerCount -> peer;
                 true -> none
             end,
-        opendsc_doic:route_treatment(Host, Peer, 0, {HostDraw, PeerDraw}) =:= {ok, Expected}
+        necto_diameter_doic:route_treatment(Host, Peer, 0, {HostDraw, PeerDraw}) =:= {ok, Expected}
     end),
     ?assertEqual(true, proper:quickcheck(Property, [{numtests, 5000}])).
 
@@ -46,11 +46,11 @@ recovery(_) ->
     Property = proper:forall(Generator, fun({Elapsed, Draw}) ->
         Recovery = #{active => false, recovery => #{expiry => -1000, deadline => 29000}},
         Expected =
-            case opendsc_doic:recovery_selected(Elapsed, Draw) of
+            case necto_diameter_doic:recovery_selected(Elapsed, Draw) of
                 true -> host;
                 false -> none
             end,
-        opendsc_doic:route_treatment(Recovery, not_found, Elapsed - 1000, {Draw, 0}) =:=
+        necto_diameter_doic:route_treatment(Recovery, not_found, Elapsed - 1000, {Draw, 0}) =:=
             {ok, Expected}
     end),
     ?assertEqual(true, proper:quickcheck(Property, [{numtests, 5000}])).
@@ -83,7 +83,7 @@ candidate_exclusion(_) ->
             end
          || {Index, {Authorized, Percent}} <- Indexed
         ],
-        {ok, Partition} = opendsc_doic:filter_candidates(
+        {ok, Partition} = necto_diameter_doic:filter_candidates(
             #{sampled_at => 0, candidates => Candidates}, {Draw, 0, 0}
         ),
         ExpectedEligible = [

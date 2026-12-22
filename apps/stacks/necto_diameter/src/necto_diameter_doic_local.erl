@@ -1,4 +1,4 @@
--module(opendsc_doic_local).
+-module(necto_diameter_doic_local).
 -moduledoc """
 Pure transition decisions for one shared local Peer reporting OCS.
 

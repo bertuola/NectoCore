@@ -1,10 +1,10 @@
 -module(opendsc_backend_fixture).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Small backend behavior fixture for startup validation tests.".
 
 -export([handle_request/3]).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request(_Command, Message, Context) ->
     case maps:get(outcome, Context, result) of
         answer ->

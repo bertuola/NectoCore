@@ -102,7 +102,7 @@ validate_backends(
     [#{id := Id, module := Module, applications := Applications} | Rest],
     ApplicationModules
 ) ->
-    case opendsc_backend:validate(Module) of
+    case necto_diameter_backend:validate(Module) of
         ok ->
             case validate_backend_applications(Applications, ApplicationModules) of
                 ok -> validate_backends(Rest, ApplicationModules);
@@ -316,7 +316,7 @@ Return inconsistent SCTP peer conditions without changing alarms.
 
 <!-- example: illustrative; reason: this API example is also exercised by ct_doctest -->
 ```erlang
-1> Params = (opendsc_sctp_params:default())#{assoc_max_retrans => 10}.
+1> Params = (necto_diameter_sctp_params:default())#{assoc_max_retrans => 10}.
 2> Identity = #{id => <<"p">>, origin_host => <<"p.example">>, origin_realm => <<"example">>}.
 3> Endpoints = #{address => {127,0,0,2}, addresses => [{127,0,0,2}], local_address => {127,0,0,1}, local_addresses => [{127,0,0,1}]}.
 4> Peer = maps:merge(Identity, Endpoints#{direction => inbound, local_port => 3868, transport => sctp, sctp_params => Params}).
@@ -333,7 +333,7 @@ sctp_parameter_conditions(Peers) ->
         {Id, {maps:get(assoc_max_retrans, Params), maps:get(path_max_retrans, Params), Paths}}
      || #{transport := sctp, sctp_params := Params, id := Id, addresses := Addresses} <- Peers,
         Paths <- [max(1, length(Addresses))],
-        not opendsc_sctp_params:consistent(Params, Paths)
+        not necto_diameter_sctp_params:consistent(Params, Paths)
     ]).
 
 -doc "Start one peer's transport under a fresh generation and return its exact transport Ref. Failures after a Ref exists are discarded before returning; {uncertain, Reason} means the outcome cannot be proven and the caller must fail closed. Introduced in 0.1.0. Unreleased F10 addition.".
@@ -1471,7 +1471,7 @@ check_transport_availability(Peers) ->
         false ->
             ok;
         true ->
-            case opendsc_sctp_params:availability() of
+            case necto_diameter_sctp_params:availability() of
                 ok ->
                     ok;
                 {error, Reason} ->
@@ -1524,7 +1524,7 @@ inbound_transport(Peer, Metadata, _Config) ->
                     ] ++ device_options(Device)}};
         #{transport := sctp, addresses := [_ | _] = Addresses, port := Port} = Endpoint ->
             Device = maps:get(device, Endpoint, undefined),
-            Params = maps:get(sctp_params, Peer, opendsc_sctp_params:default()),
+            Params = maps:get(sctp_params, Peer, necto_diameter_sctp_params:default()),
             {ok,
                 {listen, opendsc_sctp_transport,
                     [
@@ -1536,7 +1536,7 @@ inbound_transport(Peer, Metadata, _Config) ->
                             {port, Port},
                             family(hd(Addresses)),
                             {opendsc_device, Device}
-                        ] ++ opendsc_sctp_params:socket_options(Params, Device)}};
+                        ] ++ necto_diameter_sctp_params:socket_options(Params, Device)}};
         _ ->
             {error, invalid_listener_endpoint}
     end.
@@ -1647,7 +1647,7 @@ peer_options(#{transport := sctp} = P, Metadata) ->
         [{port, maps:get(local_port, P, 0)}] ++
         [{ip, L} || L <- maps:get(local_addresses, P)] ++
         [family(maps:get(address, P))] ++
-        opendsc_sctp_params:socket_options(maps:get(sctp_params, P), Device);
+        necto_diameter_sctp_params:socket_options(maps:get(sctp_params, P), Device);
 peer_options(P, Metadata) ->
     A = maps:get(address, P),
     [

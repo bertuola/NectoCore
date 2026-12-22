@@ -1,4 +1,4 @@
--module(opendsc_capture_pcapng).
+-module(necto_diameter_capture_pcapng).
 -moduledoc """
 Encode sanitized Diameter messages as pcapng records over synthetic IPv4.
 

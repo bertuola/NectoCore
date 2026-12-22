@@ -114,7 +114,7 @@ malformed_success_answer_has_no_equipment_decision_test() ->
     },
     ?assertMatch(
         {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1445}}},
-        opendsc_s13_validation:validate(Packet, answer)
+        necto_diameter_s13_validation:validate(Packet, answer)
     ).
 
 envelope() ->

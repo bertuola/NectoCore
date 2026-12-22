@@ -74,7 +74,7 @@ check(Apps) ->
 
 exceptions() ->
     [{opendsc_config_schema, opendsc_roles, "removed by C2"},
-     {opendsc_config_schema, opendsc_sctp_params, "removed by C2"},
+     {opendsc_config_schema, necto_diameter_sctp_params, "removed by C2"},
      {opendsc_config_store, opendsc_doic_sequence_store, "removed by C2"}].
 
 ebin(App) ->

@@ -1,4 +1,4 @@
--module(opendsc_s6a_validation).
+-module(necto_diameter_s6a_validation).
 -moduledoc <<
     "Validate decoded S6a/S6d packets against the Release 19 application dictionary and protocol envelope.\n",
     "Returns protocol error details for request handling without exposing AVP values to diagnostics.\n\n",
@@ -184,9 +184,9 @@ monitoring_identity(Children, Direction) ->
         [] ->
             {error, 5005, missing_avp('SCEF-ID')};
         [#diameter_avp{value = Value}] when is_binary(Value) ->
-            {ok, opendsc_routing:identity_key(Value)};
+            {ok, necto_diameter_identity:key(Value)};
         [#diameter_avp{data = Data}] when is_binary(Data) ->
-            {ok, opendsc_routing:identity_key(Data)};
+            {ok, necto_diameter_identity:key(Data)};
         [Avp | _] ->
             {error, 5004, Avp}
     end.
@@ -442,7 +442,7 @@ validate_scalar_condition(_) ->
 valid_service_selection(<<"*">>) ->
     true;
 valid_service_selection(Data) when is_binary(Data), byte_size(Data) > 0 ->
-    Lower = opendsc_routing:identity_key(Data),
+    Lower = necto_diameter_identity:key(Data),
     Labels = binary:split(Lower, <<".">>, [global]),
     EncodedLength = byte_size(Data) + 1,
     EncodedLength =< 63 andalso
@@ -1355,7 +1355,7 @@ validate_apn_service(Children, Seen) ->
     %% TS 29.272 V19.6.0 sections 7.3.35-36 and TS 23.003 section 9.1.
     case named_avps('Service-Selection', Children) of
         [#diameter_avp{data = Data} = Avp] when is_binary(Data) ->
-            Key = opendsc_routing:identity_key(Data),
+            Key = necto_diameter_identity:key(Data),
             case maps:is_key(Key, Seen) of
                 true -> {error, 5004, Avp};
                 false -> {ok, Seen#{Key => true}}

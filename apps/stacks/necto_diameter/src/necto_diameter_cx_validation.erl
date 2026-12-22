@@ -1,4 +1,4 @@
--module(opendsc_cx_validation).
+-module(necto_diameter_cx_validation).
 -moduledoc """
 Validate decoded Cx application messages and generic protocol-error answers.
 

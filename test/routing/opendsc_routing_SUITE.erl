@@ -193,7 +193,7 @@ validation_mode_for_test(_, _) ->
     undefined.
 
 init_per_group(sctp, C) ->
-    case opendsc_sctp_params:available() of
+    case necto_diameter_sctp_params:available() of
         true -> [{test_transport, sctp} | C];
         false -> {skip, "SCTP is not available on this host"}
     end.
@@ -700,7 +700,7 @@ capture_preserves_live_relay(C) ->
             Directory, binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)
         ),
         {ok, CaptureData} = file:read_file(CaptureFile),
-        ?assert(byte_size(CaptureData) > byte_size(opendsc_capture_pcapng:header())),
+        ?assert(byte_size(CaptureData) > byte_size(necto_diameter_capture_pcapng:header())),
         ?assertEqual(nomatch, binary:match(CaptureData, <<"synthetic-private-subscriber-marker">>)),
         Answer = opendsc_s6a_peer:answer(Forward),
         ok = peer_send(HSS, opendsc_s6a_peer:encode(Answer)),
@@ -2134,7 +2134,7 @@ forwarding(C) ->
                     DecodedAnswer = diameter_codec:decode(
                         diameter_gen_relay, encode(Answer)
                     ),
-                    ?assertEqual(ok, opendsc_s6a_validation:validate(DecodedAnswer, answer));
+                    ?assertEqual(ok, necto_diameter_s6a_validation:validate(DecodedAnswer, answer));
                 _ ->
                     ok
             end,
@@ -2332,7 +2332,7 @@ s6a_command_pair_forwarding(_C) ->
                     RequestCommand, <<"mme.example.net">>, Hop, End, false
                 ),
                 ?assertEqual([], Request#diameter_packet.errors),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Request, request)),
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Request, request)),
                 ok = peer_send(MME, opendsc_s6a_peer:encode_matrix(Request)),
                 {ok, Forward} = peer_recv(HSS, 2000),
                 ForwardHeader = Forward#diameter_packet.header,
@@ -2342,7 +2342,7 @@ s6a_command_pair_forwarding(_C) ->
                 ?assertEqual(End, ForwardHeader#diameter_header.end_to_end_id),
                 assert_original_avps(Request, Forward),
                 Answer = opendsc_s6a_peer:matrix_answer(Forward, AnswerCommand, 2001),
-                ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Answer, Forward)),
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Answer, Forward)),
                 AnswerSignature = signature(Answer#diameter_packet.avps),
                 ok = peer_send(HSS, opendsc_s6a_peer:encode_matrix(Answer)),
                 {ok, Returned} = peer_recv(MME, 2000),
@@ -4141,7 +4141,7 @@ screening_spoofed_origin(_C) ->
     ok = peer_send(MME, encode(Spoofed)),
     {ok, Answer} = peer_recv(MME, 2000),
     ?assertEqual([<<5003:32>>], data(268, Answer)),
-    ?assertEqual(ok, opendsc_s6a_validation:validate(Answer, answer)),
+    ?assertEqual(ok, necto_diameter_s6a_validation:validate(Answer, answer)),
     Snapshot = persistent_term:get({opendsc, config}),
     Policies = maps:get(partner_policies, Snapshot),
     IngressPolicy = maps:get(<<"mme.example.net">>, Policies),
@@ -4163,7 +4163,7 @@ screening_spoofed_origin(_C) ->
     {ok, ProtocolAnswer} = peer_recv(MME, 2000),
     ?assertEqual([<<3002:32>>], data(268, ProtocolAnswer)),
     ?assertEqual(true, (ProtocolAnswer#diameter_packet.header)#diameter_header.is_error),
-    ?assertEqual(ok, opendsc_s6a_validation:validate(ProtocolAnswer, answer)),
+    ?assertEqual(ok, necto_diameter_s6a_validation:validate(ProtocolAnswer, answer)),
     assert_no_forwarded_request(HSS, 100),
     assert_no_forwarded_request(SGSN, 100),
     {Logs, _} = drain_observations(),
@@ -4303,7 +4303,7 @@ screening_symmetric_topology(C) ->
             opendsc_s6a_peer:matrix_request('CLR', <<"hss.example.net">>, 702, 1702, false)
         )
     ),
-    ?assertEqual(ok, opendsc_s6a_validation:validate(CLR, request)),
+    ?assertEqual(ok, necto_diameter_s6a_validation:validate(CLR, request)),
     ok = peer_send(HSS, opendsc_s6a_peer:encode_matrix(CLR)),
     {ok, Forward} = peer_recv(MME, 2000),
     Answer = opendsc_s6a_peer:matrix_answer(Forward, 'CLA', 2001),

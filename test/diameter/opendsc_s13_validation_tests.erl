@@ -14,7 +14,7 @@ valid_ecr_and_ignored_vendor_specific_application_id_test() ->
             1
         ),
         ?assertEqual([], Packet#diameter_packet.errors),
-        ?assertEqual(ok, opendsc_s13_validation:validate(Packet, request))
+        ?assertEqual(ok, necto_diameter_s13_validation:validate(Packet, request))
     end).
 
 ecr_requires_valid_imei_and_auth_session_state_test() ->
@@ -22,17 +22,17 @@ ecr_requires_valid_imei_and_auth_session_state_test() ->
         MissingImei = request_packet([], [], 1),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1402}}},
-            opendsc_s13_validation:validate(MissingImei, request)
+            necto_diameter_s13_validation:validate(MissingImei, request)
         ),
         InvalidImei = request_packet([avp('IMEI', <<"1234567890123x">>)], [], 1),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1402}}},
-            opendsc_s13_validation:validate(InvalidImei, request)
+            necto_diameter_s13_validation:validate(InvalidImei, request)
         ),
         InvalidSessionState = request_packet([avp('IMEI', <<"12345678901234">>)], [], 0),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 277}}},
-            opendsc_s13_validation:validate(InvalidSessionState, request)
+            necto_diameter_s13_validation:validate(InvalidSessionState, request)
         ),
         MissingSessionState = InvalidSessionState#diameter_packet{
             avps = [
@@ -44,7 +44,7 @@ ecr_requires_valid_imei_and_auth_session_state_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 277}}},
-            opendsc_s13_validation:validate(MissingSessionState, request)
+            necto_diameter_s13_validation:validate(MissingSessionState, request)
         ),
         ProhibitedSessionTimeout = InvalidSessionState#diameter_packet{
             avps = InvalidSessionState#diameter_packet.avps ++ [base_avp(27, <<60:32>>)],
@@ -52,7 +52,7 @@ ecr_requires_valid_imei_and_auth_session_state_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 5008, failed_avp := #diameter_avp{code = 27}}},
-            opendsc_s13_validation:validate(ProhibitedSessionTimeout, request)
+            necto_diameter_s13_validation:validate(ProhibitedSessionTimeout, request)
         )
     end).
 
@@ -68,7 +68,7 @@ ecr_rejects_malformed_terminal_information_and_unknown_mandatory_avps_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5009, failed_avp := #diameter_avp{code = 1402}}},
-            opendsc_s13_validation:validate(DuplicateImei, request)
+            necto_diameter_s13_validation:validate(DuplicateImei, request)
         ),
         UnknownMandatory = request_packet(
             [avp('IMEI', <<"12345678901234">>)],
@@ -77,7 +77,7 @@ ecr_rejects_malformed_terminal_information_and_unknown_mandatory_avps_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5001, failed_avp := #diameter_avp{code = 9999}}},
-            opendsc_s13_validation:validate(UnknownMandatory, request)
+            necto_diameter_s13_validation:validate(UnknownMandatory, request)
         )
     end).
 
@@ -94,7 +94,7 @@ ecr_header_and_meid_are_rejected_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 3001}},
-            opendsc_s13_validation:validate(WrongApplication, request)
+            necto_diameter_s13_validation:validate(WrongApplication, request)
         ),
         WrongCommand = Valid#diameter_packet{
             header = (Valid#diameter_packet.header)#diameter_header{cmd_code = 316},
@@ -102,7 +102,7 @@ ecr_header_and_meid_are_rejected_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 3008}},
-            opendsc_s13_validation:validate(WrongCommand, request)
+            necto_diameter_s13_validation:validate(WrongCommand, request)
         ),
         NotProxyable = Valid#diameter_packet{
             header = (Valid#diameter_packet.header)#diameter_header{is_proxiable = false},
@@ -110,7 +110,7 @@ ecr_header_and_meid_are_rejected_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 3008}},
-            opendsc_s13_validation:validate(NotProxyable, request)
+            necto_diameter_s13_validation:validate(NotProxyable, request)
         ),
         WrongDirection = Valid#diameter_packet{
             header = (Valid#diameter_packet.header)#diameter_header{is_request = false},
@@ -118,7 +118,7 @@ ecr_header_and_meid_are_rejected_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 3008}},
-            opendsc_s13_validation:validate(WrongDirection, request)
+            necto_diameter_s13_validation:validate(WrongDirection, request)
         ),
         Meid = grouped_avp('Terminal-Information', [
             avp('IMEI', <<"12345678901234">>),
@@ -130,7 +130,7 @@ ecr_header_and_meid_are_rejected_test() ->
             }
         ]),
         WithMeid = request_packet_with_terminal(Meid, [], 1),
-        ?assertNotEqual(ok, opendsc_s13_validation:validate(WithMeid, request))
+        ?assertNotEqual(ok, necto_diameter_s13_validation:validate(WithMeid, request))
     end).
 
 eca_requires_success_status_and_valid_implicit_session_test() ->
@@ -138,7 +138,7 @@ eca_requires_success_status_and_valid_implicit_session_test() ->
         lists:foreach(
             fun(Status) ->
                 ?assertEqual(
-                    ok, opendsc_s13_validation:validate(answer_packet(Status, 2001, 1), answer)
+                    ok, necto_diameter_s13_validation:validate(answer_packet(Status, 2001, 1), answer)
                 )
             end,
             [0, 1, 2]
@@ -146,24 +146,24 @@ eca_requires_success_status_and_valid_implicit_session_test() ->
         MissingStatus = answer_packet(undefined, 2001, 1),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1445}}},
-            opendsc_s13_validation:validate(MissingStatus, answer)
+            necto_diameter_s13_validation:validate(MissingStatus, answer)
         ),
         InvalidStatus = answer_packet(3, 2001, 1),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1445}}},
-            opendsc_s13_validation:validate(InvalidStatus, answer)
+            necto_diameter_s13_validation:validate(InvalidStatus, answer)
         ),
         StatusOnError = answer_packet(0, 5001, 1),
         ?assertMatch(
             {error, #{result_code := 5008, failed_avp := #diameter_avp{code = 1445}}},
-            opendsc_s13_validation:validate(StatusOnError, answer)
+            necto_diameter_s13_validation:validate(StatusOnError, answer)
         ),
         UnknownEquipment = answer_packet(undefined, {experimental, 10415, 5422}, 1),
-        ?assertEqual(ok, opendsc_s13_validation:validate(UnknownEquipment, answer)),
+        ?assertEqual(ok, necto_diameter_s13_validation:validate(UnknownEquipment, answer)),
         InvalidSessionState = answer_packet(0, 2001, 0),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 277}}},
-            opendsc_s13_validation:validate(InvalidSessionState, answer)
+            necto_diameter_s13_validation:validate(InvalidSessionState, answer)
         )
     end).
 
@@ -172,12 +172,12 @@ eca_rejects_missing_or_ambiguous_result_test() ->
         MissingResult = answer_packet(0, undefined, 1),
         ?assertMatch(
             {error, #{result_code := 5005}},
-            opendsc_s13_validation:validate(MissingResult, answer)
+            necto_diameter_s13_validation:validate(MissingResult, answer)
         ),
         BothResults = answer_packet(0, {both, 2001, 10415, 5422}, 1),
         ?assertMatch(
             {error, #{result_code := 5004}},
-            opendsc_s13_validation:validate(BothResults, answer)
+            necto_diameter_s13_validation:validate(BothResults, answer)
         )
     end).
 
@@ -195,11 +195,11 @@ eca_rejects_duplicate_experimental_result_children_test() ->
         ]),
         ?assertMatch(
             {error, #{result_code := 5009, failed_avp := #diameter_avp{code = 266}}},
-            opendsc_s13_validation:validate(DuplicateVendor, answer)
+            necto_diameter_s13_validation:validate(DuplicateVendor, answer)
         ),
         ?assertMatch(
             {error, #{result_code := 5009, failed_avp := #diameter_avp{code = 298}}},
-            opendsc_s13_validation:validate(DuplicateCode, answer)
+            necto_diameter_s13_validation:validate(DuplicateCode, answer)
         )
     end).
 

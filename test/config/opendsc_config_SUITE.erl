@@ -249,7 +249,7 @@ warm_step_failures(C) ->
 warm_api_changes(C) -> run(warm_api_changes, #{}, normal, C).
 warm_unavailable_sctp_spare(C) -> run(warm_unavailable_sctp_spare, #{}, normal, C).
 warm_sctp_spare(C) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run(warm_sctp_spare, #{}, normal, C);
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
@@ -2415,7 +2415,7 @@ child_case(warm_unavailable_sctp_spare, Fixture) ->
         ),
         ?assertEqual(Before, snapshot()),
         ?assertEqual(StableRefs, transport_refs(listen)),
-        ok = opendsc_sctp_params:test_availability(false),
+        ok = necto_diameter_sctp_params:test_availability(false),
         try
             Candidate = (document([a, b, c]))#{
                 <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c)]
@@ -2429,7 +2429,7 @@ child_case(warm_unavailable_sctp_spare, Fixture) ->
             ?assertEqual([a, b], installed(Ports)),
             relay(A, B)
         after
-            ok = opendsc_sctp_params:test_availability(undefined)
+            ok = necto_diameter_sctp_params:test_availability(undefined)
         end
     end);
 child_case(warm_sctp_spare, Fixture) ->
@@ -3844,7 +3844,7 @@ child_case(capture_warm_peer_configuration, Fixture) ->
                 {error, not_found},
                 opendsc_capture:start_capture(<<"c">>, <<"operator">>, masked, 10000)
             ),
-            case opendsc_sctp_params:availability() of
+            case necto_diameter_sctp_params:availability() of
                 ok ->
                     Candidate = (document([a, b, c]))#{
                         <<"peers">> => [peer(a), peer(b), sctp_spare_peer(c)]

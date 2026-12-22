@@ -41,7 +41,7 @@ wire_header_version_and_length_test() ->
         <<1, Length:24, Rest/binary>> = Bin,
         ?assertMatch(
             {error, #{result_code := 5011}},
-            opendsc_cx_validation:validate(
+            necto_diameter_cx_validation:validate(
                 #diameter_packet{bin = <<2, Length:24, Rest/binary>>}, answer
             )
         ),
@@ -49,7 +49,7 @@ wire_header_version_and_length_test() ->
             fun(Declared) ->
                 ?assertMatch(
                     {error, #{result_code := 5015}},
-                    opendsc_cx_validation:validate(
+                    necto_diameter_cx_validation:validate(
                         #diameter_packet{bin = <<1, Declared:24, Rest/binary>>}, answer
                     )
                 )
@@ -109,18 +109,18 @@ missing_and_duplicate_named_destination_test() ->
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), <<"sensitive-second">>)),
         ?assertMatch(
             {ok, #diameter_avp{code = 293, data = <<"sensitive-second.example.net">>}},
-            opendsc_cx_validation:wire_failed_avp(DuplicatePacket, Error)
+            necto_diameter_cx_validation:wire_failed_avp(DuplicatePacket, Error)
         ),
         ?assertEqual(
             {error, unavailable},
-            opendsc_cx_validation:wire_failed_avp(
+            necto_diameter_cx_validation:wire_failed_avp(
                 DuplicatePacket, Error#{failed_avp_path => [1]}
             )
         ),
         {error, MissingError} = validate(NoHost),
         ?assertMatch(
             {ok, #diameter_avp{code = 293, is_mandatory = true}},
-            opendsc_cx_validation:wire_failed_avp(NoHost, MissingError)
+            necto_diameter_cx_validation:wire_failed_avp(NoHost, MissingError)
         )
     end).
 
@@ -134,7 +134,7 @@ missing_group_example_has_required_wire_shape_test() ->
         {error, #{result_code := 5005} = Error} = validate(Packet),
         ?assertMatch(
             {ok, #diameter_avp{code = 615, vendor_id = 10415, type = 'Grouped'}},
-            opendsc_cx_validation:wire_failed_avp(Packet, Error)
+            necto_diameter_cx_validation:wire_failed_avp(Packet, Error)
         )
     end).
 
@@ -353,7 +353,7 @@ nested_failed_avp_is_resolved_without_exposing_error_payload_test() ->
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), <<"synthetic-secret">>)),
         ?assertMatch(
             {ok, #diameter_avp{code = 610, data = <<"synthetic-secret">>}},
-            opendsc_cx_validation:wire_failed_avp(Packet, Error)
+            necto_diameter_cx_validation:wire_failed_avp(Packet, Error)
         )
     end).
 
@@ -389,7 +389,7 @@ repeated_nested_failed_avp_uses_parent_occurrence_test() ->
         ],
         ?assertEqual(FirstItem, lists:nth(Position, Avps)),
         ?assertMatch(
-            {ok, #diameter_avp{code = 635}}, opendsc_cx_validation:wire_failed_avp(Packet, Error)
+            {ok, #diameter_avp{code = 635}}, necto_diameter_cx_validation:wire_failed_avp(Packet, Error)
         ),
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), <<"synthetic-ha1">>))
     end).
@@ -491,7 +491,7 @@ known_m_bit_and_wrong_context_test() ->
         },
         WrongPacket = answer(300, [avp(268, undefined, <<2001:32>>), WrongContext]),
         ?assertNotEqual(ok, validate(WrongPacket)),
-        ?assertNotEqual(ok, opendsc_cx_validation:validate(WrongPacket, answer, relay))
+        ?assertNotEqual(ok, necto_diameter_cx_validation:validate(WrongPacket, answer, relay))
     end).
 
 unknown_mandatory_and_payload_free_error_test() ->
@@ -503,7 +503,7 @@ unknown_mandatory_and_payload_free_error_test() ->
         Error = validate(Packet),
         ?assertMatch({error, #{result_code := 5001}}, Error),
         ?assertMatch({error, #{failed_avp := #diameter_avp{name = undefined}}}, Error),
-        ?assertEqual(ok, opendsc_cx_validation:validate(Packet, answer, relay)),
+        ?assertEqual(ok, necto_diameter_cx_validation:validate(Packet, answer, relay)),
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), <<"secret-marker">>))
     end).
 
@@ -535,7 +535,7 @@ validate(#diameter_packet{header = #diameter_header{is_request = Request}} = Pac
             true -> request;
             false -> answer
         end,
-    opendsc_cx_validation:validate(Packet, Direction).
+    necto_diameter_cx_validation:validate(Packet, Direction).
 
 answer(Command, Extra) ->
     packet(Command, false, false, common() ++ Extra).

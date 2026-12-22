@@ -31,7 +31,7 @@
 
 -doc "Diameter transport start/3 callback for SCTP: register the owner, start diameter_sctp with the observing message callback, publish listener readiness, and attach the transport pid. Introduced in 0.1.0.".
 start(Transport, Service, Config) ->
-    case opendsc_sctp_params:runtime_eligible() of
+    case necto_diameter_sctp_params:runtime_eligible() of
         ok ->
             start_eligible(Transport, Service, Config);
         {error, Reason} = Error ->

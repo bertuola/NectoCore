@@ -20,7 +20,7 @@ synthetic_peers_exchange_over_sctp() ->
                     fun({Request, Answer}) ->
                         Packet = opendsc_cx_peer:call(Scscf, Request, maps:get(identity, Hss)),
                         ?assertMatch(#diameter_packet{errors = [], msg = [Answer | _]}, Packet),
-                        ?assertEqual(ok, opendsc_cx_validation:validate(Packet, answer)),
+                        ?assertEqual(ok, necto_diameter_cx_validation:validate(Packet, answer)),
                         assert_answer_content(Answer, Packet)
                     end,
                     [{'UAR', 'UAA'}, {'SAR', 'SAA'}, {'LIR', 'LIA'}, {'MAR', 'MAA'}]

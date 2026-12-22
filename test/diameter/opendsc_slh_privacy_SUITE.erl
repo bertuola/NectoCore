@@ -93,7 +93,7 @@ slh_artifacts_exclude_markers(_Config) ->
         ]),
     lists:foreach(
         fun(Mode) ->
-            {ok, Output} = opendsc_capture_redactor:redact(opendsc_slh_r19, Wire, Mode),
+            {ok, Output} = necto_diameter_capture_redactor:redact(opendsc_slh_r19, Wire, Mode),
             ?assertEqual(nomatch, binary:match(Output, Topology)),
             case Mode of
                 masked ->

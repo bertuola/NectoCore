@@ -14,7 +14,7 @@ cx_proxy_and_capture_privacy_test() ->
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
         lists:foreach(
             fun(Mode) ->
-                {ok, Captured} = opendsc_capture_redactor:redact(ts29229_cx, Wire, Mode),
+                {ok, Captured} = necto_diameter_capture_redactor:redact(ts29229_cx, Wire, Mode),
                 ?assertMatch(
                     #diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Captured)
                 ),
@@ -46,12 +46,12 @@ cx_authentication_and_failed_avp_test() ->
             Failed
         ]),
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
-        {ok, ProductionCapture} = opendsc_capture_redactor:redact(opendsc_cx_r19, Wire, masked),
-        {ok, ComparisonCapture} = opendsc_capture_redactor:redact(ts29229_cx, Wire, masked),
+        {ok, ProductionCapture} = necto_diameter_capture_redactor:redact(opendsc_cx_r19, Wire, masked),
+        {ok, ComparisonCapture} = necto_diameter_capture_redactor:redact(ts29229_cx, Wire, masked),
         ?assertEqual(ComparisonCapture, ProductionCapture),
         lists:foreach(
             fun(Mode) ->
-                {ok, Captured} = opendsc_capture_redactor:redact(ts29229_cx, Wire, Mode),
+                {ok, Captured} = necto_diameter_capture_redactor:redact(ts29229_cx, Wire, Mode),
                 lists:foreach(
                     fun(Marker) -> ?assertEqual(nomatch, binary:match(Captured, Marker)) end,
                     [
@@ -91,7 +91,7 @@ cx_unexpected_known_extension_fails_closed_test() ->
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
         ?assertEqual(
             {error, unclassifiable_avp},
-            opendsc_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids)
+            necto_diameter_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids)
         )
     end).
 
@@ -144,7 +144,7 @@ cx_named_dictionary_paths_have_capture_classifications_test() ->
                                     _ -> Vendor
                                 end,
                             {Name, Type} = ts29229_cx:avp_name(Code, EffectiveVendor),
-                            Class = opendsc_capture_cx:classify(
+                            Class = necto_diameter_capture_cx:classify(
                                 ts29229_cx, Parent, Code, EffectiveVendor, Name, Type
                             ),
                             case Name of
@@ -171,7 +171,7 @@ cx_deferred_authentication_extension_fails_closed_test() ->
             fun(Mode) ->
                 ?assertEqual(
                     {error, unclassifiable_avp},
-                    opendsc_capture_redactor:redact(ts29229_cx, Wire, Mode)
+                    necto_diameter_capture_redactor:redact(ts29229_cx, Wire, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]
@@ -192,7 +192,7 @@ cx_overload_and_authentication_vendor_collision_test() ->
         Wire = packet(303, false, [avp(268, undefined, <<2001:32>>), Overload, Auth]),
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
         {ok, Captured} =
-            opendsc_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
+            necto_diameter_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
         [CapturedOverload] = values(623, undefined, body(Captured)),
         ?assertEqual([<<120:32>>], values(625, undefined, CapturedOverload)),
         [CapturedAuth] = values(612, 10415, body(Captured)),
@@ -210,7 +210,7 @@ cx_charging_uri_is_masked_and_decodable_test() ->
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
         lists:foreach(
             fun(Mode) ->
-                {ok, Captured} = opendsc_capture_redactor:redact(ts29229_cx, Wire, Mode),
+                {ok, Captured} = necto_diameter_capture_redactor:redact(ts29229_cx, Wire, Mode),
                 ?assertMatch(
                     #diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Captured)
                 ),
@@ -239,7 +239,7 @@ cx_restoration_identity_stays_masked_test() ->
         ]),
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Wire)),
         {ok, Captured} =
-            opendsc_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
+            necto_diameter_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
         ?assertNotEqual(nomatch, binary:match(Captured, <<"normal-identity">>)),
         lists:foreach(
             fun(Marker) -> ?assertEqual(nomatch, binary:match(Captured, Marker)) end,
@@ -268,7 +268,7 @@ cx_generic_error_answer_test() ->
             )
         ),
         {ok, Captured} =
-            opendsc_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
+            necto_diameter_capture_redactor:redact(ts29229_cx, Wire, unmasked_subscriber_ids),
         lists:foreach(
             fun(Marker) -> ?assertEqual(nomatch, binary:match(Captured, Marker)) end,
             [<<"private-session">>, <<"private-error">>, <<"failed-identity">>]
@@ -287,7 +287,7 @@ shared_application_id_does_not_select_cx_policy_test() ->
         #diameter_packet{bin = Wire} = diameter_codec:encode(
             diameter_gen_base_rfc6733, [Header | Avps]
         ),
-        {ok, Captured} = opendsc_capture_redactor:redact(
+        {ok, Captured} = necto_diameter_capture_redactor:redact(
             diameter_gen_base_rfc6733, Wire, masked
         ),
         ?assertNotEqual(nomatch, binary:match(Captured, <<"legacy-session">>))
@@ -301,7 +301,7 @@ cx_untrusted_padding_is_not_persisted_test() ->
         ),
         ?assertNotEqual(Wire, Padded),
         ?assertMatch(#diameter_packet{errors = []}, diameter_codec:decode(ts29229_cx, Padded)),
-        {ok, Captured} = opendsc_capture_redactor:redact(ts29229_cx, Padded, masked),
+        {ok, Captured} = necto_diameter_capture_redactor:redact(ts29229_cx, Padded, masked),
         ?assertEqual(nomatch, binary:match(Captured, <<$X>>)),
         ?assertEqual(byte_size(Padded), byte_size(Captured))
     end).

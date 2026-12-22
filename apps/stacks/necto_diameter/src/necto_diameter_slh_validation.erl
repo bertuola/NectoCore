@@ -1,4 +1,4 @@
--module(opendsc_slh_validation).
+-module(necto_diameter_slh_validation).
 -moduledoc """
 Validate decoded 3GPP TS 29.173 SLh RIR/RIA envelopes.
 
@@ -18,7 +18,7 @@ This module reads no configuration.
     ok | {error, #{result_code := 3000..5999, failed_avp => #diameter_avp{}}}.
 validate(#diameter_packet{} = Packet, Direction) when
     Direction =:= request; Direction =:= answer
- ->
+->
     case decode_packet(Packet) of
         {error, Code, Avp} ->
             validation_error(Code, Avp);
@@ -141,10 +141,14 @@ validate_result(Header, Avps) ->
     Results = find_avps(268, undefined, Avps),
     Experimental = find_avps(297, undefined, Avps),
     case {Results, Experimental} of
-        {[], []} -> validation_error(5005, #diameter_avp{code = 268});
-        {[_, Duplicate | _], _} -> validation_error(5009, Duplicate);
-        {_, [_, Duplicate | _]} -> validation_error(5009, Duplicate);
-        {[_], [_]} -> validation_error(5004, undefined);
+        {[], []} ->
+            validation_error(5005, #diameter_avp{code = 268});
+        {[_, Duplicate | _], _} ->
+            validation_error(5009, Duplicate);
+        {_, [_, Duplicate | _]} ->
+            validation_error(5009, Duplicate);
+        {[_], [_]} ->
+            validation_error(5004, undefined);
         {[Result], []} ->
             case avp_integer(Result) of
                 Code when is_integer(Code), Code >= 2000, Code =< 5999 ->
@@ -153,7 +157,8 @@ validate_result(Header, Avps) ->
                         true -> ok;
                         false -> validation_error(5004, Result)
                     end;
-                _ -> validation_error(5004, Result)
+                _ ->
+                    validation_error(5004, Result)
             end;
         {[], [Entry]} ->
             validate_experimental_result(Entry)
@@ -168,9 +173,12 @@ validate_experimental_result(Entry) ->
                         Value when is_integer(Value), Value > 0 -> ok;
                         _ -> validation_error(5004, Code)
                     end;
-                {{error, ErrorCode, Avp}, _} -> validation_error(ErrorCode, Avp);
-                {_, {error, ErrorCode, Avp}} -> validation_error(ErrorCode, Avp);
-                {{ok, Vendor}, _} -> validation_error(5004, Vendor)
+                {{error, ErrorCode, Avp}, _} ->
+                    validation_error(ErrorCode, Avp);
+                {_, {error, ErrorCode, Avp}} ->
+                    validation_error(ErrorCode, Avp);
+                {{ok, Vendor}, _} ->
+                    validation_error(5004, Vendor)
             end;
         not_grouped ->
             validation_error(5004, avp_header(Entry))
@@ -218,14 +226,17 @@ mme_name(Children) ->
         [Avp] ->
             case avp_data(Avp) of
                 Identity when is_binary(Identity), byte_size(Identity) > 0 ->
-                    case opendsc_config:valid_identity(Identity) of
+                    case necto_diameter_identity:valid(Identity) of
                         true -> {ok, Identity};
                         false -> {error, Avp}
                     end;
-                _ -> none
+                _ ->
+                    none
             end;
-        [_, Duplicate | _] -> {error, Duplicate};
-        [] -> none
+        [_, Duplicate | _] ->
+            {error, Duplicate};
+        [] ->
+            none
     end.
 
 grammar_error([], _) ->
@@ -283,7 +294,7 @@ first_decode_error([]) ->
     none;
 first_decode_error([{Code, #diameter_avp{} = Avp} | _]) when
     Code >= 3000, Code =< 5999
- ->
+->
     {Code, Avp};
 first_decode_error([Code | _]) when is_integer(Code), Code >= 3000, Code =< 5999 ->
     {Code, undefined};

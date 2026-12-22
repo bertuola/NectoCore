@@ -31,7 +31,7 @@ malformed_packets_fail_safely() ->
                 header = Header,
                 bin = binary:copy(<<Byte>>, Size)
             },
-            case opendsc_cx_validation:validate(Packet, Direction) of
+            case necto_diameter_cx_validation:validate(Packet, Direction) of
                 {error, #{result_code := Code}} when Code >= 3000, Code =< 5999 -> true;
                 _ -> false
             end
@@ -64,7 +64,7 @@ malformed_lengths_and_flags() ->
                     false -> answer
                 end,
             Packet = #diameter_packet{bin = Bin},
-            case opendsc_cx_validation:validate(Packet, Direction) of
+            case necto_diameter_cx_validation:validate(Packet, Direction) of
                 {error, #{result_code := Code}} = Error when Code >= 3000, Code =< 5999 ->
                     binary:match(term_to_binary(Error), <<"secret-marker">>) =:= nomatch;
                 _ ->
@@ -99,7 +99,7 @@ malformed_nested_groups() ->
                     0 -> answer;
                     _ -> request
                 end,
-            case opendsc_cx_validation:validate(#diameter_packet{bin = Bin}, Direction) of
+            case necto_diameter_cx_validation:validate(#diameter_packet{bin = Bin}, Direction) of
                 {error, #{result_code := Code}} = Error when Code >= 3000, Code =< 5999 ->
                     binary:match(term_to_binary(Error), <<"secret-marker">>) =:= nomatch;
                 _ ->
@@ -150,7 +150,7 @@ named_host_cardinality() ->
             #diameter_packet{bin = Bin} = diameter_codec:encode(
                 opendsc_cx_r19, [Header | Avps]
             ),
-            Result = opendsc_cx_validation:validate(#diameter_packet{bin = Bin}, request),
+            Result = necto_diameter_cx_validation:validate(#diameter_packet{bin = Bin}, request),
             case {Count, Result} of
                 {0, {error, #{result_code := 5005}}} -> true;
                 {1, ok} -> true;

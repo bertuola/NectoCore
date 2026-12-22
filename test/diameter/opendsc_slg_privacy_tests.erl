@@ -33,7 +33,7 @@ location_and_subscriber_markers_follow_both_capture_modes_test() ->
         ]),
         lists:foreach(
             fun(Mode) ->
-                {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_slg_r19, Wire, Mode),
+                {ok, Redacted} = necto_diameter_capture_redactor:redact(opendsc_slg_r19, Wire, Mode),
                 ?assertEqual(nomatch, binary:match(Redacted, Location)),
                 ?assertEqual(nomatch, binary:match(Redacted, <<"slg-mme-name-marker">>)),
                 ?assertEqual(nomatch, binary:match(Redacted, <<"slg-mme-realm-marker">>)),
@@ -74,11 +74,11 @@ unknown_or_malformed_sl_g_content_fails_closed_test() ->
             fun(Mode) ->
                 ?assertEqual(
                     {error, unclassifiable_avp},
-                    opendsc_capture_redactor:redact(opendsc_slg_r19, UnknownWire, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_slg_r19, UnknownWire, Mode)
                 ),
                 ?assertEqual(
                     {error, invalid_input},
-                    opendsc_capture_redactor:redact(opendsc_slg_r19, <<1, 2, 3>>, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_slg_r19, <<1, 2, 3>>, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]

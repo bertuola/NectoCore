@@ -1,5 +1,5 @@
 -module(opendsc_test_cx_hss).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc """
 Synthetic test-only Cx HSS backend. It uses no real subscriber information,
 and its deterministic authentication values exist only for protocol tests.
@@ -7,7 +7,7 @@ and its deterministic authentication values exist only for protocol tests.
 
 -export([handle_request/3, request/4, push_rtr/3, push_ppr/3]).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request(Command, Message, Context) ->
     ok = opendsc_test_cx_hss_counter:increment(),
     maybe_crash(),
@@ -15,15 +15,15 @@ handle_request(Command, Message, Context) ->
     answer(Command, Message, Context).
 
 -spec request(binary(), atom(), map(), list()) ->
-    {ok, opendsc_backend:message()} | {error, term()}.
+    {ok, necto_diameter_backend:message()} | {error, term()}.
 request(LocalIdentity, Command, Avps, Options) when is_map(Avps) ->
     opendsc:request(LocalIdentity, cx, Command, [Command | Avps], Options).
 
--spec push_rtr(binary(), map(), list()) -> {ok, opendsc_backend:message()} | {error, term()}.
+-spec push_rtr(binary(), map(), list()) -> {ok, necto_diameter_backend:message()} | {error, term()}.
 push_rtr(LocalIdentity, Avps, Options) ->
     request(LocalIdentity, 'RTR', Avps, Options).
 
--spec push_ppr(binary(), map(), list()) -> {ok, opendsc_backend:message()} | {error, term()}.
+-spec push_ppr(binary(), map(), list()) -> {ok, necto_diameter_backend:message()} | {error, term()}.
 push_ppr(LocalIdentity, Avps, Options) ->
     request(LocalIdentity, 'PPR', Avps, Options).
 

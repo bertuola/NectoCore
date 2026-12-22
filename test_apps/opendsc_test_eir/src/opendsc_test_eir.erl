@@ -1,5 +1,5 @@
 -module(opendsc_test_eir).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Synthetic test-only S13 EIR backend with no real equipment identities.".
 
 -export([handle_request/3]).
@@ -8,7 +8,7 @@
 Return deterministic EIR decisions for loopback tests. Outcomes are controlled
 by `opendsc_test_eir_counter` and use synthetic request identifiers only.
 """.
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request('ECR', ['ECR' | Request], Context) ->
     ok = opendsc_test_eir_counter:increment(),
     Outcome = opendsc_test_eir_counter:outcome(),

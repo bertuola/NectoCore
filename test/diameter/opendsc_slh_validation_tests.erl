@@ -11,7 +11,7 @@ valid_rir_test() ->
         avp(283, undefined, <<"hss.example.net">>),
         avp(1, undefined, <<"001010123456789">>)
     ]),
-    ?assertEqual(ok, opendsc_slh_validation:validate(Packet, request)).
+    ?assertEqual(ok, necto_diameter_slh_validation:validate(Packet, request)).
 
 missing_subscriber_test() ->
     Packet = packet(true, [
@@ -21,7 +21,7 @@ missing_subscriber_test() ->
         avp(296, undefined, <<"example.net">>),
         avp(283, undefined, <<"hss.example.net">>)
     ]),
-    ?assertMatch({error, #{result_code := 5005}}, opendsc_slh_validation:validate(Packet, request)).
+    ?assertMatch({error, #{result_code := 5005}}, necto_diameter_slh_validation:validate(Packet, request)).
 
 valid_msisdn_test() ->
     Packet = packet(true, [
@@ -32,7 +32,7 @@ valid_msisdn_test() ->
         avp(283, undefined, <<"hss.example.net">>),
         avp(701, 10415, <<16#91, 16#19, 16#21>>)
     ]),
-    ?assertEqual(ok, opendsc_slh_validation:validate(Packet, request)).
+    ?assertEqual(ok, necto_diameter_slh_validation:validate(Packet, request)).
 
 valid_mme_ria_test() ->
     Serving = avp(2401, 10415, [
@@ -47,7 +47,7 @@ valid_mme_ria_test() ->
         avp(268, undefined, <<2001:32>>),
         Serving
     ]),
-    ?assertEqual(ok, opendsc_slh_validation:validate(Packet, answer)).
+    ?assertEqual(ok, necto_diameter_slh_validation:validate(Packet, answer)).
 
 missing_mme_ria_test() ->
     Packet = packet(false, [
@@ -57,7 +57,7 @@ missing_mme_ria_test() ->
         avp(296, undefined, <<"example.net">>),
         avp(268, undefined, <<2001:32>>)
     ]),
-    ?assertMatch({error, #{result_code := 5005}}, opendsc_slh_validation:validate(Packet, answer)).
+    ?assertMatch({error, #{result_code := 5005}}, necto_diameter_slh_validation:validate(Packet, answer)).
 
 duplicate_subscriber_test() ->
     Packet = packet(true, [
@@ -69,11 +69,11 @@ duplicate_subscriber_test() ->
         avp(1, undefined, <<"001010123456789">>),
         avp(1, undefined, <<"001010987654321">>)
     ]),
-    ?assertMatch({error, #{result_code := 5009}}, opendsc_slh_validation:validate(Packet, request)).
+    ?assertMatch({error, #{result_code := 5009}}, necto_diameter_slh_validation:validate(Packet, request)).
 
 unsupported_mandatory_avp_test() ->
     Packet = (packet(true, []))#diameter_packet{errors = [{5001, #diameter_avp{code = 99999}}]},
-    ?assertMatch({error, #{result_code := 5001}}, opendsc_slh_validation:validate(Packet, request)).
+    ?assertMatch({error, #{result_code := 5001}}, necto_diameter_slh_validation:validate(Packet, request)).
 
 wrong_command_header_test() ->
     Packet = (packet(true, []))#diameter_packet{
@@ -85,11 +85,11 @@ wrong_command_header_test() ->
             is_proxiable = true
         }
     },
-    ?assertMatch({error, #{result_code := 3008}}, opendsc_slh_validation:validate(Packet, request)).
+    ?assertMatch({error, #{result_code := 3008}}, necto_diameter_slh_validation:validate(Packet, request)).
 
 malformed_packet_test() ->
     Packet = (packet(true, []))#diameter_packet{bin = <<1, 2, 3>>},
-    ?assertMatch({error, #{result_code := 5004}}, opendsc_slh_validation:validate(Packet, request)).
+    ?assertMatch({error, #{result_code := 5004}}, necto_diameter_slh_validation:validate(Packet, request)).
 
 duplicate_result_code_test() ->
     Packet = packet(false, [
@@ -100,7 +100,7 @@ duplicate_result_code_test() ->
         avp(268, undefined, <<2001:32>>),
         avp(268, undefined, <<2001:32>>)
     ]),
-    ?assertMatch({error, #{result_code := 5009}}, opendsc_slh_validation:validate(Packet, answer)).
+    ?assertMatch({error, #{result_code := 5009}}, necto_diameter_slh_validation:validate(Packet, answer)).
 
 packet(IsRequest, Avps) ->
     #diameter_packet{

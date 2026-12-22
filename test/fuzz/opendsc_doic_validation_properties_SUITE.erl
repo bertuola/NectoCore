@@ -17,13 +17,13 @@ sequence_boundaries(_) ->
     ]),
     Property = proper:forall(Generator, fun({Low, Distance}) ->
         High = ?MAX_SEQUENCE - Distance,
-        opendsc_doic:sequence_newer(Low, High) andalso
-            not opendsc_doic:sequence_newer(High, High) andalso
-            opendsc_doic:sequence_newer(High, Low)
+        necto_diameter_doic:sequence_newer(Low, High) andalso
+            not necto_diameter_doic:sequence_newer(High, High) andalso
+            necto_diameter_doic:sequence_newer(High, Low)
     end),
     ?assertEqual(true, proper:quickcheck(Property, [{numtests, 5000}])),
-    ?assertNot(opendsc_doic:sequence_newer(Window + 1, ?MAX_SEQUENCE)),
-    ?assertNot(opendsc_doic:sequence_newer(0, ?MAX_SEQUENCE - Window - 1)).
+    ?assertNot(necto_diameter_doic:sequence_newer(Window + 1, ?MAX_SEQUENCE)),
+    ?assertNot(necto_diameter_doic:sequence_newer(0, ?MAX_SEQUENCE - Window - 1)).
 
 received_validity(_) ->
     Property = proper:forall(proper_types:integer(0, 16#FFFFFFFF), fun(Seconds) ->
@@ -32,13 +32,13 @@ received_validity(_) ->
                 Seconds =< 86400 -> Seconds;
                 true -> 30
             end,
-        opendsc_doic:received_validity(Seconds) =:= Expected
+        necto_diameter_doic:received_validity(Seconds) =:= Expected
     end),
     ?assertEqual(true, proper:quickcheck(Property, [{numtests, 5000}])),
-    ?assertEqual(30, opendsc_doic:received_validity(undefined)),
-    ?assertEqual(0, opendsc_doic:received_validity(0)),
-    ?assertEqual(86400, opendsc_doic:received_validity(86400)),
-    ?assertEqual(30, opendsc_doic:received_validity(86401)).
+    ?assertEqual(30, necto_diameter_doic:received_validity(undefined)),
+    ?assertEqual(0, necto_diameter_doic:received_validity(0)),
+    ?assertEqual(86400, necto_diameter_doic:received_validity(86400)),
+    ?assertEqual(30, necto_diameter_doic:received_validity(86401)).
 
 rejected_reports(_) ->
     Peer = #{

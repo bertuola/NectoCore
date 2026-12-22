@@ -158,7 +158,7 @@ init_per_suite(Config) ->
 end_per_suite(_) -> ok.
 
 init_per_group(sctp, Config) ->
-    case {os:type(), opendsc_sctp_params:available()} of
+    case {os:type(), necto_diameter_sctp_params:available()} of
         {{unix, linux}, true} -> Config;
         _ -> {skip, "SCTP is not available on this host"}
     end;
@@ -168,7 +168,7 @@ init_per_group(sctp_ipv6, Config) ->
         Ready -> [{ip_family, inet6} | Ready]
     end;
 init_per_group(netns, Config) ->
-    case {os:type(), opendsc_sctp_params:available()} of
+    case {os:type(), necto_diameter_sctp_params:available()} of
         {{unix, linux}, true} ->
             case {os:getenv("OPENDSC_RUN_NETNS"), os:cmd("id -u"), os:find_executable("ip")} of
                 {"1", "0\n", IpPath} when is_list(IpPath) ->
@@ -2385,7 +2385,7 @@ sctp_peer_fixture(_) ->
     end.
 
 parameter_values_readback(Config) ->
-    Params = (opendsc_sctp_params:default())#{
+    Params = (necto_diameter_sctp_params:default())#{
         heartbeat_ms => 1000,
         path_max_retrans => 3,
         assoc_max_retrans => 3,
@@ -2414,7 +2414,7 @@ parameter_values_readback(Config) ->
                 {Direction, Name, Expected}
              || Direction <- [inbound, outbound],
                 {Name, Expected} <- [
-                    {<<"default">>, opendsc_sctp_params:default()}, {<<"tuned">>, Params}
+                    {<<"default">>, necto_diameter_sctp_params:default()}, {<<"tuned">>, Params}
                 ]
             ]
         )
@@ -2781,7 +2781,7 @@ readback_parameters(Socket, Assoc) ->
     }.
 
 netns_fixture_application_relay(Config) ->
-    {ok, Expected} = opendsc_sctp_params:validate(netns_fast_parameters()),
+    {ok, Expected} = necto_diameter_sctp_params:validate(netns_fast_parameters()),
     {ok, RemotePort} = opendsc_sctp_netns_peer:start(
         [{127, 0, 0, 2}],
         undefined,
@@ -2930,7 +2930,7 @@ netns_path_down_up(Config) ->
         <<"sctp_parameters">> => <<"fast">>
     },
     Fast = netns_fast_parameters(),
-    {ok, RemoteParams} = opendsc_sctp_params:validate(Fast),
+    {ok, RemoteParams} = necto_diameter_sctp_params:validate(Fast),
     PeerErl = filename:join([code:root_dir(), "bin", "erl"]),
     PeerTestDir = filename:dirname(code:which(opendsc_sctp_netns_peer)),
     {ok, RemotePeer, _} = start_netns_peer(
@@ -3146,7 +3146,7 @@ netns_fast_parameters() ->
 
 netns_peer_options(Params) ->
     %% unordered is handled by diameter_sctp, not gen_sctp:open/1.
-    lists:keydelete(unordered, 1, opendsc_sctp_params:socket_options(Params, undefined)).
+    lists:keydelete(unordered, 1, necto_diameter_sctp_params:socket_options(Params, undefined)).
 
 await_bound_listeners(Protocol, Expected, Deadline) ->
     Driver =

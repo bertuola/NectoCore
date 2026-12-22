@@ -1,16 +1,16 @@
 -module(opendsc_sh_backend_fixture).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Synthetic Sh backend fixture for UDR/PUR/SNR answers and PNR originations.".
 
 -export([handle_request/3, originate_pnr/3]).
 
 -doc "Originate a synthetic PNR through the same public API as an in-node backend.".
--spec originate_pnr(binary(), opendsc_backend:message(), opendsc:request_options()) ->
+-spec originate_pnr(binary(), necto_diameter_backend:message(), opendsc:request_options()) ->
     opendsc:request_result().
 originate_pnr(LocalIdentity, Message, Options) ->
     opendsc:request(LocalIdentity, sh, 'PNR', Message, Options).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request(Command, [Command | RequestAvps], Context) when
     Command =:= 'UDR'; Command =:= 'PUR'; Command =:= 'SNR'
 ->

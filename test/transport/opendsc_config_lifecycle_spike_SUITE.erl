@@ -44,7 +44,7 @@ end_per_suite(Config) ->
     ).
 
 init_per_testcase(Case, Config) ->
-    case lists:prefix("sctp_", atom_to_list(Case)) andalso not opendsc_sctp_params:available() of
+    case lists:prefix("sctp_", atom_to_list(Case)) andalso not necto_diameter_sctp_params:available() of
         true -> {skip, "SCTP is not available on this host"};
         false -> Config
     end.

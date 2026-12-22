@@ -21,7 +21,7 @@ malformed_cx_capture_inputs_fail_closed() ->
                     true -> change_length(Wire, byte_size(Wire) + Delta);
                     false -> Wire
                 end,
-            Result = opendsc_capture_redactor:redact(ts29229_cx, Input, Mode),
+            Result = necto_diameter_capture_redactor:redact(ts29229_cx, Input, Mode),
             case Result of
                 {ok, Redacted} ->
                     binary:match(Redacted, <<"cx-auth-capture-marker">>) =:= nomatch;

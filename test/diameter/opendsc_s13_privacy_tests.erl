@@ -12,7 +12,7 @@ s13_equipment_and_subscriber_markers_are_masked_in_every_capture_mode_test() ->
         Wire = ecr_wire(Markers),
         lists:foreach(
             fun(Mode) ->
-                {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s13_r19, Wire, Mode),
+                {ok, Redacted} = necto_diameter_capture_redactor:redact(opendsc_s13_r19, Wire, Mode),
                 ?assertMatch(
                     #diameter_packet{errors = []},
                     diameter_codec:decode(
@@ -38,7 +38,7 @@ malformed_s13_ecr_fails_closed_test() ->
         ]),
         ?assertMatch(
             {error, _},
-            opendsc_capture_redactor:redact(opendsc_s13_r19, <<Wire/binary, 1, 2, 3>>, masked)
+            necto_diameter_capture_redactor:redact(opendsc_s13_r19, <<Wire/binary, 1, 2, 3>>, masked)
         )
     end).
 
@@ -49,7 +49,7 @@ unknown_s13_ecr_avp_fails_closed_test() ->
             fun(Mode) ->
                 ?assertMatch(
                     {error, _},
-                    opendsc_capture_redactor:redact(opendsc_s13_r19, Wire, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_s13_r19, Wire, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]
@@ -99,7 +99,7 @@ malformed_meid_ecr_is_never_returned_unmasked_test() ->
         Marker = <<"f18-malformed-meid-marker">>,
         Wire = ecr_with_meid(Marker),
         ?assertNotEqual(nomatch, binary:match(Wire, Marker)),
-        case opendsc_capture_redactor:redact(opendsc_s13_r19, Wire, unmasked_subscriber_ids) of
+        case necto_diameter_capture_redactor:redact(opendsc_s13_r19, Wire, unmasked_subscriber_ids) of
             {ok, Redacted} -> ?assertEqual(nomatch, binary:match(Redacted, Marker));
             {error, _} -> ok
         end

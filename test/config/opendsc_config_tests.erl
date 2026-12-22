@@ -2444,11 +2444,11 @@ startup_falls_back_when_sctp_is_unavailable_test_() ->
 startup_falls_back_when_sctp_runtime_is_unpatched_test_() ->
     [
         {atom_to_list(Source), fun() ->
-            ok = opendsc_sctp_params:test_runtime({"29", {ok, <<"29.0.1">>}}),
+            ok = necto_diameter_sctp_params:test_runtime({"29", {ok, <<"29.0.1">>}}),
             try
                 startup_falls_back_when_sctp_is_unavailable(Source, true)
             after
-                ok = opendsc_sctp_params:test_runtime(undefined)
+                ok = necto_diameter_sctp_params:test_runtime(undefined)
             end
         end}
      || Source <- [seed, primary]
@@ -2459,7 +2459,7 @@ startup_falls_back_when_sctp_is_unavailable(Source) ->
 
 startup_falls_back_when_sctp_is_unavailable(Source, SocketAvailable) ->
     PreviousTrap = process_flag(trap_exit, true),
-    ok = opendsc_sctp_params:test_availability(SocketAvailable),
+    ok = necto_diameter_sctp_params:test_availability(SocketAvailable),
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
             prepare_sctp_primary(Source, Fixture, Bootstrap, Options)
@@ -2481,12 +2481,12 @@ startup_falls_back_when_sctp_is_unavailable(Source, SocketAvailable) ->
             ?assertEqual(set_alarm, lists:last(alarm_events(configuration_last_known_good)))
         end)
     after
-        ok = opendsc_sctp_params:test_availability(undefined),
+        ok = necto_diameter_sctp_params:test_availability(undefined),
         process_flag(trap_exit, PreviousTrap)
     end.
 
 startup_accepts_primary_when_sctp_is_available_test() ->
-    ok = opendsc_sctp_params:test_availability(true),
+    ok = necto_diameter_sctp_params:test_availability(true),
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
             prepare_sctp_primary(candidate, Fixture, Bootstrap, Options)
@@ -2508,12 +2508,12 @@ startup_accepts_primary_when_sctp_is_available_test() ->
             end
         end)
     after
-        ok = opendsc_sctp_params:test_availability(undefined)
+        ok = necto_diameter_sctp_params:test_availability(undefined)
     end.
 
 startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
     PreviousTrap = process_flag(trap_exit, true),
-    ok = opendsc_sctp_params:test_availability(false),
+    ok = necto_diameter_sctp_params:test_availability(false),
     try
         Prepare = fun(Fixture, Bootstrap, Options) ->
             Prepared = prepare_sctp_primary(seed, Fixture, Bootstrap, Options),
@@ -2543,7 +2543,7 @@ startup_refuses_when_both_sources_require_unavailable_sctp_test() ->
             ?assertEqual({ok, Original}, file:read_file(Primary))
         end)
     after
-        ok = opendsc_sctp_params:test_availability(undefined),
+        ok = necto_diameter_sctp_params:test_availability(undefined),
         process_flag(trap_exit, PreviousTrap)
     end.
 

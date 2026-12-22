@@ -68,7 +68,7 @@ live_sh_privacy(Config) ->
                     Directory, binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)
                 ),
                 {ok, Capture} = file:read_file(File),
-                ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+                ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
                 ?assertEqual(nomatch, binary:match(Capture, Profile)),
                 lists:foreach(
                     fun({_, Identity}) ->

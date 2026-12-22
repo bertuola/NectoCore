@@ -1,4 +1,4 @@
--module(opendsc_s13_validation).
+-module(necto_diameter_s13_validation).
 -moduledoc <<
     "Validate decoded S13/S13' ECR and ECA packets against the Release 19 application dictionary and protocol envelope.\n",
     "Validation errors contain protocol result codes and, when available, the offending AVP with its value removed.\n\n",

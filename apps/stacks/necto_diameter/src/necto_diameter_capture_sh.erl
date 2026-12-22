@@ -1,4 +1,4 @@
--module(opendsc_capture_sh).
+-module(necto_diameter_capture_sh).
 -moduledoc """
 Classify Sh capture AVPs using their wire identity and enclosing grammar.
 
@@ -88,4 +88,4 @@ sensitivity(_, _, 649, undefined, 'SourceID', 'DiameterIdentity') ->
 sensitivity(_, _, 636, 10415, 'Wildcarded-IMPU', 'UTF8String') ->
     subscriber_id;
 sensitivity(Dictionary, Parent, Code, Vendor, Name, Type) ->
-    opendsc_capture_cx:classify(Dictionary, Parent, Code, Vendor, Name, Type).
+    necto_diameter_capture_cx:classify(Dictionary, Parent, Code, Vendor, Name, Type).

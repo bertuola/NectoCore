@@ -29,7 +29,7 @@ s6a_requires_no_state_maintained_test() ->
                     fun(Command) ->
                         Packet = decode(Command, command_wire(Command)),
                         ?assertEqual(
-                            ok, opendsc_s6a_validation:validate(Packet, direction(Command))
+                            ok, necto_diameter_s6a_validation:validate(Packet, direction(Command))
                         ),
                         Avps = [
                             case Avp of
@@ -45,7 +45,7 @@ s6a_requires_no_state_maintained_test() ->
                                 result_code := 5004,
                                 failed_avp := #diameter_avp{code = 277}
                             }},
-                            opendsc_s6a_validation:validate(
+                            necto_diameter_s6a_validation:validate(
                                 Packet#diameter_packet{avps = Avps, bin = undefined},
                                 direction(Command)
                             )
@@ -95,7 +95,7 @@ predecoded_answer_duplicate_results_test() ->
                                 result_code := 5009,
                                 failed_avp := ExpectedAvp
                             }},
-                            opendsc_s6a_validation:validate(
+                            necto_diameter_s6a_validation:validate(
                                 Packet#diameter_packet{avps = ExtraAvps, bin = undefined}, answer
                             )
                         )
@@ -136,7 +136,7 @@ s6a_prohibits_session_lifetime_avps_test() ->
                                                 result_code := 5008,
                                                 failed_avp := #diameter_avp{code = Code}
                                             }},
-                                            opendsc_s6a_validation:validate(
+                                            necto_diameter_s6a_validation:validate(
                                                 Packet, direction(Command)
                                             )
                                         )
@@ -165,7 +165,7 @@ s6a_prohibits_session_lifetime_avps_test() ->
                     10415:32,
                     1:32
                 >>,
-                ?assertEqual(ok, opendsc_s6a_validation:validate(decode('ULR', Wire), request))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(decode('ULR', Wire), request))
             end,
             [27, 291]
         )
@@ -183,7 +183,7 @@ collection_period_m7_nr_domain_test() ->
             fun(Value) ->
                 Packet = ula_with_m7_period(Value),
                 ?assertEqual([], Packet#diameter_packet.errors),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, answer))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, answer))
             end,
             [1, 60]
         ),
@@ -196,7 +196,7 @@ collection_period_m7_nr_domain_test() ->
                         result_code := 5004,
                         failed_avp := #diameter_avp{code = 1724, vendor_id = 10415}
                     }},
-                    opendsc_s6a_validation:validate(Packet, answer)
+                    necto_diameter_s6a_validation:validate(Packet, answer)
                 )
             end,
             [0, 61, 16#FFFFFFFF]
@@ -212,14 +212,14 @@ trace_depth_release_19_domain_test() ->
             fun(Value) ->
                 Packet = ula_with_trace_depth(Value, []),
                 ?assertEqual([], Packet#diameter_packet.errors),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, answer))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, answer))
             end,
             lists:seq(0, 8)
         ),
         Packet = ula_with_trace_depth(9, []),
         ?assertMatch(
             {error, #{result_code := 5004}},
-            opendsc_s6a_validation:validate(Packet, answer)
+            necto_diameter_s6a_validation:validate(Packet, answer)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -233,7 +233,7 @@ mdt_common_conditions_test() ->
         lists:foreach(
             fun(Job) ->
                 Validate = fun(Members) ->
-                    opendsc_s6a_validation:validate(ula_with_mdt(Job, Members), answer)
+                    necto_diameter_s6a_validation:validate(ula_with_mdt(Job, Members), answer)
                 end,
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1631}}},
@@ -254,7 +254,7 @@ mdt_common_conditions_test() ->
         lists:foreach(
             fun(Job) ->
                 Validate = fun(Members) ->
-                    opendsc_s6a_validation:validate(ula_with_mdt(Job, Members), answer)
+                    necto_diameter_s6a_validation:validate(ula_with_mdt(Job, Members), answer)
                 end,
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1625}}},
@@ -281,7 +281,7 @@ mdt_common_conditions_test() ->
             end,
             [0, 3, 9, 10, 12]
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ula_with_mdt(2, []), answer))
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ula_with_mdt(2, []), answer))
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
@@ -297,7 +297,7 @@ mdt_nr_measurement_conditions_test() ->
                         result_code := 5005,
                         failed_avp := #diameter_avp{code = 1625, vendor_id = 10415}
                     }},
-                    opendsc_s6a_validation:validate(MissingList, answer)
+                    necto_diameter_s6a_validation:validate(MissingList, answer)
                 ),
                 lists:foreach(
                     fun(Bit) ->
@@ -308,12 +308,12 @@ mdt_nr_measurement_conditions_test() ->
                                 result_code := 5005,
                                 failed_avp := #diameter_avp{code = 1724, vendor_id = 10415}
                             }},
-                            opendsc_s6a_validation:validate(MissingPeriod, answer)
+                            necto_diameter_s6a_validation:validate(MissingPeriod, answer)
                         ),
                         Valid = ula_with_mdt_nr(Job, [
                             List, wire_avp('Collection-Period-M7-NR', <<1:32>>)
                         ]),
-                        ?assertEqual(ok, opendsc_s6a_validation:validate(Valid, answer))
+                        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Valid, answer))
                     end,
                     [1 bsl 29, 1 bsl 20]
                 ),
@@ -326,12 +326,12 @@ mdt_nr_measurement_conditions_test() ->
                                 result_code := 5005,
                                 failed_avp := #diameter_avp{code = 1723, vendor_id = 10415}
                             }},
-                            opendsc_s6a_validation:validate(MissingPeriod, answer)
+                            necto_diameter_s6a_validation:validate(MissingPeriod, answer)
                         ),
                         Valid = ula_with_mdt_nr(Job, [
                             List, wire_avp('Collection-Period-M6-NR', <<0:32>>)
                         ]),
-                        ?assertEqual(ok, opendsc_s6a_validation:validate(Valid, answer))
+                        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Valid, answer))
                     end,
                     [1 bsl 28, 1 bsl 19]
                 ),
@@ -344,38 +344,38 @@ mdt_nr_measurement_conditions_test() ->
                                 result_code := 5005,
                                 failed_avp := #diameter_avp{code = 1722, vendor_id = 10415}
                             }},
-                            opendsc_s6a_validation:validate(MissingPeriod, answer)
+                            necto_diameter_s6a_validation:validate(MissingPeriod, answer)
                         ),
                         Valid = ula_with_mdt_nr(Job, [
                             List, wire_avp('Collection-Period-RRM-NR', <<0:32>>)
                         ]),
-                        ?assertEqual(ok, opendsc_s6a_validation:validate(Valid, answer))
+                        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Valid, answer))
                     end,
                     [1 bsl 26, 1 bsl 27, (1 bsl 26) bor (1 bsl 27)]
                 )
             end,
             [0, 3, 9, 10, 12]
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ula_with_mdt_nr(1, []), answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ula_with_mdt_nr(1, []), answer)),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(1, [wire_avp('List-Of-Measurements', <<(1 bsl 26):32>>)]),
                 answer
             )
         ),
         OtherMeasurement = wire_avp('List-Of-Measurements', <<(1 bsl 25):32>>),
         ?assertEqual(
-            ok, opendsc_s6a_validation:validate(ula_with_mdt_nr(0, [OtherMeasurement]), answer)
+            ok, necto_diameter_s6a_validation:validate(ula_with_mdt_nr(0, [OtherMeasurement]), answer)
         ),
         Both = wire_avp('List-Of-Measurements', <<((1 bsl 29) bor (1 bsl 28)):32>>),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1723}}},
-            opendsc_s6a_validation:validate(ula_with_mdt_nr(0, [Both]), answer)
+            necto_diameter_s6a_validation:validate(ula_with_mdt_nr(0, [Both]), answer)
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1724}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(0, [Both, wire_avp('Collection-Period-M6-NR', <<0:32>>)]),
                 answer
             )
@@ -383,14 +383,14 @@ mdt_nr_measurement_conditions_test() ->
         Mixed = wire_avp('List-Of-Measurements', <<((1 bsl 26) bor (1 bsl 28)):32>>),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1722}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(0, [Mixed, wire_avp('Collection-Period-M6-NR', <<0:32>>)]),
                 answer
             )
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(0, [
                     Mixed,
                     wire_avp('Collection-Period-M6-NR', <<0:32>>),
@@ -413,7 +413,7 @@ mdt_nr_reporting_conditions_test() ->
         lists:foreach(
             fun(Job) ->
                 Validate = fun(Members) ->
-                    opendsc_s6a_validation:validate(ula_with_mdt_nr(Job, Members), answer)
+                    necto_diameter_s6a_validation:validate(ula_with_mdt_nr(Job, Members), answer)
                 end,
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1626}}},
@@ -474,17 +474,17 @@ mdt_nr_reporting_conditions_test() ->
         NonM1 = wire_avp('List-Of-Measurements', <<(1 bsl 25):32>>),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(0, [NonM1, Trigger(1 bsl 24)]), answer
             )
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1626}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 ula_with_mdt_nr(0, [NonM1, Trigger((1 bsl 24) bor (1 bsl 25))]), answer
             )
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ula_with_mdt_nr(1, [M1]), answer))
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ula_with_mdt_nr(1, [M1]), answer))
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
@@ -497,7 +497,7 @@ mdt_nr_a2_threshold_range_test() ->
                 lists:foreach(
                     fun(Value) ->
                         Packet = ula_with_mdt_nr(1, [wire_avp(Name, <<Value:32>>)]),
-                        ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, answer))
+                        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, answer))
                     end,
                     [0, 127]
                 ),
@@ -508,7 +508,7 @@ mdt_nr_a2_threshold_range_test() ->
                             {error, #{
                                 result_code := 5004, failed_avp := #diameter_avp{code = Code}
                             }},
-                            opendsc_s6a_validation:validate(Packet, answer)
+                            necto_diameter_s6a_validation:validate(Packet, answer)
                         )
                     end,
                     [128, 16#ffffffff]
@@ -580,7 +580,7 @@ integer_range_validation_test() ->
         ],
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1032}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{avps = Avps, bin = undefined},
                 request
             )
@@ -607,7 +607,7 @@ malformed_wire_decode_translation_test() ->
         >>,
         ?assertMatch(
             {error, #{result_code := 5014, failed_avp := #diameter_avp{code = 277}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{bin = Malformed, errors = []}, request
             )
         )
@@ -630,7 +630,7 @@ enumerated_value_domain_validation_test() ->
         ],
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 277}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{avps = Avps, bin = undefined},
                 request
             )
@@ -646,7 +646,7 @@ enumerated_value_domain_validation_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = Code}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{
                     avps = [InvalidEnum | Packet#diameter_packet.avps], bin = undefined
                 },
@@ -667,7 +667,7 @@ rat_type_release_19_domain_test() ->
             fun(Value) ->
                 Packet = ulr_with_rat(Value),
                 ?assertEqual({Value, []}, {Value, Packet#diameter_packet.errors}),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, request))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, request))
             end,
             Valid
         ),
@@ -676,7 +676,7 @@ rat_type_release_19_domain_test() ->
                 Packet = ulr_with_rat(Value),
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_s6a_validation:validate(Packet, request)
+                    necto_diameter_s6a_validation:validate(Packet, request)
                 )
             end,
             [6, 999, 1009, 1010, 1015, 1020, 1025, 1030, 1041, 1999, 2004, 16#FFFFFFFF]
@@ -693,7 +693,7 @@ rat_type_release_19_domain_test() ->
         ],
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1032}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Original#diameter_packet{avps = Invalid, bin = undefined}, request
             )
         )
@@ -721,7 +721,7 @@ nested_integer_range_validation_test() ->
         ],
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1611}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{
                     avps = [Group | Packet#diameter_packet.avps], bin = undefined
                 },
@@ -746,7 +746,7 @@ recursive_group_required_member_validation_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1028}}},
-            opendsc_s6a_validation:validate(Modified, answer)
+            necto_diameter_s6a_validation:validate(Modified, answer)
         ),
         DuplicateQci = grouped_avp(1431, [
             make_avp('Allocation-Retention-Priority'),
@@ -755,7 +755,7 @@ recursive_group_required_member_validation_test() ->
         ]),
         ?assertMatch(
             {error, #{result_code := 5009, failed_avp := #diameter_avp{code = 1028}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{
                     avps = Packet#diameter_packet.avps ++
                         [grouped_avp(1400, [DuplicateQci])],
@@ -772,9 +772,9 @@ trusted_node_and_rat_context_test() ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
         ULR = ulr_with_flags(0),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, mme)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, sgsn)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ULR, request, unknown)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ULR, request, mme)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ULR, request, sgsn)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ULR, request, unknown)),
         lists:foreach(
             fun(Value) ->
                 Packet = ulr_with_rat(Value),
@@ -785,11 +785,11 @@ trusted_node_and_rat_context_test() ->
                      1036, 1037, 1038, 1039, 1040, 2000, 2001, 2002, 2003]
                 ) of
                     true ->
-                        ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, request, unknown));
+                        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, request, unknown));
                     false ->
                         ?assertMatch(
                             {error, #{result_code := 5004}},
-                            opendsc_s6a_validation:validate(Packet, request, unknown)
+                            necto_diameter_s6a_validation:validate(Packet, request, unknown)
                         )
                 end
             end,
@@ -885,7 +885,7 @@ validate_authentication_vectors(Vectors) ->
     ),
     Packet = decode('AIA', Wire),
     ?assertEqual([], Packet#diameter_packet.errors),
-    opendsc_s6a_validation:validate(Packet, answer).
+    necto_diameter_s6a_validation:validate(Packet, answer).
 
 authentication_vector(Name, Optional) ->
     Required = [make_avp(Member) || {Member, 1} <- ?DICTIONARY:avp_arity(Name)],
@@ -897,12 +897,12 @@ ulr_standalone_mme_gprs_flag_test() ->
         Invalid = ulr_with_flags(1 bsl 3),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1405}}},
-            opendsc_s6a_validation:validate(Invalid, request, mme)
+            necto_diameter_s6a_validation:validate(Invalid, request, mme)
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ulr_with_flags(0), request, mme)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Invalid, request, sgsn)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Invalid, request, combined)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Invalid, request, unknown))
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ulr_with_flags(0), request, mme)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Invalid, request, sgsn)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Invalid, request, combined)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Invalid, request, unknown))
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
@@ -917,7 +917,7 @@ pur_sender_node_type_test() ->
                 case Valid of
                     true ->
                         ?assertEqual(
-                            ok, opendsc_s6a_validation:validate(Packet, request, NodeType)
+                            ok, necto_diameter_s6a_validation:validate(Packet, request, NodeType)
                         );
                     false ->
                         ?assertMatch(
@@ -925,7 +925,7 @@ pur_sender_node_type_test() ->
                                 result_code := 5004,
                                 failed_avp := #diameter_avp{code = 1635, vendor_id = 10415}
                             }},
-                            opendsc_s6a_validation:validate(Packet, request, NodeType)
+                            necto_diameter_s6a_validation:validate(Packet, request, NodeType)
                         )
                 end
             end,
@@ -963,7 +963,7 @@ air_sender_node_type_test() ->
             fun({NodeType, Groups}) ->
                 Packet = air_with_groups(Groups),
                 ?assertEqual([], Packet#diameter_packet.errors),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, request, NodeType))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, request, NodeType))
             end,
             [
                 {mme, [Eutran]},
@@ -974,19 +974,19 @@ air_sender_node_type_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1408}}},
-            opendsc_s6a_validation:validate(air_with_groups([]), request, mme)
+            necto_diameter_s6a_validation:validate(air_with_groups([]), request, mme)
         ),
         ?assertMatch(
             {error, #{result_code := 5008, failed_avp := #diameter_avp{code = 1409}}},
-            opendsc_s6a_validation:validate(air_with_groups([Eutran, Utran]), request, mme)
+            necto_diameter_s6a_validation:validate(air_with_groups([Eutran, Utran]), request, mme)
         ),
         ?assertMatch(
             {error, #{result_code := 5008, failed_avp := #diameter_avp{code = 1408}}},
-            opendsc_s6a_validation:validate(air_with_groups([Eutran, Utran]), request, sgsn)
+            necto_diameter_s6a_validation:validate(air_with_groups([Eutran, Utran]), request, sgsn)
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1409}}},
-            opendsc_s6a_validation:validate(air_with_groups([]), request, sgsn)
+            necto_diameter_s6a_validation:validate(air_with_groups([]), request, sgsn)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -1001,12 +1001,12 @@ air_wire_grouped_exclusivity_test() ->
                 Eutran = wire_group('Requested-EUTRAN-Authentication-Info', [Child]),
                 Utran = wire_group('Requested-UTRAN-GERAN-Authentication-Info', [Child]),
                 ?assertEqual(
-                    ok, opendsc_s6a_validation:validate(air_with_groups([Eutran]), request)
+                    ok, necto_diameter_s6a_validation:validate(air_with_groups([Eutran]), request)
                 ),
                 Packet = air_with_groups([Eutran, Utran]),
                 ?assertEqual([], Packet#diameter_packet.errors),
                 {error, #{result_code := 5004, failed_avp := Failed}} =
-                    opendsc_s6a_validation:validate(Packet, request),
+                    necto_diameter_s6a_validation:validate(Packet, request),
                 ?assertMatch(
                     #diameter_avp{code = 1409, data = <<_/binary>>, value = undefined}, Failed
                 ),
@@ -1027,7 +1027,7 @@ answer_requires_result_test() ->
         Packet = decode('ULA', command_wire('ULA', undefined, false)),
         ?assertMatch(
             {error, #{result_code := 5005}},
-            opendsc_s6a_validation:validate(Packet, answer)
+            necto_diameter_s6a_validation:validate(Packet, answer)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -1040,16 +1040,16 @@ ula_subscription_requires_subscriber_status_test() ->
         Missing = ula_with_subscription([]),
         ?assertEqual([], Valid#diameter_packet.errors),
         ?assertEqual([], Missing#diameter_packet.errors),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Valid, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Valid, answer)),
         ?assertMatch(
             {error, #{
                 result_code := 5005,
                 failed_avp := #diameter_avp{code = 1424, vendor_id = 10415}
             }},
-            opendsc_s6a_validation:validate(Missing, answer)
+            necto_diameter_s6a_validation:validate(Missing, answer)
         ),
         ?assertEqual(
-            ok, opendsc_s6a_validation:validate(decode('IDR', command_wire('IDR')), request)
+            ok, necto_diameter_s6a_validation:validate(decode('IDR', command_wire('IDR')), request)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -1096,22 +1096,22 @@ ula_subscription_depends_on_request_test() ->
         Present = ula_with_subscription([make_avp('Subscriber-Status')]),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1400}}},
-            opendsc_s6a_validation:validate_answer(Missing, Required)
+            necto_diameter_s6a_validation:validate_answer(Missing, Required)
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Present, Required)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Missing, Skip)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Present, Skip)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Present, Required)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Missing, Skip)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Present, Skip)),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(ula_with_flags(5003, false), Required)
+            necto_diameter_s6a_validation:validate_answer(ula_with_flags(5003, false), Required)
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(ula_with_flags(experimental, false), Required)
+            necto_diameter_s6a_validation:validate_answer(ula_with_flags(experimental, false), Required)
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate_answer(ula_with_flags(no_result, false), Required)
+            necto_diameter_s6a_validation:validate_answer(ula_with_flags(no_result, false), Required)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -1131,48 +1131,48 @@ ida_requested_state_and_location_test() ->
             fun({Flags, MissingCode}) ->
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = MissingCode}}},
-                    opendsc_s6a_validation:validate_answer(Empty, Request(Flags))
+                    necto_diameter_s6a_validation:validate_answer(Empty, Request(Flags))
                 )
             end,
             [{4, 1495}, {8, 1496}, {12, 1495}]
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Answer([State]), Request(4))),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Answer([Location]), Request(8))),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Answer([State]), Request(4))),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Answer([Location]), Request(8))),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 1496}}},
-            opendsc_s6a_validation:validate_answer(Answer([State]), Request(12))
+            necto_diameter_s6a_validation:validate_answer(Answer([State]), Request(12))
         ),
         ?assertEqual(
-            ok, opendsc_s6a_validation:validate_answer(Answer([State, Location]), Request(12))
+            ok, necto_diameter_s6a_validation:validate_answer(Answer([State, Location]), Request(12))
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Empty, Request(0))),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Empty, Request(0))),
         ?assertEqual(
-            ok, opendsc_s6a_validation:validate_answer(Empty, command_with_extras('IDR', []))
+            ok, necto_diameter_s6a_validation:validate_answer(Empty, command_with_extras('IDR', []))
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate_answer(Empty, Request(16))
+            necto_diameter_s6a_validation:validate_answer(Empty, Request(16))
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate_answer(Answer([State]), Request(20))
+            necto_diameter_s6a_validation:validate_answer(Answer([State]), Request(20))
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Answer([Location]), Request(24))),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Answer([Location]), Request(24))),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 answer_with_flags('IDA', 'IDA-Flags', 5012, false), Request(16)
             )
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 answer_with_flags('IDA', 'IDA-Flags', 5003, false), Request(12)
             )
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 answer_with_flags('IDA', 'IDA-Flags', experimental, false), Request(12)
             )
         )
@@ -1190,7 +1190,7 @@ ida_monitoring_configuration_status_test() ->
             wire_avp('Monitoring-Type', <<0:32>>)
         ]),
         Request = idr_with_subscription([Configuration]),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Request, request)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Request, request)),
         #diameter_packet{bin = Wire} = Request,
         Relay = (diameter_codec:decode(diameter_gen_relay, Wire))#diameter_packet{bin = undefined},
         Empty = command_with_extras('IDA', []),
@@ -1201,24 +1201,24 @@ ida_monitoring_configuration_status_test() ->
             fun(OriginatingRequest) ->
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 3142}}},
-                    opendsc_s6a_validation:validate_answer(Empty, OriginatingRequest)
+                    necto_diameter_s6a_validation:validate_answer(Empty, OriginatingRequest)
                 ),
                 ?assertEqual(
                     ok,
-                    opendsc_s6a_validation:validate_answer(
+                    necto_diameter_s6a_validation:validate_answer(
                         command_with_extras('IDA', [Status]), OriginatingRequest
                     )
                 ),
                 ?assertEqual(
                     ok,
-                    opendsc_s6a_validation:validate_answer(
+                    necto_diameter_s6a_validation:validate_answer(
                         answer_with_flags('IDA', 'IDA-Flags', 5003, false), OriginatingRequest
                     )
                 )
             end,
             [Request, Relay]
         ),
-        ?assertEqual(ok, opendsc_s6a_validation:validate_answer(Empty, idr_with_subscription([])))
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate_answer(Empty, idr_with_subscription([])))
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
     end.
@@ -1250,13 +1250,13 @@ ida_monitoring_status_references_test() ->
             fun(OriginatingRequest) ->
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 3142}}},
-                    opendsc_s6a_validation:validate_answer(
+                    necto_diameter_s6a_validation:validate_answer(
                         command_with_extras('IDA', [FirstStatus]), OriginatingRequest
                     )
                 ),
                 ?assertEqual(
                     ok,
-                    opendsc_s6a_validation:validate_answer(
+                    necto_diameter_s6a_validation:validate_answer(
                         command_with_extras('IDA', [SecondStatus, FirstStatus]), OriginatingRequest
                     )
                 )
@@ -1274,26 +1274,26 @@ ida_monitoring_status_references_test() ->
         ExtendedDeletion = Status(1, [wire_avp('SCEF-Reference-ID-Ext', <<43:64>>)]),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 3142}}},
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 command_with_extras('IDA', [ExtendedStatus]), ExtendedRequest
             )
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 command_with_extras('IDA', [ExtendedStatus, ExtendedDeletion]), ExtendedRequest
             )
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 3142}}},
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 command_with_extras('IDA', [Status(42, [])]), ExtendedRequest
             )
         ),
         Predecoded = command_with_extras('IDA', []),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 3142}}},
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 Predecoded#diameter_packet{
                     bin = undefined,
                     avps =
@@ -1338,7 +1338,7 @@ ida_monitoring_status_scef_identity_test() ->
         lists:foreach(
             fun(OriginatingRequest) ->
                 Check = fun(Statuses) ->
-                    opendsc_s6a_validation:validate_answer(
+                    necto_diameter_s6a_validation:validate_answer(
                         command_with_extras('IDA', Statuses), OriginatingRequest
                     )
                 end,
@@ -1355,7 +1355,7 @@ ida_monitoring_status_scef_identity_test() ->
         DuplicateRequest = idr_with_subscription([A, A]),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate_answer(
+            necto_diameter_s6a_validation:validate_answer(
                 command_with_extras('IDA', [AStatus]), DuplicateRequest
             )
         )
@@ -1570,7 +1570,7 @@ service_selection_syntax_test() ->
             ?DICTIONARY, [Header | Mandatory ++ [wire_avp('Result-Code', <<5004:32>>), Failed]]
         ),
         ?assertEqual(
-            ok, opendsc_s6a_validation:validate(decode('ULA', FailedWire), answer)
+            ok, necto_diameter_s6a_validation:validate(decode('ULA', FailedWire), answer)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -1634,7 +1634,7 @@ missing_service_selection_predecoded_test() ->
                 result_code := 5005,
                 failed_avp := #diameter_avp{code = 493, vendor_id = undefined}
             }},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{
                     bin = undefined,
                     avps = Packet#diameter_packet.avps ++ [Subscription]
@@ -2297,22 +2297,22 @@ apn_configuration_dependencies_test() ->
 ula_flags_require_success_test() ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ula_with_flags(2001, true), answer)),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(ula_with_flags(5003, false), answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ula_with_flags(2001, true), answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(ula_with_flags(5003, false), answer)),
         ?assertMatch(
             {error, #{
                 result_code := 5004,
                 failed_avp := #diameter_avp{code = 1406, vendor_id = 10415}
             }},
-            opendsc_s6a_validation:validate(ula_with_flags(5003, true), answer)
+            necto_diameter_s6a_validation:validate(ula_with_flags(5003, true), answer)
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1406}}},
-            opendsc_s6a_validation:validate(ula_with_flags(experimental, true), answer)
+            necto_diameter_s6a_validation:validate(ula_with_flags(experimental, true), answer)
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate(ula_with_flags(no_result, true), answer)
+            necto_diameter_s6a_validation:validate(ula_with_flags(no_result, true), answer)
         )
     after
         lists:foreach(fun application:stop/1, lists:reverse(Started))
@@ -2323,13 +2323,13 @@ pua_flags_require_success_test() ->
     try
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 answer_with_flags('PUA', 'PUA-Flags', 2001, true), answer
             )
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 answer_with_flags('PUA', 'PUA-Flags', 5003, false), answer
             )
         ),
@@ -2337,7 +2337,7 @@ pua_flags_require_success_test() ->
             fun(Result) ->
                 ?assertMatch(
                     {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1442}}},
-                    opendsc_s6a_validation:validate(
+                    necto_diameter_s6a_validation:validate(
                         answer_with_flags('PUA', 'PUA-Flags', Result, true), answer
                     )
                 )
@@ -2346,7 +2346,7 @@ pua_flags_require_success_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 answer_with_flags('PUA', 'PUA-Flags', no_result, true), answer
             )
         )
@@ -2364,7 +2364,7 @@ ula_nested_qos_enum_domains_test() ->
             fun({Qci, Capability, Vulnerability}) ->
                 Packet = qos_ula_packet(Qci, Capability, Vulnerability),
                 ?assertEqual([], Packet#diameter_packet.errors),
-                ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, answer))
+                ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, answer))
             end,
             [{Qci, 1, 0} || Qci <- ValidQci]
         ),
@@ -2375,7 +2375,7 @@ ula_nested_qos_enum_domains_test() ->
             fun(Qci) ->
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_s6a_validation:validate(qos_ula_packet(Qci, 1, 0), answer)
+                    necto_diameter_s6a_validation:validate(qos_ula_packet(Qci, 1, 0), answer)
                 )
             end,
             InvalidQci
@@ -2384,7 +2384,7 @@ ula_nested_qos_enum_domains_test() ->
             fun({Capability, Vulnerability}) ->
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_s6a_validation:validate(qos_ula_packet(9, Capability, Vulnerability), answer)
+                    necto_diameter_s6a_validation:validate(qos_ula_packet(9, Capability, Vulnerability), answer)
                 )
             end,
             [{2, 0}, {1, 2}]
@@ -2416,7 +2416,7 @@ protocol_error_answer_validation_test() ->
             diameter_gen_base_rfc6733, [Header | Avps]
         ),
         Packet = diameter_codec:decode(diameter_gen_base_rfc6733, Wire),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, answer)),
         Experimental = wire_group('Experimental-Result', [
             wire_avp('Vendor-Id', <<10415:32>>),
             wire_avp('Experimental-Result-Code', <<5001:32>>)
@@ -2425,17 +2425,17 @@ protocol_error_answer_validation_test() ->
             diameter_gen_base_rfc6733, [Header | Avps ++ [Experimental]]
         ),
         Extended = diameter_codec:decode(diameter_gen_base_rfc6733, ExtendedWire),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Extended, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Extended, answer)),
         #diameter_packet{bin = VendorWire} = diameter_codec:encode(
             diameter_gen_relay, [Header | Avps ++ [wire_avp('ULR-Flags', <<0:32>>)]]
         ),
         VendorPacket = diameter_codec:decode(diameter_gen_relay, VendorWire),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(VendorPacket, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(VendorPacket, answer)),
         CheckRootExtension = fun(Extension) ->
             #diameter_packet{bin = ExtensionWire} = diameter_codec:encode(
                 diameter_gen_relay, [Header | Avps ++ [Extension]]
             ),
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, ExtensionWire), answer
             )
         end,
@@ -2474,7 +2474,7 @@ protocol_error_answer_validation_test() ->
             diameter_gen_relay, [Header | Avps ++ [ProxyInfo, ProxyInfo]]
         ),
         Proxied = diameter_codec:decode(diameter_gen_relay, ProxiedWire),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(Proxied, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(Proxied, answer)),
         ExtendedProxy = wire_group('Proxy-Info', [
             wire_avp('Proxy-Host', <<"proxy.example.net">>),
             wire_avp('Proxy-State', <<"synthetic">>),
@@ -2486,7 +2486,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertEqual(
             ok,
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, ExtendedProxyWire), answer
             )
         ),
@@ -2500,7 +2500,7 @@ protocol_error_answer_validation_test() ->
             #diameter_packet{bin = GroupWire} = diameter_codec:encode(
                 diameter_gen_relay, [Header | Avps ++ [Proxy]]
             ),
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, GroupWire), answer
             )
         end,
@@ -2531,7 +2531,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5005}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, OptionalGroupWire), answer
             )
         ),
@@ -2552,7 +2552,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1620}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, PdpProxyWire), answer
             )
         ),
@@ -2566,7 +2566,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 1620}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, OptionalPdpWire), answer
             )
         ),
@@ -2580,7 +2580,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5014, failed_avp := #diameter_avp{code = 284}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, BadExtensionProxyWire), answer
             )
         ),
@@ -2595,7 +2595,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5001, failed_avp := #diameter_avp{code = 284}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, UnknownExtensionProxyWire), answer
             )
         ),
@@ -2604,7 +2604,7 @@ protocol_error_answer_validation_test() ->
             diameter_gen_relay, [Header | Avps ++ [FailedAvp, wire_avp('ULR-Flags', <<0:32>>)]]
         ),
         FailedPacket = diameter_codec:decode(diameter_gen_relay, FailedWire),
-        ?assertEqual(ok, opendsc_s6a_validation:validate(FailedPacket, answer)),
+        ?assertEqual(ok, necto_diameter_s6a_validation:validate(FailedPacket, answer)),
         lists:foreach(
             fun({Members, MissingCode}) ->
                 Group = wire_group('Experimental-Result', Members),
@@ -2620,7 +2620,7 @@ protocol_error_answer_validation_test() ->
                             code = 297, data = [#diameter_avp{code = MissingCode}]
                         }
                     }},
-                    opendsc_s6a_validation:validate(InvalidGroup, answer)
+                    necto_diameter_s6a_validation:validate(InvalidGroup, answer)
                 )
             end,
             [
@@ -2637,7 +2637,7 @@ protocol_error_answer_validation_test() ->
                 result_code := 5005,
                 failed_avp := #diameter_avp{code = 284, data = [#diameter_avp{code = 33}]}
             }},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, BadProxyWire), answer
             )
         ),
@@ -2653,7 +2653,7 @@ protocol_error_answer_validation_test() ->
                 result_code := 5005,
                 failed_avp := #diameter_avp{code = 284, data = [#diameter_avp{code = 33}]}
             }},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, BadProxyWithExtensionWire), answer
             )
         ),
@@ -2663,7 +2663,7 @@ protocol_error_answer_validation_test() ->
         ),
         ?assertMatch(
             {error, #{result_code := 5014, failed_avp := #diameter_avp{code = 278}}},
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 diameter_codec:decode(diameter_gen_relay, BadOriginStateWire), answer
             )
         ),
@@ -2677,7 +2677,7 @@ protocol_error_answer_validation_test() ->
         },
         ?assertMatch(
             {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 268}}},
-            opendsc_s6a_validation:validate(MissingResult, answer)
+            necto_diameter_s6a_validation:validate(MissingResult, answer)
         ),
         lists:foreach(
             fun(Code) ->
@@ -2688,7 +2688,7 @@ protocol_error_answer_validation_test() ->
                 RelayPacket = diameter_codec:decode(diameter_gen_relay, MissingOriginWire),
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = Code}}},
-                    opendsc_s6a_validation:validate(RelayPacket, answer)
+                    necto_diameter_s6a_validation:validate(RelayPacket, answer)
                 )
             end,
             [264, 296]
@@ -2706,7 +2706,7 @@ protocol_error_answer_validation_test() ->
                 Duplicate = diameter_codec:decode(diameter_gen_relay, DuplicateWire),
                 ?assertMatch(
                     {error, #{result_code := 5009, failed_avp := #diameter_avp{code = Code}}},
-                    opendsc_s6a_validation:validate(Duplicate, answer)
+                    necto_diameter_s6a_validation:validate(Duplicate, answer)
                 )
             end,
             [
@@ -2734,7 +2734,7 @@ protocol_error_answer_validation_test() ->
                             {error, #{
                                 result_code := 5008, failed_avp := #diameter_avp{code = Code}
                             }},
-                            opendsc_s6a_validation:validate(Invalid, answer)
+                            necto_diameter_s6a_validation:validate(Invalid, answer)
                         )
                     end,
                     [0, 64]
@@ -2761,7 +2761,7 @@ command_pairs() ->
 assert_dictionary_valid(Command) ->
     Packet = decode(Command, command_wire(Command)),
     #diameter_packet{errors = Errors} = Packet,
-    ?assertEqual(ok, opendsc_s6a_validation:validate(Packet, direction(Command))),
+    ?assertEqual(ok, necto_diameter_s6a_validation:validate(Packet, direction(Command))),
     ?assertEqual({Command, []}, {Command, Errors}).
 
 assert_missing_required(Command) ->
@@ -2775,7 +2775,7 @@ assert_missing_required(Command) ->
     ),
     ?assertMatch(
         {error, #{result_code := 5005}},
-        opendsc_s6a_validation:validate(Packet, direction(Command))
+        necto_diameter_s6a_validation:validate(Packet, direction(Command))
     ).
 
 command_wire(Command) ->
@@ -3046,7 +3046,7 @@ validate_subscription(Command, Members) ->
     ),
     Packet = decode(Command, Wire),
     ?assertEqual([], Packet#diameter_packet.errors),
-    opendsc_s6a_validation:validate(Packet, direction(Command)).
+    necto_diameter_s6a_validation:validate(Packet, direction(Command)).
 
 validate_monitoring_report(Members) ->
     Report = wire_group('Monitoring-Event-Report', [
@@ -3059,7 +3059,7 @@ validate_monitoring_report(Members) ->
     ),
     Packet = decode('IDA', Wire),
     ?assertEqual([], Packet#diameter_packet.errors),
-    opendsc_s6a_validation:validate(Packet, answer).
+    necto_diameter_s6a_validation:validate(Packet, answer).
 
 validate_pdp_context(Command, Type, Extra) ->
     Context = wire_group('PDP-Context', [
@@ -3093,7 +3093,7 @@ validate_dsr(Flags, Extra) ->
     ),
     Packet = decode('DSR', Wire),
     ?assertEqual([], Packet#diameter_packet.errors),
-    opendsc_s6a_validation:validate(Packet, request).
+    necto_diameter_s6a_validation:validate(Packet, request).
 
 validate_rsr(Extra) ->
     #diameter_packet{header = Header} = decode('RSR', command_wire('RSR')),
@@ -3103,7 +3103,7 @@ validate_rsr(Extra) ->
     ]),
     Packet = decode('RSR', Wire),
     ?assertEqual([], Packet#diameter_packet.errors),
-    opendsc_s6a_validation:validate(Packet, request).
+    necto_diameter_s6a_validation:validate(Packet, request).
 
 ula_with_subscription(Members) ->
     Subscription = wire_group('Subscription-Data', Members),
@@ -3224,7 +3224,7 @@ direction(Command) ->
     end.
 
 validate_air(Packet, ExtraGroups) ->
-    opendsc_s6a_validation:validate(
+    necto_diameter_s6a_validation:validate(
         Packet#diameter_packet{avps = Packet#diameter_packet.avps ++ ExtraGroups, bin = undefined},
         request
     ).

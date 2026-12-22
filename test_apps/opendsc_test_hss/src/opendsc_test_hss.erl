@@ -1,5 +1,5 @@
 -module(opendsc_test_hss).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc """
 Synthetic test-only S6a backend with no real subscriber information.
 """.
@@ -13,7 +13,7 @@ Synthetic test-only S6a backend with no real subscriber information.
 Handle the synthetic ULR and AIR requests used by F13 loopback tests.
 Unknown subscribers receive Experimental-Result 5001/Vendor-Id 10415.
 """.
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request(Command, Message, Context) ->
     ok = opendsc_test_hss_counter:increment(),
     maybe_crash(),
@@ -51,8 +51,8 @@ handle_request_1(_Command, _Message, _Context) ->
 -doc """
 Originate a synchronous Cancel-Location-Request through the public core API.
 """.
--spec cancel_location(binary(), opendsc_backend:message(), map()) ->
-    {ok, opendsc_backend:message()} | {error, term()}.
+-spec cancel_location(binary(), necto_diameter_backend:message(), map()) ->
+    {ok, necto_diameter_backend:message()} | {error, term()}.
 cancel_location(LocalIdentity, Message, Opts) ->
     opendsc:request(LocalIdentity, s6a, 'CLR', Message, Opts).
 

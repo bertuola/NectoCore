@@ -4704,7 +4704,7 @@ sctp_parameter_context(Peer, State) ->
             inbound -> responder;
             outbound -> initiator
         end,
-    Parameters = opendsc_sctp_params:event_fields(
+    Parameters = necto_diameter_sctp_params:event_fields(
         maps:get(sctp_params, Peer),
         maps:get(sctp_parameters, Peer, <<"default">>),
         length(maps:get(addresses, Peer))
