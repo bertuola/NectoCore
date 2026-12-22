@@ -226,6 +226,7 @@ start_f5_test_runtime(Root) ->
     Runtime = #{root => Root, history => History, lock => Lock, unit => Unit, socket => Socket},
     try
         BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -245,6 +246,8 @@ start_f5_test_runtime(Root) ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],

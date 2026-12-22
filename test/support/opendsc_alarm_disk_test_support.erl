@@ -140,6 +140,7 @@ cleanup_ct_directory(Dir) ->
 
 start_service(History, Unit) ->
     BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+    LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
     AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
     Eval =
         "case application:ensure_all_started(crypto) of "
@@ -166,6 +167,8 @@ start_service(History, Unit) ->
         AppEbin,
         "-pa",
         BeamDir,
+        "-pa",
+        LogEbin,
         "-eval",
         Eval
     ],

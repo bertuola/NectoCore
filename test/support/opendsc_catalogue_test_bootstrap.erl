@@ -84,6 +84,7 @@ configure_probe_path(Module, Previous) when
     Support = filename:dirname(code:which(?MODULE)),
     Platform = filename:join(code:lib_dir(opendsc), "ebin"),
     Diameter = filename:join(code:lib_dir(opendsc_diameter), "ebin"),
+    Core = filename:join(code:lib_dir(necto_core), "ebin"),
     Logging = filename:join(code:lib_dir(necto_log), "ebin"),
     Flags =
         case Previous of
@@ -98,7 +99,7 @@ configure_probe_path(Module, Previous) when
     true = os:putenv(
         "ERL_AFLAGS",
         Flags ++ " -pa " ++ quoted(Support) ++ " " ++ quoted(Platform) ++ " " ++
-            quoted(Diameter) ++ " " ++ quoted(Logging) ++ Bootstrap
+            quoted(Diameter) ++ " " ++ quoted(Core) ++ " " ++ quoted(Logging) ++ Bootstrap
     ),
     ok;
 configure_probe_path(_, _) ->

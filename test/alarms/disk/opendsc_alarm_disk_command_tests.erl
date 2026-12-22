@@ -231,6 +231,7 @@ lock_survives_vm_exit() ->
         {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
         BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
+        LogEbin = code:lib_dir(necto_log) ++ "/ebin",
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
             "spawn(fun()->necto_alarm_disk_command:run_wrapped("
@@ -247,7 +248,7 @@ lock_survives_vm_exit() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-eval", Eval]},
+                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-pa", LogEbin, "-eval", Eval]},
                 {env, [{"F5_TEST_LOCK", Lock}]},
                 binary,
                 exit_status
@@ -744,6 +745,7 @@ managed_vm_exit() ->
         {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
         BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
+        LogEbin = code:lib_dir(necto_log) ++ "/ebin",
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
             "spawn(fun()->necto_alarm_disk_command:run_managed("
@@ -754,7 +756,7 @@ managed_vm_exit() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-eval", Eval]},
+                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-pa", LogEbin, "-eval", Eval]},
                 {env, [{"F5_TEST_LOCK", Lock}]},
                 binary,
                 exit_status
