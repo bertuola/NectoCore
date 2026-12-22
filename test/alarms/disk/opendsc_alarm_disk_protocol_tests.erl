@@ -4,10 +4,10 @@
 request_round_trip_test() ->
     lists:foreach(
         fun({Kind, Timeout}) ->
-            {ok, Bytes} = opendsc_alarm_disk_protocol:encode_request(Kind, Timeout),
+            {ok, Bytes} = necto_alarm_disk_protocol:encode_request(Kind, Timeout),
             ?assertMatch(
                 {ok, {Kind, Timeout, SentAt}} when is_integer(SentAt) andalso SentAt > 0,
-                opendsc_alarm_disk_protocol:decode_request(Bytes)
+                necto_alarm_disk_protocol:decode_request(Bytes)
             )
         end,
         [{probe, 1}, {sample, 1000}, {sample, 60000}]
@@ -18,7 +18,7 @@ invalid_requests_are_rejected_test() ->
     lists:foreach(
         fun(Input) ->
             ?assertEqual(
-                {error, invalid_request}, opendsc_alarm_disk_protocol:decode_request(Input)
+                {error, invalid_request}, necto_alarm_disk_protocol:decode_request(Input)
             )
         end,
         [
@@ -32,13 +32,13 @@ invalid_requests_are_rejected_test() ->
             not_binary
         ]
     ),
-    ?assertEqual({error, invalid_request}, opendsc_alarm_disk_protocol:encode_request(sample, 0)),
-    ?assertEqual({error, invalid_request}, opendsc_alarm_disk_protocol:encode_request(other, 100)).
+    ?assertEqual({error, invalid_request}, necto_alarm_disk_protocol:encode_request(sample, 0)),
+    ?assertEqual({error, invalid_request}, necto_alarm_disk_protocol:encode_request(other, 100)).
 
 response_round_trip_test() ->
     lists:foreach(
         fun(Result) ->
-            {ok, Header, Payload} = opendsc_alarm_disk_protocol:encode_response(Result),
+            {ok, Header, Payload} = necto_alarm_disk_protocol:encode_response(Result),
             ?assertEqual(
                 {ok, {Result, byte_size(Payload)}},
                 decode_response(Header, Payload)
@@ -59,27 +59,27 @@ response_round_trip_test() ->
 invalid_response_is_rejected_test() ->
     ?assertEqual(
         {error, invalid_response},
-        opendsc_alarm_disk_protocol:decode_header(<<"F5DR", 1, 0, 1048577:32>>)
+        necto_alarm_disk_protocol:decode_header(<<"F5DR", 1, 0, 1048577:32>>)
     ),
     ?assertEqual(
         {error, invalid_response},
-        opendsc_alarm_disk_protocol:decode_header(<<"F5DR", 1, 9, 0:32>>)
+        necto_alarm_disk_protocol:decode_header(<<"F5DR", 1, 9, 0:32>>)
     ),
     ?assertEqual(
         {error, invalid_response},
-        opendsc_alarm_disk_protocol:decode_header(<<"F5DR", 1, 1, 1:32>>)
+        necto_alarm_disk_protocol:decode_header(<<"F5DR", 1, 1, 1:32>>)
     ),
     ?assertEqual(
         {error, invalid_response},
-        opendsc_alarm_disk_protocol:encode_response({error, unknown})
+        necto_alarm_disk_protocol:encode_response({error, unknown})
     ),
     ?assertEqual(
         {error, invalid_response},
-        opendsc_alarm_disk_protocol:encode_response(not_a_response)
+        necto_alarm_disk_protocol:encode_response(not_a_response)
     ).
 
 decode_response(Header, Payload) ->
-    case opendsc_alarm_disk_protocol:decode_header(Header) of
+    case necto_alarm_disk_protocol:decode_header(Header) of
         {ok, {ok, Size}} when byte_size(Payload) =:= Size ->
             {ok, {{ok, Payload}, Size}};
         {ok, {{error, Reason}, 0}} when Payload =:= <<>> ->

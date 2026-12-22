@@ -12,9 +12,9 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc", "capture_info"},
                        {"opendsc", "start_capture"},
                        {"opendsc", "stop_capture"},
-                       {"opendsc_alarm", "active"},
-                       {"opendsc_alarm", "history_query"},
-                       {"opendsc_alarm", "ack"},
+                       {"necto_alarm", "active"},
+                       {"necto_alarm", "history_query"},
+                       {"necto_alarm", "ack"},
                        {"opendsc_backup", "list"},
                        {"opendsc_backup", "metadata"},
                        {"opendsc_backup", "create_managed"},
@@ -35,11 +35,11 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
                        {"opendsc_config", "update"},
                        {"opendsc_config", "command"},
                        {"opendsc_config", "management_status"},
-                       {"opendsc_audit_sup", "activate"},
-                       {"opendsc_log", "emit"},
-                       {"opendsc_audit", "execute"},
-                       {"opendsc_audit", "timeout"},
-                       {"opendsc_audit", "history"}
+                       {"necto_audit_sup", "activate"},
+                       {"necto_core_log", "emit"},
+                       {"necto_audit", "execute"},
+                       {"necto_audit", "timeout"},
+                       {"necto_audit", "history"}
                      ])
 
   test "management resources do not reach private core owners or duplicate protocol engines" do
@@ -63,7 +63,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
       for path <- source_files(),
           [_, module, function] <-
             Regex.scan(
-              ~r/:(opendsc(?:_[a-z0-9_]+)?)\.([a-z][a-z0-9_]*)\s*\(/,
+              ~r/:((?:opendsc|necto)(?:_[a-z0-9_]+)?)\.([a-z][a-z0-9_]*)\s*\(/,
               File.read!(path)
             ),
           do: {path, {module, function}}
@@ -84,7 +84,7 @@ defmodule OpenDSC.Management.CoreBoundaryTest do
     for filename <- @cli_sources do
       source = File.read!(Path.join(@source_root, filename))
       refute source =~ ~r/\b(?:OpenDSC\.Management\.Core|Core)\./
-      refute source =~ ~r/:(?:opendsc|opendsc_config|opendsc_alarm|opendsc_backup)\.\w+\s*\(/
+      refute source =~ ~r/:(?:opendsc|opendsc_config|necto_alarm|opendsc_backup)\.\w+\s*\(/
     end
   end
 

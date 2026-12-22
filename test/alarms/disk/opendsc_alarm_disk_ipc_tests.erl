@@ -30,9 +30,9 @@ peer_credentials() ->
                 ok = socket:connect(Client, #{family => local, path => Path}),
                 {ok, Server} = socket:accept(Listener),
                 try
-                    {ok, Self} = opendsc_alarm_disk_ipc:self_credentials(),
-                    ?assertEqual({ok, Self}, opendsc_alarm_disk_ipc:peer_credentials(Server)),
-                    ?assertEqual({ok, Self}, opendsc_alarm_disk_ipc:peer_credentials(Client))
+                    {ok, Self} = necto_alarm_disk_ipc:self_credentials(),
+                    ?assertEqual({ok, Self}, necto_alarm_disk_ipc:peer_credentials(Server)),
+                    ?assertEqual({ok, Self}, necto_alarm_disk_ipc:peer_credentials(Client))
                 after
                     ok = socket:close(Server)
                 end
@@ -48,10 +48,10 @@ peer_credentials() ->
     end.
 
 invalid_socket_is_explicit_test() ->
-    ?assertMatch({error, _}, opendsc_alarm_disk_ipc:peer_credentials(not_a_socket)).
+    ?assertMatch({error, _}, necto_alarm_disk_ipc:peer_credentials(not_a_socket)).
 
 credential_support() ->
-    ?assertEqual(ok, opendsc_alarm_disk_ipc:check_credentials_support()).
+    ?assertEqual(ok, necto_alarm_disk_ipc:check_credentials_support()).
 
 separate_process_credentials() ->
     Directory = filename:join(
@@ -83,10 +83,10 @@ separate_process_credentials() ->
                 {ok, Server} = socket:accept(Listener, 5000),
                 try
                     {ok, #{uid := Uid, gid := Gid}} =
-                        opendsc_alarm_disk_ipc:self_credentials(),
+                        necto_alarm_disk_ipc:self_credentials(),
                     ?assertEqual(
                         {ok, #{pid => ChildPid, uid => Uid, gid => Gid}},
-                        opendsc_alarm_disk_ipc:peer_credentials(Server)
+                        necto_alarm_disk_ipc:peer_credentials(Server)
                     ),
                     receive
                         {Port, {data, <<"ready\n">>}} -> ok

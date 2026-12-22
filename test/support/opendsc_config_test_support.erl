@@ -156,7 +156,7 @@ application_source_directories(Root) ->
 with_alarm_stub(Fun) ->
     Parent = self(),
     Pid = spawn_link(fun() ->
-        true = register(opendsc_alarm, self()),
+        true = register(necto_alarm, self()),
         Parent ! {alarm_stub_ready, self()},
         alarm_stub_loop([])
     end),
@@ -179,7 +179,7 @@ with_alarm_stub(Fun) ->
 
 -doc "Return recorded alarm submissions, oldest first.".
 alarm_submissions() ->
-    opendsc_alarm ! {submissions, self()},
+    necto_alarm ! {submissions, self()},
     receive
         {alarm_submissions, Submissions} -> Submissions
     after 1000 -> error(alarm_stub_unavailable)

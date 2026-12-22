@@ -69,7 +69,7 @@ try
     {ok, Store} = opendsc_config_store:prepare_read_only(
         Files#{release_root => code:lib_dir(opendsc), bootstrap_environment => Files}),
     {ok, _} = opendsc_config:prepare_bootstrap(Files, Store),
-    {ok, []} = opendsc_audit_handler:recover(erlang:monotonic_time(millisecond) + 5000),
+    {ok, []} = necto_audit_handler:recover(erlang:monotonic_time(millisecond) + 5000),
     ok = opendsc_config_store:provision_audit_sequence(
         "/var/lib/opendsc/config", code:lib_dir(opendsc)),
     halt(0)
@@ -352,7 +352,7 @@ def no_application_vm(host):
         if args and Path(os.fsdecode(args[0])).name == "beam.smp":
             unit = host.run([tool("systemctl"), "--user", "whoami", proc.name]).strip()
             if (unit.startswith(b"opendsc-disk-") and unit.endswith(b".service")
-                    and any(b"opendsc_alarm_disk_service:start" in a for a in args)):
+                    and any(b"necto_alarm_disk_service:start" in a for a in args)):
                 continue
             raise InstallError(f"Stop the existing Erlang VM before installation (PID {proc.name})")
 

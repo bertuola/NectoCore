@@ -58,7 +58,7 @@ unknown_s13_ecr_avp_fails_closed_test() ->
 
 diagnostic_fields_do_not_accept_s13_identity_markers_test() ->
     Marker = <<"f18-diagnostic-identity-marker">>,
-    SafeTrace = opendsc_trace:test_safe_attributes(#{
+    SafeTrace = necto_trace:test_safe_attributes(#{
         <<"application">> => <<"s13">>,
         <<"command">> => <<"ecr">>,
         <<"imei">> => Marker,
@@ -68,7 +68,7 @@ diagnostic_fields_do_not_accept_s13_identity_markers_test() ->
         #{<<"application">> => <<"s13">>, <<"command">> => <<"ecr">>},
         SafeTrace
     ),
-    SafeDimensions = opendsc_metrics:normalize_dimensions(
+    SafeDimensions = necto_metrics:normalize_dimensions(
         #{
             peer_id => <<"mme">>,
             application => <<"s13">>,
@@ -85,7 +85,7 @@ diagnostic_fields_do_not_accept_s13_identity_markers_test() ->
         #{peer_id => <<"mme">>, application => <<"s13">>, command => <<"ecr">>},
         SafeDimensions
     ),
-    Event = opendsc_log:event(<<"diameter.validation.failed">>, #{
+    Event = necto_core_log:event(<<"diameter.validation.failed">>, #{
         validation_stage => request,
         avp_code => 1402,
         avp_vendor_id => 10415,

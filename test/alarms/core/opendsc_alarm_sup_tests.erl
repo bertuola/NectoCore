@@ -4,10 +4,10 @@
 production_supervisor_rejects_missing_history_test() ->
     ?assertEqual(
         {error, invalid_history_configuration},
-        opendsc_alarm_sup:start_link(#{alarm_history_limit => 10, routes => []}, [])
+        necto_alarm_sup:start_link(#{alarm_history_limit => 10, routes => []}, [])
     ),
-    ?assertEqual(undefined, whereis(opendsc_alarm_sup)),
-    ?assertEqual(undefined, whereis(opendsc_alarm_store)).
+    ?assertEqual(undefined, whereis(necto_alarm_sup)),
+    ?assertEqual(undefined, whereis(necto_alarm_store)).
 
 production_supervisor_rejects_invalid_history_test() ->
     opendsc_alarm_disk_test_support:with_application(fun() ->
@@ -24,14 +24,14 @@ production_supervisor_rejects_invalid_history_test() ->
             end,
         ?assertMatch(
             {error, #{event := <<"config.bootstrap_invalid">>, reason := Reason}},
-            opendsc_alarm_sup:start_link(Config, [])
+            necto_alarm_sup:start_link(Config, [])
         ),
         ?assertMatch(
             {error, #{event := <<"config.bootstrap_invalid">>, reason := Reason}},
-            opendsc_alarm_sup:start_link(Config#{alarm_history_path => 42}, [])
+            necto_alarm_sup:start_link(Config#{alarm_history_path => 42}, [])
         ),
-        ?assertEqual(undefined, whereis(opendsc_alarm_sup)),
-        ?assertEqual(undefined, whereis(opendsc_alarm_store))
+        ?assertEqual(undefined, whereis(necto_alarm_sup)),
+        ?assertEqual(undefined, whereis(necto_alarm_store))
     end).
 
 linux_supervisor_rejects_unavailable_sampler_test_() ->
@@ -49,12 +49,12 @@ supervisor_rejects_unavailable_sampler() ->
         },
         ?assertEqual(
             {error, {disk_supervision_unavailable, service_unavailable}},
-            opendsc_alarm_sup:start_link(Config, [])
+            necto_alarm_sup:start_link(Config, [])
         ),
-        ?assertEqual(undefined, whereis(opendsc_alarm_sup)),
-        ?assertEqual(undefined, whereis(opendsc_alarm_store)),
-        ?assertEqual(undefined, whereis(opendsc_alarm_adapter)),
-        ?assertEqual(undefined, whereis(opendsc_alarm)),
+        ?assertEqual(undefined, whereis(necto_alarm_sup)),
+        ?assertEqual(undefined, whereis(necto_alarm_store)),
+        ?assertEqual(undefined, whereis(necto_alarm_adapter)),
+        ?assertEqual(undefined, whereis(necto_alarm)),
         ?assertNot(filelib:is_file(History))
     end).
 
@@ -82,7 +82,7 @@ supervisor_recovers_interrupted_creation() ->
                     (_) ->
                         ok
                 end,
-                opendsc_alarm_history_file:initialize_test(History, Release, Hook)
+                necto_alarm_history_file:initialize_test(History, Release, Hook)
             end),
             receive
                 {history_link_created, Pid} -> ok;
@@ -98,7 +98,7 @@ supervisor_recovers_interrupted_creation() ->
             end,
             ?assertEqual(
                 {error, hardlink_path},
-                opendsc_alarm_history_path:validate(History, Release)
+                necto_alarm_history_path:validate(History, Release)
             ),
             Config = #{
                 alarm_history_limit => 10,
@@ -106,11 +106,11 @@ supervisor_recovers_interrupted_creation() ->
                 alarm_history_path => History,
                 routes => []
             },
-            {ok, Sup} = opendsc_alarm_sup:start_link(Config, []),
+            {ok, Sup} = necto_alarm_sup:start_link(Config, []),
             try
-                ?assertEqual(ok, opendsc_alarm_history_path:validate(History, Release)),
+                ?assertEqual(ok, necto_alarm_history_path:validate(History, Release)),
                 ?assertNot(
-                    filelib:is_file(opendsc_alarm_history_names:artifact(History, ".create"))
+                    filelib:is_file(necto_alarm_history_names:artifact(History, ".create"))
                 )
             after
                 unlink(Sup),
@@ -126,20 +126,20 @@ manager_restart_retains_acknowledgement_test() ->
     {ok, _} = application:ensure_all_started(sasl),
     Config = #{alarm_history_limit => 10, routes => []},
     Peers = [#{id => <<"peer-1">>}],
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(Config, Peers),
+    {ok, Sup} = necto_alarm_sup:start_test_link(Config, Peers),
     try
         Key = {peer_down, {peer, <<"peer-1">>}},
-        ok = opendsc_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
+        ok = necto_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
         wait_for_active(100),
-        ok = opendsc_alarm:ack(Key, <<"operator">>),
-        Old = whereis(opendsc_alarm),
+        ok = necto_alarm:ack(Key, <<"operator">>),
+        Old = whereis(necto_alarm),
         exit(Old, kill),
         wait_for_manager(Old, 100),
-        [Alarm] = opendsc_alarm:active(),
+        [Alarm] = necto_alarm:active(),
         ?assertEqual(true, maps:get(acknowledged, Alarm)),
         ?assertEqual(<<"operator">>, maps:get(operator, Alarm)),
-        ?assertEqual(2, length(opendsc_alarm:history(10))),
-        ok = opendsc_alarm:clear(peer_down, {peer, <<"peer-1">>})
+        ?assertEqual(2, length(necto_alarm:history(10))),
+        ok = necto_alarm:clear(peer_down, {peer, <<"peer-1">>})
     after
         unlink(Sup),
         exit(Sup, shutdown),
@@ -148,7 +148,7 @@ manager_restart_retains_acknowledgement_test() ->
 
 default_handler_poll_ignores_stale_timer_messages_test() ->
     {ok, _} = application:ensure_all_started(sasl),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, []
     ),
     try
@@ -172,7 +172,7 @@ default_handler_poll_ignores_stale_timer_messages_test() ->
 
 owner_restart_reconstructs_native_alarm_test() ->
     {ok, _} = application:ensure_all_started(sasl),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{alarm_history_limit => 10, routes => []}, []
     ),
     try
@@ -180,12 +180,12 @@ owner_restart_reconstructs_native_alarm_test() ->
             alarm_handler, {set_alarm, {system_memory_high_watermark, []}}
         ),
         wait_for_active(100),
-        OldStore = whereis(opendsc_alarm_store),
+        OldStore = whereis(necto_alarm_store),
         exit(OldStore, kill),
         wait_for_store(OldStore, 200),
         wait_for_manager_restart(200),
         wait_for_active(200),
-        [#{key := {memory_high, {node, Node}}}] = opendsc_alarm:active(),
+        [#{key := {memory_high, {node, Node}}}] = necto_alarm:active(),
         ?assertEqual(node(), Node)
     after
         unlink(Sup),
@@ -193,7 +193,7 @@ owner_restart_reconstructs_native_alarm_test() ->
         wait_for_shutdown(Sup),
         ok = gen_event:sync_notify(alarm_handler, {clear_alarm, system_memory_high_watermark}),
         ok = gen_event:sync_notify(
-            alarm_handler, {clear_alarm, {opendsc_alarm, memory_high, {node, node()}}}
+            alarm_handler, {clear_alarm, {necto_alarm, memory_high, {node, node()}}}
         )
     end.
 
@@ -225,17 +225,17 @@ owner_restart_rediscovers_missing_environmental_alarm_test() ->
         environment_disk_discovery => true,
         environment_sampler => Sampler
     },
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(Config, []),
+    {ok, Sup} = necto_alarm_sup:start_test_link(Config, []),
     try
         await_initial_discovery(false, false, 100),
-        ?assertEqual([], opendsc_alarm:active()),
+        ?assertEqual([], necto_alarm:active()),
         atomics:put(MemoryMode, 1, 1),
         atomics:put(DiskMode, 1, 1),
-        OldStore = whereis(opendsc_alarm_store),
+        OldStore = whereis(necto_alarm_store),
         exit(OldStore, kill),
         wait_for_store(OldStore, 200),
         wait_for_recovered_environment(200),
-        Active = opendsc_alarm:active(),
+        Active = necto_alarm:active(),
         ?assert(
             lists:member(
                 {memory_high, {node, node()}},
@@ -254,14 +254,14 @@ owner_restart_rediscovers_missing_environmental_alarm_test() ->
         wait_for_shutdown(Sup),
         ok = gen_event:sync_notify(alarm_handler, {clear_alarm, system_memory_high_watermark}),
         ok = gen_event:sync_notify(
-            alarm_handler, {clear_alarm, {opendsc_alarm, memory_high, {node, node()}}}
+            alarm_handler, {clear_alarm, {necto_alarm, memory_high, {node, node()}}}
         ),
         ok = gen_event:sync_notify(
             alarm_handler, {clear_alarm, {disk_almost_full, "/f5-recovered"}}
         ),
         ok = gen_event:sync_notify(
             alarm_handler,
-            {clear_alarm, {opendsc_alarm, disk_almost_full, {disk, <<"/f5-recovered">>}}}
+            {clear_alarm, {necto_alarm, disk_almost_full, {disk, <<"/f5-recovered">>}}}
         )
     end.
 
@@ -280,7 +280,7 @@ await_initial_discovery(Memory, Disk, 0) ->
     error({initial_discovery_timeout, Memory, Disk}).
 
 wait_for_recovered_environment(Attempts) when Attempts > 0 ->
-    Keys = [maps:get(key, Alarm) || Alarm <- opendsc_alarm:active()],
+    Keys = [maps:get(key, Alarm) || Alarm <- necto_alarm:active()],
     case
         lists:member({memory_high, {node, node()}}, Keys) andalso
             lists:member({disk_almost_full, {disk, <<"/f5-recovered">>}}, Keys)
@@ -295,7 +295,7 @@ wait_for_recovered_environment(0) ->
     error(environmental_rediscovery_timeout).
 
 wait_for_store(Old, Attempts) when Attempts > 0 ->
-    case whereis(opendsc_alarm_store) of
+    case whereis(necto_alarm_store) of
         Pid when is_pid(Pid), Pid =/= Old -> ok;
         _ ->
             timer:sleep(10),
@@ -305,7 +305,7 @@ wait_for_store(_, 0) ->
     error(store_restart_timeout).
 
 wait_for_manager_restart(Attempts) when Attempts > 0 ->
-    case whereis(opendsc_alarm) of
+    case whereis(necto_alarm) of
         Pid when is_pid(Pid) -> ok;
         _ ->
             timer:sleep(10),
@@ -315,7 +315,7 @@ wait_for_manager_restart(0) ->
     error(manager_restart_timeout).
 
 wait_for_active(Attempts) when Attempts > 0 ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         [_] ->
             ok;
         _ ->
@@ -326,7 +326,7 @@ wait_for_active(0) ->
     error(alarm_timeout).
 
 wait_for_manager(Old, Attempts) when Attempts > 0 ->
-    case whereis(opendsc_alarm) of
+    case whereis(necto_alarm) of
         Pid when is_pid(Pid), Pid =/= Old -> ok;
         _ ->
             timer:sleep(10),

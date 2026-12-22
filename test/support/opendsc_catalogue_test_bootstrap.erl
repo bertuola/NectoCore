@@ -23,7 +23,7 @@ ct_cleanup(State) ->
     cleanup(State).
 
 setup(Module) ->
-    Previous = opendsc_log:registered_snapshot(),
+    Previous = necto_core_log:registered_snapshot(),
     Environments = [{App, application:get_all_env(App)} || App <- [opendsc, opendsc_diameter]],
     Apps =
         try
@@ -42,8 +42,8 @@ setup(Module) ->
         ),
         {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(S2),
-        {ok, Events} = opendsc_log:build_table(Stage),
-        ok = opendsc_log:publish_table(Stage, Events),
+        {ok, Events} = necto_core_log:build_table(Stage),
+        ok = necto_core_log:publish_table(Stage, Events),
         configure_probe_path(Module, Flags),
         #{snapshot => Previous, applications => Apps, flags => Flags, environments => Environments}
     catch
@@ -84,7 +84,8 @@ configure_probe_path(Module, Previous) when
     Support = filename:dirname(code:which(?MODULE)),
     Platform = filename:join(code:lib_dir(opendsc), "ebin"),
     Diameter = filename:join(code:lib_dir(opendsc_diameter), "ebin"),
-    Logging = filename:join(code:lib_dir(necto_core), "ebin"),
+    Core = filename:join(code:lib_dir(necto_core), "ebin"),
+    Logging = filename:join(code:lib_dir(necto_log), "ebin"),
     Flags =
         case Previous of
             false -> "";
@@ -98,7 +99,7 @@ configure_probe_path(Module, Previous) when
     true = os:putenv(
         "ERL_AFLAGS",
         Flags ++ " -pa " ++ quoted(Support) ++ " " ++ quoted(Platform) ++ " " ++
-            quoted(Diameter) ++ " " ++ quoted(Logging) ++ Bootstrap
+            quoted(Diameter) ++ " " ++ quoted(Core) ++ " " ++ quoted(Logging) ++ Bootstrap
     ),
     ok;
 configure_probe_path(_, _) ->
@@ -122,9 +123,9 @@ cleanup(#{
 }) ->
     case Snapshot of
         {ok, #{staging := Staging, events := Events}} ->
-            ok = opendsc_log:publish_table(Staging, Events);
+            ok = necto_core_log:publish_table(Staging, Events);
         {error, not_registered} ->
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
     end,
     case Flags of
         false -> true = os:unsetenv("ERL_AFLAGS");

@@ -214,7 +214,7 @@ backend_alarm_active() ->
             (#{key := {backend_failing, {backend, <<"s13-eir">>}}}) -> true;
             (_) -> false
         end,
-        opendsc_alarm:active()
+        necto_alarm:active()
     ).
 
 setup(TestCase, Mme, DiskContext) ->

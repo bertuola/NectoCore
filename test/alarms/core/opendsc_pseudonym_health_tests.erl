@@ -4,32 +4,32 @@
 rolling_defaults_test() ->
     with_health_server(fun() ->
         Partner = <<"partner-defaults">>,
-        _ = opendsc_pseudonym_health:reset(Partner),
+        _ = necto_pseudonym_health:reset(Partner),
         lists:foreach(
             fun(_) ->
-                opendsc_pseudonym_health:observe(Partner, <<"malformed_pseudonym">>)
+                necto_pseudonym_health:observe(Partner, <<"malformed_pseudonym">>)
             end,
             lists:seq(1, 5)
         ),
         #{failure_count := 5} =
-            opendsc_pseudonym_health:status(Partner, 60000),
-        ok = opendsc_pseudonym_health:reset(Partner),
+            necto_pseudonym_health:status(Partner, 60000),
+        ok = necto_pseudonym_health:reset(Partner),
         #{failure_count := 0} =
-            opendsc_pseudonym_health:status(Partner, 60000)
+            necto_pseudonym_health:status(Partner, 60000)
     end).
 
 configured_threshold_test() ->
     with_health_server(fun() ->
         Partner = <<"partner-configured">>,
-        ok = opendsc_pseudonym_health:reset(Partner),
-        normal = opendsc_pseudonym_health:observe(
+        ok = necto_pseudonym_health:reset(Partner),
+        normal = necto_pseudonym_health:observe(
             Partner,
             <<"unknown_pseudonym">>,
             3,
             1,
             60000
         ),
-        normal = opendsc_pseudonym_health:observe(
+        normal = necto_pseudonym_health:observe(
             Partner,
             <<"unknown_pseudonym">>,
             3,
@@ -41,13 +41,13 @@ configured_threshold_test() ->
 concurrent_updates_are_serialized_test() ->
     with_health_server(fun() ->
         Partner = <<"partner-concurrent">>,
-        ok = opendsc_pseudonym_health:reset(Partner),
+        ok = necto_pseudonym_health:reset(Partner),
         Parent = self(),
         Count = 32,
         [
             spawn(fun() ->
                 Parent ! {observed,
-                          opendsc_pseudonym_health:observe(
+                          necto_pseudonym_health:observe(
                               Partner, <<"unknown_pseudonym">>, 100, 1, 60000
                           )}
             end)
@@ -61,7 +61,7 @@ concurrent_updates_are_serialized_test() ->
             end
          || _ <- lists:seq(1, Count)
         ],
-        #{failure_count := Count} = opendsc_pseudonym_health:status(Partner, 60000)
+        #{failure_count := Count} = necto_pseudonym_health:status(Partner, 60000)
     end).
 
 versioned_health_state_converts_legacy_state_test() ->
@@ -73,7 +73,7 @@ versioned_health_state_converts_legacy_state_test() ->
             policies => #{},
             timers => #{}
         }},
-        opendsc_pseudonym_health:code_change(old, #{}, undefined)
+        necto_pseudonym_health:code_change(old, #{}, undefined)
     ),
     ?assertEqual(
         {ok, #{
@@ -83,15 +83,15 @@ versioned_health_state_converts_legacy_state_test() ->
             policies => #{},
             timers => #{}
         }},
-        opendsc_pseudonym_health:code_change(
+        necto_pseudonym_health:code_change(
             old, #{version => 1, failures => #{}}, undefined
         )
     ).
 
 with_health_server(Fun) ->
-    case whereis(opendsc_pseudonym_health) of
+    case whereis(necto_pseudonym_health) of
         undefined ->
-            {ok, Pid} = opendsc_pseudonym_health:start_link(),
+            {ok, Pid} = necto_pseudonym_health:start_link(),
             try Fun()
             after ok = gen_server:stop(Pid) end;
         _Pid ->

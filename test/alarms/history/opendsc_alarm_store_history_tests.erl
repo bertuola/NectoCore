@@ -32,7 +32,7 @@ platform_test_() ->
 partial_persistence_config_is_rejected() ->
     Previous = process_flag(trap_exit, true),
     try
-        Result = opendsc_alarm_store:start_link(#{
+        Result = necto_alarm_store:start_link(#{
             alarm_history_limit => 2,
             alarm_history_path => "/private/history"
         }),
@@ -41,7 +41,7 @@ partial_persistence_config_is_rejected() ->
             _ -> ok
         end,
         ?assertMatch({error, invalid_history_configuration}, Result),
-        ?assertEqual(undefined, whereis(opendsc_alarm_store))
+        ?assertEqual(undefined, whereis(necto_alarm_store))
     after
         receive
             {'EXIT', _, invalid_history_configuration} -> ok
@@ -59,8 +59,8 @@ durable_history_owner_restart() ->
             alarm_history_release_root => Release,
             alarm_peers => [<<"peer-1">>]
         },
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
-        {ok, Manager} = opendsc_alarm:start_link(),
+        {ok, Store} = necto_alarm_store:start_link(Config),
+        {ok, Manager} = necto_alarm:start_link(),
         try
             await_query(100, 0),
             gen_server:cast(
@@ -68,18 +68,18 @@ durable_history_owner_restart() ->
                 {alarm_event,
                     {set_alarm,
                         {
-                            {opendsc_alarm, peer_down, {peer, <<"peer-1">>}},
+                            {necto_alarm, peer_down, {peer, <<"peer-1">>}},
                             #{severity => major, details => #{}}
                         }}}
             ),
             [_] = await_query(100, 1),
             ?assertMatch(
                 {ok, #{items := [_]}},
-                opendsc_alarm:history_query(
+                necto_alarm:history_query(
                     #{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10}
                 )
             ),
-            ok = opendsc_alarm:ack({peer_down, {peer, <<"peer-1">>}}, <<"private-operator">>),
+            ok = necto_alarm:ack({peer_down, {peer, <<"peer-1">>}}, <<"private-operator">>),
             [_, _] = await_query(100, 2),
             Options = #{
                 from => 0,
@@ -88,10 +88,10 @@ durable_history_owner_restart() ->
                 filters => #{type => peer_down}
             },
             {ok, #{items := [First], next_cursor := Cursor}} =
-                opendsc_alarm:history_query(Options),
+                necto_alarm:history_query(Options),
             ?assertEqual(raised, maps:get(transition, First)),
             {ok, #{items := [Second], next_cursor := undefined}} =
-                opendsc_alarm:history_query(Options#{cursor => Cursor}),
+                necto_alarm:history_query(Options#{cursor => Cursor}),
             ?assertEqual(acknowledged, maps:get(transition, Second)),
             ?assertNot(maps:is_key(operator, maps:get(alarm, Second))),
             ?assertNot(maps:is_key(acknowledged, maps:get(alarm, Second)))
@@ -99,14 +99,14 @@ durable_history_owner_restart() ->
             gen_server:stop(Manager),
             gen_server:stop(Store)
         end,
-        {ok, Restarted} = opendsc_alarm_store:start_link(Config),
+        {ok, Restarted} = necto_alarm_store:start_link(Config),
         try
             [_, _] = await_query(100, 2),
             [#{transition := raised}, #{transition := acknowledged, alarm := Alarm}] =
-                opendsc_alarm_store:history(2),
+                necto_alarm_store:history(2),
             ?assertNot(maps:is_key(operator, Alarm)),
             ?assertNot(maps:is_key(acknowledged, Alarm)),
-            ?assertEqual([], opendsc_alarm_store:active())
+            ?assertEqual([], necto_alarm_store:active())
         after
             gen_server:stop(Restarted)
         end
@@ -122,26 +122,26 @@ supervised_history_restarts() ->
             alarm_history_release_root => Release,
             routes => []
         },
-        {ok, Sup} = opendsc_alarm_sup:start_test_link(Config, [#{id => <<"peer-1">>}]),
+        {ok, Sup} = necto_alarm_sup:start_test_link(Config, [#{id => <<"peer-1">>}]),
         try
             [] = await_query(100, 0),
             Key = {peer_down, {peer, <<"peer-1">>}},
-            ok = opendsc_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
-            ok = opendsc_alarm:ack(Key, <<"operator">>),
+            ok = necto_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
+            ok = necto_alarm:ack(Key, <<"operator">>),
             [_, _] = await_query(100, 2),
-            OldManager = whereis(opendsc_alarm),
+            OldManager = whereis(necto_alarm),
             exit(OldManager, kill),
-            _ = await_replacement(opendsc_alarm, OldManager, 200),
-            [#{acknowledged := true, operator := <<"operator">>}] = opendsc_alarm:active(),
-            OldStore = whereis(opendsc_alarm_store),
-            OldManager2 = whereis(opendsc_alarm),
+            _ = await_replacement(necto_alarm, OldManager, 200),
+            [#{acknowledged := true, operator := <<"operator">>}] = necto_alarm:active(),
+            OldStore = whereis(necto_alarm_store),
+            OldManager2 = whereis(necto_alarm),
             exit(OldStore, kill),
-            _ = await_replacement(opendsc_alarm_store, OldStore, 200),
-            _ = await_replacement(opendsc_alarm, OldManager2, 200),
+            _ = await_replacement(necto_alarm_store, OldStore, 200),
+            _ = await_replacement(necto_alarm, OldManager2, 200),
             [_, _] = await_query(200, 2),
-            ?assertEqual([], opendsc_alarm:active()),
+            ?assertEqual([], necto_alarm:active()),
             [_, #{transition := acknowledged, alarm := HistoricAlarm}] =
-                opendsc_alarm:history(2),
+                necto_alarm:history(2),
             ?assertNot(maps:is_key(operator, HistoricAlarm)),
             ?assertNot(maps:is_key(acknowledged, HistoricAlarm))
         after
@@ -153,7 +153,7 @@ supervised_history_restarts() ->
             after 3000 -> error(shutdown_timeout)
             end,
             ok = gen_event:sync_notify(
-                alarm_handler, {clear_alarm, {opendsc_alarm, peer_down, {peer, <<"peer-1">>}}}
+                alarm_handler, {clear_alarm, {necto_alarm, peer_down, {peer, <<"peer-1">>}}}
             )
         end
     end).
@@ -179,27 +179,27 @@ supervised_owner_dies_during_sync() ->
             Config = (config(Path, Release, Hook))#{
                 routes => [], history_replay_sink => ReplaySink
             },
-            {ok, Sup} = opendsc_alarm_sup:start_test_link(Config, [#{id => <<"peer-1">>}]),
+            {ok, Sup} = necto_alarm_sup:start_test_link(Config, [#{id => <<"peer-1">>}]),
             try
                 [] = await_query(100, 0),
-                ok = opendsc_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
+                ok = necto_alarm:raise(peer_down, {peer, <<"peer-1">>}, major, #{}),
                 Worker =
                     receive
                         {blocked_sync, Pid} -> Pid
                     after 3000 -> error(no_sync)
                     end,
                 WorkerMonitor = monitor(process, Worker),
-                OldStore = whereis(opendsc_alarm_store),
-                OldManager = whereis(opendsc_alarm),
+                OldStore = whereis(necto_alarm_store),
+                OldManager = whereis(necto_alarm),
                 exit(OldStore, kill),
                 receive
                     {'DOWN', WorkerMonitor, process, Worker, killed} -> ok
                 after 3000 -> error(worker_survived_owner)
                 end,
-                _ = await_replacement(opendsc_alarm_store, OldStore, 200),
-                _ = await_replacement(opendsc_alarm, OldManager, 200),
+                _ = await_replacement(necto_alarm_store, OldStore, 200),
+                _ = await_replacement(necto_alarm, OldManager, 200),
                 [#{transition := raised, transition_id := Id}] = await_query(300, 1),
-                ?assertEqual([], opendsc_alarm:active()),
+                ?assertEqual([], necto_alarm:active()),
                 Log = receive_alarm_log_transition(Id, 3000),
                 ?assertEqual(<<"alarm.raised">>, maps:get(<<"event">>, Log)),
                 Details = maps:get(<<"details">>, Log),
@@ -218,7 +218,7 @@ supervised_owner_dies_during_sync() ->
                 after 3000 -> error(shutdown_timeout)
                 end,
                 ok = gen_event:sync_notify(
-                    alarm_handler, {clear_alarm, {opendsc_alarm, peer_down, {peer, <<"peer-1">>}}}
+                    alarm_handler, {clear_alarm, {necto_alarm, peer_down, {peer, <<"peer-1">>}}}
                 )
             end
         end)
@@ -245,20 +245,20 @@ writer_busy_owner_retries_after_previous_writer_exits() ->
                     ok
             end,
             {PriorWriter, PriorMonitor} =
-                opendsc_alarm_history_worker:start_test(Path, Release, 2, 3, Hook),
+                necto_alarm_history_worker:start_test(Path, Release, 2, 3, Hook),
             try
                 receive
                     {blocked_open_sync, PriorWriter} -> ok
                 after 3000 ->
                     error(no_blocked_writer)
                 end,
-                {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, Hook)),
+                {ok, Store} = necto_alarm_store:start_link(config(Path, Release, Hook)),
                 try
                     set_peer(Store, major),
                     await_history_busy(Store, 300),
                     ?assertEqual(
                         {error, history_unavailable},
-                        opendsc_alarm_store:history_query(
+                        necto_alarm_store:history_query(
                             #{from => 0, until => 10, limit => 1}
                         )
                     ),
@@ -272,7 +272,7 @@ writer_busy_owner_retries_after_previous_writer_exits() ->
                         error(prior_writer_not_ready)
                     end,
                     StopRef = make_ref(),
-                    ok = opendsc_alarm_history_worker:request(PriorWriter, StopRef, stop),
+                    ok = necto_alarm_history_worker:request(PriorWriter, StopRef, stop),
                     receive
                         {history_worker, PriorWriter, StopRef, ok} -> ok
                     after 3000 ->
@@ -284,7 +284,7 @@ writer_busy_owner_retries_after_previous_writer_exits() ->
                         error(prior_writer_not_reaped)
                     end,
                     [#{transition := raised}] = await_query(300, 1),
-                    ?assertEqual(1, length(opendsc_alarm_store:active()))
+                    ?assertEqual(1, length(necto_alarm_store:active()))
                 after
                     gen_server:stop(Store)
                 end
@@ -316,7 +316,7 @@ restart_replay_preserves_id_and_reports_output_failure() ->
                 end
             end,
             Config = (config(Path, Release, fun(_) -> ok end))#{history_replay_sink => Sink},
-            {ok, Store} = opendsc_alarm_store:start_link(Config),
+            {ok, Store} = necto_alarm_store:start_link(Config),
             try
                 [] = await_query(100, 0),
                 set_peer(Store, major),
@@ -329,7 +329,7 @@ restart_replay_preserves_id_and_reports_output_failure() ->
             after
                 gen_server:stop(Store)
             end,
-            {ok, Restarted} = opendsc_alarm_store:start_link(Config),
+            {ok, Restarted} = necto_alarm_store:start_link(Config),
             try
                 First = receive_replay_attempt(1),
                 ok = receive_replay_diagnostic(3000),
@@ -343,7 +343,7 @@ restart_replay_preserves_id_and_reports_output_failure() ->
                 ?assertEqual(true, maps:get(<<"alarm_replayed">>, D2)),
                 ?assertEqual(null, maps:get(<<"alarm_acknowledged">>, D2)),
                 ?assertEqual(2, atomics:get(Attempts, 1)),
-                ?assertEqual([], opendsc_alarm_store:active())
+                ?assertEqual([], necto_alarm_store:active())
             after
                 gen_server:stop(Restarted)
             end
@@ -449,7 +449,7 @@ node_replay_probe([Mode]) ->
             ok
         end,
         Config = (config(Path, Release, Hook))#{history_replay_sink => Sink},
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
+        {ok, Store} = necto_alarm_store:start_link(Config),
         case Mode of
             crash ->
                 [] = await_query(500, 0),
@@ -484,7 +484,7 @@ node_replay_probe([Mode]) ->
                         io:format("~s~n", [Encoded])
                 after 5000 -> error(no_replay)
                 end,
-                [] = opendsc_alarm_store:active(),
+                [] = necto_alarm_store:active(),
                 ok = gen_server:stop(Store),
                 erlang:halt(0)
         end
@@ -533,7 +533,7 @@ node_history_probe([Mode]) ->
             alarm_history_path => os:getenv("F5_TEST_HISTORY"),
             alarm_history_release_root => os:getenv("F5_TEST_RELEASE")
         },
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
+        {ok, Store} = necto_alarm_store:start_link(Config),
         case Mode of
             write ->
                 [] = await_query(500, 0),
@@ -542,12 +542,12 @@ node_history_probe([Mode]) ->
                     Store,
                     {alarm_event,
                         {set_alarm,
-                            {{opendsc_alarm, memory_high, Object}, #{
+                            {{necto_alarm, memory_high, Object}, #{
                                 severity => major, details => #{}
                             }}}}
                 ),
                 [_] = await_query(500, 1),
-                ok = opendsc_alarm_store:ack({memory_high, Object}, <<"operator">>),
+                ok = necto_alarm_store:ack({memory_high, Object}, <<"operator">>),
                 [_, _] = await_query(500, 2);
             verify ->
                 [_, #{transition := acknowledged, alarm := HistoricAlarm}] = await_query(500, 2),
@@ -555,7 +555,7 @@ node_history_probe([Mode]) ->
                 true = is_binary(NodeBinary),
                 false = maps:is_key(operator, HistoricAlarm),
                 false = maps:is_key(acknowledged, HistoricAlarm),
-                [] = opendsc_alarm_store:active()
+                [] = necto_alarm_store:active()
         end,
         ok = gen_server:stop(Store),
         halt(0)
@@ -589,13 +589,13 @@ disk_capacity_is_queryable(Count) ->
                 ok
             end
         },
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
+        {ok, Store} = necto_alarm_store:start_link(Config),
         try
             {ok, #{items := [#{alarm := #{last_changed := Count}}]}} =
                 await_large_query(5000, #{
                     from => Count, until => Count + 1, limit => 1
                 }),
-            ?assertEqual(2, length(opendsc_alarm_store:history(2))),
+            ?assertEqual(2, length(necto_alarm_store:history(2))),
             ?assert(atomics:get(Replayed, 1) > 0),
             #{persistence := #{replay := Replay}} = sys:get_state(Store),
             case Replay of
@@ -629,13 +629,13 @@ write_records(File, Sequence, Limit) ->
             cleared_at => undefined
         }
     },
-    {ok, Payload} = opendsc_alarm_history_codec:encode(Sequence, Record),
-    {ok, Frame} = opendsc_alarm_history_frame:encode(Payload),
+    {ok, Payload} = necto_alarm_history_codec:encode(Sequence, Record),
+    {ok, Frame} = necto_alarm_history_frame:encode(Payload),
     ok = file:write(File, Frame),
     write_records(File, Sequence + 1, Limit).
 
 await_large_query(Attempts, Options) when Attempts > 0 ->
-    case opendsc_alarm_store:history_query(Options) of
+    case necto_alarm_store:history_query(Options) of
         {ok, _} = Result ->
             Result;
         {error, history_unavailable} ->
@@ -649,17 +649,17 @@ corrupt_history_remains_intact() ->
     with_directory(fun(Path, Release) ->
         ok = file:write_file(Path, <<"damaged-history">>),
         ok = file:change_mode(Path, 8#600),
-        {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, fun(_) -> ok end)),
+        {ok, Store} = necto_alarm_store:start_link(config(Path, Release, fun(_) -> ok end)),
         try
             await_worker_down(Store, 100),
             ?assertEqual(
                 {error, history_unavailable},
-                opendsc_alarm_store:history_query(
+                necto_alarm_store:history_query(
                     #{from => 0, until => 10, limit => 1}
                 )
             ),
             set_peer(Store, major),
-            ?assertEqual(1, length(opendsc_alarm_store:active())),
+            ?assertEqual(1, length(necto_alarm_store:active())),
             ?assertEqual({ok, <<"damaged-history">>}, file:read_file(Path))
         after
             gen_server:stop(Store)
@@ -669,7 +669,7 @@ corrupt_history_remains_intact() ->
 open_sync_failure_recovers() ->
     with_logging(fun() ->
         with_directory(fun(Path, Release) ->
-            {ok, _} = opendsc_alarm_history_file:initialize(Path, Release),
+            {ok, _} = necto_alarm_history_file:initialize(Path, Release),
             {ok, Original} = file:read_file(Path),
             Counter = atomics:new(1, []),
             Hook = fun
@@ -681,12 +681,12 @@ open_sync_failure_recovers() ->
                 (_) ->
                     ok
             end,
-            {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, Hook)),
+            {ok, Store} = necto_alarm_store:start_link(config(Path, Release, Hook)),
             try
                 await_worker_down(Store, 100),
                 ?assertEqual(
                     {error, history_unavailable},
-                    opendsc_alarm_store:history_query(#{from => 0, until => 10, limit => 1})
+                    necto_alarm_store:history_query(#{from => 0, until => 10, limit => 1})
                 ),
                 ?assertEqual(
                     ok, receive_history_unavailable(erlang:monotonic_time(millisecond) + 3000)
@@ -759,10 +759,10 @@ shutdown_logs_pending_transition() ->
                 (_) ->
                     ok
             end,
-            {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, Hook)),
+            {ok, Store} = necto_alarm_store:start_link(config(Path, Release, Hook)),
             [] = await_query(100, 0),
             set_peer(Store, major),
-            [#{transition_id := Id}] = opendsc_alarm_store:history(1),
+            [#{transition_id := Id}] = necto_alarm_store:history(1),
             receive
                 {blocked_sync, _} -> ok
             after 3000 -> error(no_sync)
@@ -786,11 +786,11 @@ transition_log_waits_for_sync() ->
                 (_) ->
                     ok
             end,
-            {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, Hook)),
+            {ok, Store} = necto_alarm_store:start_link(config(Path, Release, Hook)),
             try
                 [] = await_query(100, 0),
                 set_peer(Store, major),
-                [#{transition_id := Id}] = opendsc_alarm_store:history(1),
+                [#{transition_id := Id}] = necto_alarm_store:history(1),
                 Worker =
                     receive
                         {blocked_sync, Pid} -> Pid
@@ -837,13 +837,13 @@ slow_storage_deadlines_preserve_transition() ->
             Config = (maps:remove(io_timeout, config(Path, Release, Hook)))#{
                 alarm_history_disk_limit => 1000000
             },
-            {ok, Store} = opendsc_alarm_store:start_link(Config),
+            {ok, Store} = necto_alarm_store:start_link(Config),
             try
                 [] = await_query(100, 0),
                 atomics:put(Count, 1, 0),
                 Started = erlang:monotonic_time(millisecond),
                 set_peer(Store, major),
-                [#{transition_id := Id}] = opendsc_alarm_store:history(1),
+                [#{transition_id := Id}] = necto_alarm_store:history(1),
                 Worker =
                     receive
                         {slow_sync_started, Pid} -> Pid
@@ -889,11 +889,11 @@ timed_out_write_logs_once_and_recovers() ->
                 (_) ->
                     ok
             end,
-            {ok, Store} = opendsc_alarm_store:start_link(config(Path, Release, Hook)),
+            {ok, Store} = necto_alarm_store:start_link(config(Path, Release, Hook)),
             try
                 [] = await_query(100, 0),
                 set_peer(Store, major),
-                [#{transition_id := Id}] = opendsc_alarm_store:history(1),
+                [#{transition_id := Id}] = necto_alarm_store:history(1),
                 receive
                     {blocked_sync, _} -> ok
                 after 3000 -> error(no_sync)
@@ -965,7 +965,7 @@ outage_retries_with_bounded_gap() ->
             alarm_history_release_root => Release,
             alarm_peers => [<<"peer-1">>]
         },
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
+        {ok, Store} = necto_alarm_store:start_link(Config),
         try
             [] = await_query(100, 0),
             Key = {peer_down, {peer, <<"peer-1">>}},
@@ -974,27 +974,27 @@ outage_retries_with_bounded_gap() ->
             #{persistence := #{worker := Worker}} = sys:get_state(Store),
             exit(Worker, kill),
             await_worker_down(Store, 100),
-            ok = opendsc_alarm_store:ack(Key, <<"operator">>),
+            ok = necto_alarm_store:ack(Key, <<"operator">>),
             set_peer(Store, critical),
             gen_server:cast(
                 Store,
-                {alarm_event, {clear_alarm, {opendsc_alarm, peer_down, {peer, <<"peer-1">>}}}}
+                {alarm_event, {clear_alarm, {necto_alarm, peer_down, {peer, <<"peer-1">>}}}}
             ),
             ?assertEqual(
                 {error, history_unavailable},
-                opendsc_alarm_store:history_query(
+                necto_alarm_store:history_query(
                     #{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10}
                 )
             ),
             [_, _, _] = await_query(300, 3),
-            {ok, Page} = opendsc_alarm_store:history_query(
+            {ok, Page} = necto_alarm_store:history_query(
                 #{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10}
             ),
             ?assertEqual(true, maps:get(history_incomplete, Page)),
             ?assertEqual([{2, 2}], maps:get(gaps, Page)),
             ?assertEqual(
                 [changed, cleared],
-                [maps:get(transition, Item) || Item <- opendsc_alarm_store:history(2)]
+                [maps:get(transition, Item) || Item <- necto_alarm_store:history(2)]
             )
         after
             gen_server:stop(Store)
@@ -1007,11 +1007,11 @@ set_peer(Store, Severity) ->
         {alarm_event,
             {set_alarm,
                 {
-                    {opendsc_alarm, peer_down, {peer, <<"peer-1">>}},
+                    {necto_alarm, peer_down, {peer, <<"peer-1">>}},
                     #{severity => Severity, details => #{}}
                 }}}
     ),
-    _ = opendsc_alarm_store:active(),
+    _ = necto_alarm_store:active(),
     ok.
 
 await_worker_down(Store, Attempts) when Attempts > 0 ->
@@ -1027,7 +1027,7 @@ await_worker_down(_, 0) ->
 
 await_query(Attempts, Count) when Attempts > 0 ->
     case
-        opendsc_alarm_store:history_query(#{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10})
+        necto_alarm_store:history_query(#{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10})
     of
         {ok, #{items := Items}} when length(Items) =:= Count -> Items;
         _ ->

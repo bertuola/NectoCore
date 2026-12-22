@@ -103,9 +103,9 @@ start_clean_failure_is_synchronously_logged_test() ->
         filename:join([filename:dirname(code:which(?MODULE)), "..", "..", "..", "ebin"])
     ),
     Eval =
-        "_=opendsc_alarm_disk_service:start(\"relative\"),"
-        "{ok,#{formatter:={opendsc_json_formatter,_}}}=logger:get_handler_config(default),"
-        "opendsc_alarm_disk_service:report_failure(#{secret=><<115,101,99,114,101,116>>}),"
+        "_=necto_alarm_disk_service:start(\"relative\"),"
+        "{ok,#{formatter:={necto_json_formatter,_}}}=logger:get_handler_config(default),"
+        "necto_alarm_disk_service:report_failure(#{secret=><<115,101,99,114,101,116>>}),"
         "halt(0).",
     {0, Bytes} = run_systemd(
         "erl",
@@ -129,30 +129,31 @@ start_clean_failure_is_synchronously_logged_test() ->
     ?assertEqual(nomatch, binary:match(Bytes, <<"secret">>)).
 
 expired_request_is_not_sampled_test() ->
-    ?assertEqual({ok, 300}, opendsc_alarm_disk_service:request_timeout(500, 1000, 1200)),
+    ?assertEqual({ok, 300}, necto_alarm_disk_service:request_timeout(500, 1000, 1200)),
     ?assertEqual(
-        {error, service_timeout}, opendsc_alarm_disk_service:request_timeout(500, 1000, 1500)
+        {error, service_timeout}, necto_alarm_disk_service:request_timeout(500, 1000, 1500)
     ),
     ?assertEqual(
-        {error, service_timeout}, opendsc_alarm_disk_service:request_timeout(500, 1001, 1000)
+        {error, service_timeout}, necto_alarm_disk_service:request_timeout(500, 1001, 1000)
     ),
     ?assertEqual(
-        {error, service_timeout}, opendsc_alarm_disk_service:request_timeout(0, 1000, 1000)
+        {error, service_timeout}, necto_alarm_disk_service:request_timeout(0, 1000, 1000)
     ).
 
 queued_expired_request_is_not_sampled() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Path = filename:join(Root, ".opendsc-disk-sample.sock"),
         Script = filename:join(Root, "queued-sample"),
         PidFile = filename:join(Root, "sample-pid"),
         CountFile = filename:join(Root, "sample-count"),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -172,6 +173,8 @@ queued_expired_request_is_not_sampled() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
@@ -190,11 +193,11 @@ queued_expired_request_is_not_sampled() ->
             await_probe(Lock, 300),
             Parent = self(),
             spawn(fun() ->
-                Parent ! {first_sample, opendsc_alarm_disk_client:request(Lock, sample, 3000)}
+                Parent ! {first_sample, necto_alarm_disk_client:request(Lock, sample, 3000)}
             end),
             _ = await_pid_file(PidFile, 300),
             spawn(fun() ->
-                Parent ! {queued_sample, opendsc_alarm_disk_client:request(Lock, sample, 200)}
+                Parent ! {queued_sample, necto_alarm_disk_client:request(Lock, sample, 200)}
             end),
             receive
                 {queued_sample, {error, service_timeout}} -> ok;
@@ -227,10 +230,10 @@ queued_expired_request_is_not_sampled() ->
 unavailable_service_fails_preflight() ->
     opendsc_alarm_disk_test_support:with_lock(fun(Context) ->
         ?assertEqual(
-            {error, service_unavailable}, opendsc_alarm_disk_command:check_runtime(Context)
+            {error, service_unavailable}, necto_alarm_disk_command:check_runtime(Context)
         ),
         ?assertEqual(
-            {error, service_unavailable}, opendsc_alarm_disk_command:sample(1000, Context)
+            {error, service_unavailable}, necto_alarm_disk_command:sample(1000, Context)
         )
     end).
 
@@ -238,7 +241,7 @@ unmanaged_service_is_rejected() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, _Release}) ->
         ?assertEqual(
             {error, service_authentication_failed},
-            opendsc_alarm_disk_service:start(History)
+            necto_alarm_disk_service:start(History)
         ),
         ?assertNot(
             filelib:is_file(
@@ -251,7 +254,7 @@ unmanaged_service_is_rejected() ->
 
 unsafe_service_properties_fail_preflight() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Path = filename:join(Root, ".opendsc-disk-sample.sock"),
         Script = filename:join(Root, "should-not-run"),
@@ -260,11 +263,12 @@ unsafe_service_properties_fail_preflight() ->
             Script, <<"#!/bin/sh\nprintf '%s\\n' \"$$\" > \"$F5_TEST_CHILD_PID\"\n">>
         ),
         ok = file:change_mode(Script, 8#700),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -281,6 +285,8 @@ unsafe_service_properties_fail_preflight() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
@@ -289,11 +295,11 @@ unsafe_service_properties_fail_preflight() ->
             await_socket(Path, 500),
             ?assertEqual(
                 {error, unsafe_service_configuration},
-                opendsc_alarm_disk_command:check_runtime({History, Release})
+                necto_alarm_disk_command:check_runtime({History, Release})
             ),
             ?assertEqual(
                 {error, unsafe_service_configuration},
-                opendsc_alarm_disk_command:sample(1000, {History, Release})
+                necto_alarm_disk_command:sample(1000, {History, Release})
             ),
             ?assertNot(filelib:is_file(PidFile))
         after
@@ -310,7 +316,7 @@ unsafe_service_properties_fail_preflight() ->
 
 caller_death_cannot_overlap_samples() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Path = filename:join(Root, ".opendsc-disk-sample.sock"),
         Script = filename:join(Root, "hung-sample"),
@@ -326,11 +332,12 @@ caller_death_cannot_overlap_samples() ->
             "trap '' TERM\nexec /bin/sleep 20\n"
         >>),
         ok = file:change_mode(Script, 8#700),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -350,6 +357,8 @@ caller_death_cannot_overlap_samples() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
@@ -357,7 +366,7 @@ caller_death_cannot_overlap_samples() ->
         try
             await_probe(Lock, 300),
             {Caller, Monitor} = spawn_monitor(fun() ->
-                opendsc_alarm_disk_client:request(Lock, sample, 10000)
+                necto_alarm_disk_client:request(Lock, sample, 10000)
             end),
             First = await_pid_file(PidFile, 1000),
             exit(Caller, kill),
@@ -367,7 +376,7 @@ caller_death_cannot_overlap_samples() ->
             end,
             lists:foreach(
                 fun(_) ->
-                    ?assertMatch({error, _}, opendsc_alarm_disk_client:request(Lock, sample, 200)),
+                    ?assertMatch({error, _}, necto_alarm_disk_client:request(Lock, sample, 200)),
                     ?assertNot(filelib:is_file(Overlap))
                 end,
                 lists:seq(1, 5)
@@ -376,14 +385,15 @@ caller_death_cannot_overlap_samples() ->
             await_probe(Lock, 500),
             ok = file:delete(PidFile),
             VmEval =
-                "spawn(fun()->opendsc_alarm_disk_client:request("
+                "spawn(fun()->necto_alarm_disk_client:request("
                 "os:getenv(\"F5_TEST_LOCK\"),sample,10000) end),"
                 "receive after infinity -> ok end.",
             Vm = open_port(
                 {spawn_executable, os:find_executable("erl")},
                 [
                     {args, [
-                        "+S", "2:2", "-noshell", "-pa", AppEbin, "-pa", BeamDir, "-eval", VmEval
+                        "+S", "2:2", "-noshell", "-pa", AppEbin, "-pa", BeamDir, "-pa", LogEbin,
+                        "-eval", VmEval
                     ]},
                     {env, [{"F5_TEST_LOCK", Lock}]},
                     binary,
@@ -404,7 +414,7 @@ caller_death_cannot_overlap_samples() ->
                 lists:foreach(
                     fun(_) ->
                         ?assertMatch(
-                            {error, _}, opendsc_alarm_disk_client:request(Lock, sample, 200)
+                            {error, _}, necto_alarm_disk_client:request(Lock, sample, 200)
                         ),
                         ?assertNot(filelib:is_file(Overlap))
                     end,
@@ -440,7 +450,7 @@ caller_death_cannot_overlap_samples() ->
 
 hung_sample_times_out_and_service_recovers() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Path = filename:join(Root, ".opendsc-disk-sample.sock"),
         Script = filename:join(Root, "hung-sample"),
@@ -450,11 +460,12 @@ hung_sample_times_out_and_service_recovers() ->
             "trap '' TERM\nexec /bin/sleep 20\n"
         >>),
         ok = file:change_mode(Script, 8#700),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -473,6 +484,8 @@ hung_sample_times_out_and_service_recovers() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
@@ -481,7 +494,7 @@ hung_sample_times_out_and_service_recovers() ->
             await_probe(Lock, 300),
             Parent = self(),
             spawn(fun() ->
-                Parent ! {sample_result, opendsc_alarm_disk_client:request(Lock, sample, 5000)}
+                Parent ! {sample_result, necto_alarm_disk_client:request(Lock, sample, 5000)}
             end),
             Child = await_pid_file(PidFile, 1000),
             receive
@@ -505,7 +518,7 @@ hung_sample_times_out_and_service_recovers() ->
 
 service_death_reaps_hung_sample_and_restarts() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Path = filename:join(Root, ".opendsc-disk-sample.sock"),
         Script = filename:join(Root, "hung-sample"),
@@ -515,11 +528,12 @@ service_death_reaps_hung_sample_and_restarts() ->
             "trap '' TERM\nexec /bin/sleep 20\n"
         >>),
         ok = file:change_mode(Script, 8#700),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -538,6 +552,8 @@ service_death_reaps_hung_sample_and_restarts() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
@@ -551,7 +567,7 @@ service_death_reaps_hung_sample_and_restarts() ->
             ?assert(Main > 1),
             Parent = self(),
             spawn(fun() ->
-                Parent ! {sample_result, opendsc_alarm_disk_client:request(Lock, sample, 5000)}
+                Parent ! {sample_result, necto_alarm_disk_client:request(Lock, sample, 5000)}
             end),
             Child = await_pid_file(PidFile, 300),
             ?assert(filelib:is_dir(filename:join("/proc", integer_to_list(Child)))),
@@ -590,7 +606,7 @@ await_probe_until(Lock, Deadline, LastError) ->
         false ->
             error({service_not_ready, LastError});
         true ->
-            case opendsc_alarm_disk_client:request(Lock, probe, Remaining) of
+            case necto_alarm_disk_client:request(Lock, probe, Remaining) of
                 {ok, <<>>} ->
                     ok;
                 {error, Reason} ->
@@ -635,13 +651,14 @@ delete_if_present(Path) ->
 
 systemd_service_accepts_authenticated_requests() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
         Path = filename:join(filename:dirname(Lock), ".opendsc-disk-sample.sock"),
-        BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+        LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
-            "case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+            "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
             "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
         Args = [
             "--user",
@@ -658,19 +675,21 @@ systemd_service_accepts_authenticated_requests() ->
             AppEbin,
             "-pa",
             BeamDir,
+            "-pa",
+            LogEbin,
             "-eval",
             Eval
         ],
         ?assertEqual({0, <<>>}, run_systemd("systemd-run", Args)),
         try
             await_socket(Path, 500),
-            ?assertEqual(ok, opendsc_alarm_disk_command:check_runtime({History, Release})),
-            {ok, CommandOutput} = opendsc_alarm_disk_command:sample(5000, {History, Release}),
-            ?assertMatch({ok, [_ | _]}, opendsc_alarm_disk:parse_df(CommandOutput)),
+            ?assertEqual(ok, necto_alarm_disk_command:check_runtime({History, Release})),
+            {ok, CommandOutput} = necto_alarm_disk_command:sample(5000, {History, Release}),
+            ?assertMatch({ok, [_ | _]}, necto_alarm_disk:parse_df(CommandOutput)),
             {ok, Started} = application:ensure_all_started(os_mon),
             try
                 ?assertMatch(
-                    {ok, _}, opendsc_alarm_disk_snapshot:sample(5000, {History, Release})
+                    {ok, _}, necto_alarm_disk_snapshot:sample(5000, {History, Release})
                 )
             after
                 case lists:member(os_mon, Started) of
@@ -678,9 +697,9 @@ systemd_service_accepts_authenticated_requests() ->
                     false -> ok
                 end
             end,
-            ?assertEqual({ok, <<>>}, opendsc_alarm_disk_client:request(Lock, probe, 5000)),
-            {ok, Output} = opendsc_alarm_disk_client:request(Lock, sample, 5000),
-            ?assertMatch({ok, [_ | _]}, opendsc_alarm_disk:parse_df(Output))
+            ?assertEqual({ok, <<>>}, necto_alarm_disk_client:request(Lock, probe, 5000)),
+            {ok, Output} = necto_alarm_disk_client:request(Lock, sample, 5000),
+            ?assertMatch({ok, [_ | _]}, necto_alarm_disk:parse_df(Output))
         after
             case run_systemd("systemctl", ["--user", "stop", Unit ++ ".service"]) of
                 {0, _} -> ok;

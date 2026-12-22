@@ -14,7 +14,7 @@ watermark_mutation_waits_for_sample_test() ->
         end
     end,
     Caller = spawn(fun() ->
-        Parent ! {sample_result, opendsc_alarm_memory:sample_raise(Server, 1500, Sampler)}
+        Parent ! {sample_result, necto_alarm_memory:sample_raise(Server, 1500, Sampler)}
     end),
     try
         Monitor =
@@ -45,7 +45,7 @@ watermark_mutation_waits_for_sample_test() ->
             setter_completed -> ok
         after 2000 -> error(no_setter)
         end,
-        ?assertEqual({ok, 0.809}, opendsc_alarm_memory:state_watermark(sys:get_state(Server)))
+        ?assertEqual({ok, 0.809}, necto_alarm_memory:state_watermark(sys:get_state(Server)))
     after
         exit(Caller, kill),
         gen_server:stop(Server)
@@ -60,7 +60,7 @@ caller_death_cannot_strand_monitor_test() ->
         after 100 -> {error, timeout}
         end
     end,
-    Caller = spawn(fun() -> opendsc_alarm_memory:sample_raise(Server, 1000, Sampler) end),
+    Caller = spawn(fun() -> necto_alarm_memory:sample_raise(Server, 1000, Sampler) end),
     try
         receive
             sampling -> ok
@@ -78,7 +78,7 @@ invalid_monitor_state_does_not_sample_test() ->
     try
         ?assertEqual(
             {error, invalid_watermark_state},
-            opendsc_alarm_memory:sample_raise(Server, 1000, fun(_) -> Parent ! sampled end)
+            necto_alarm_memory:sample_raise(Server, 1000, fun(_) -> Parent ! sampled end)
         ),
         receive
             sampled -> error(sampled_invalid_state)
@@ -105,7 +105,7 @@ queued_setter_precedes_sample_test() ->
         _Caller = spawn(fun() ->
             Parent !
                 {sample_result,
-                    opendsc_alarm_memory:sample_raise(
+                    necto_alarm_memory:sample_raise(
                         Server, 1000, fun(_) -> {ok, {806, 1000}} end
                     )}
         end),
@@ -129,9 +129,9 @@ sample_failure_does_not_modify_monitor_test() ->
     try
         ?assertEqual(
             {error, monitor_failed},
-            opendsc_alarm_memory:sample_raise(Server, 1000, fun(_) -> error(sample_failed) end)
+            necto_alarm_memory:sample_raise(Server, 1000, fun(_) -> error(sample_failed) end)
         ),
-        ?assertEqual({ok, 0.805}, opendsc_alarm_memory:state_watermark(sys:get_state(Server))),
+        ?assertEqual({ok, 0.805}, necto_alarm_memory:state_watermark(sys:get_state(Server))),
         ?assertEqual(ok, gen_server:call(Server, {set, 0.809}, 1000))
     after
         gen_server:stop(Server)
@@ -143,14 +143,14 @@ clear_rejects_runtime_watermark_below_clear_threshold_test() ->
     try
         ?assertEqual(
             {error, invalid_threshold},
-            opendsc_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)
+            necto_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)
         ),
         ok = gen_server:call(Server, {set, 0.805}),
-        ?assertEqual(clear, opendsc_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)),
+        ?assertEqual(clear, necto_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)),
         ok = gen_server:call(Server, {set, 0.59}),
         ?assertEqual(
             {error, invalid_threshold},
-            opendsc_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)
+            necto_alarm_memory:sample_clear(Server, 1000, 0.6, Sampler)
         )
     after
         gen_server:stop(Server)
@@ -167,13 +167,13 @@ expired_queued_request_does_not_sample_test() ->
         end,
         ?assertEqual(
             {error, timeout},
-            opendsc_alarm_memory:sample_raise(Server, 50, fun(_) -> Parent ! sampled end)
+            necto_alarm_memory:sample_raise(Server, 50, fun(_) -> Parent ! sampled end)
         ),
         lists:foreach(
             fun(_) ->
                 ?assertEqual(
                     {error, monitor_busy},
-                    opendsc_alarm_memory:sample_raise(Server, 100, fun(_) -> Parent ! sampled end)
+                    necto_alarm_memory:sample_raise(Server, 100, fun(_) -> Parent ! sampled end)
                 )
             end,
             lists:seq(1, 20)
@@ -210,7 +210,7 @@ monitor_death_returns_error_test() ->
     {Caller, Ref} = spawn_monitor(fun() ->
         Parent !
             {sample_result,
-                opendsc_alarm_memory:sample_raise(Server, 1000, fun(_) ->
+                necto_alarm_memory:sample_raise(Server, 1000, fun(_) ->
                     Parent ! sampling,
                     receive
                     after 1000 -> {error, timeout}

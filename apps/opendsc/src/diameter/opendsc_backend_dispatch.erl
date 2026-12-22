@@ -54,9 +54,9 @@ invoke(_, _, _, _, _, _) ->
 invoke_worker(Module, Command, Message, Context, TimeoutMs) ->
     Ref = make_ref(),
     Parent = self(),
-    TraceContext = opendsc_trace:current_context(),
+    TraceContext = necto_trace:current_context(),
     {Pid, Monitor} = spawn_monitor(fun() ->
-        opendsc_trace:with_context(TraceContext, fun() ->
+        necto_trace:with_context(TraceContext, fun() ->
             proc_lib:set_label({opendsc_backend, maps:get(backend_id, Context, unknown)}),
             try Module:handle_request(Command, Message, Context) of
                 Result -> Parent ! {Ref, {return, Result}}
@@ -93,7 +93,7 @@ emit_backend_answer_metrics(
     Result,
     #{dimensions := Dimensions, started_at := Started}
 ) when is_map(Dimensions), is_integer(Started) ->
-    ResultClass = opendsc_metrics:result_code_class(backend_result_code(Result)),
+    ResultClass = necto_metrics:result_code_class(backend_result_code(Result)),
     Tags = Dimensions#{result_code_class => ResultClass},
     telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
     Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,

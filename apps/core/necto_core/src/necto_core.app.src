@@ -2,6 +2,14 @@
     {description, "NectoCore platform"},
     {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
-    {applications, [kernel, stdlib]},
+    {applications, [kernel, stdlib, crypto, necto_log]},
+    {optional_applications, [
+        sasl,
+        os_mon,
+        telemetry,
+        opentelemetry_api,
+        opentelemetry,
+        opentelemetry_exporter
+    ]},
     {modules, []}
 ]}.

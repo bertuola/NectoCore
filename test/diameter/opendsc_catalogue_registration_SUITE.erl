@@ -104,21 +104,21 @@ all() ->
 
 baseline_inventory(_) ->
     Baseline = baseline(),
-    ?assertEqual(maps:get(events, Baseline), opendsc_log_events:events()),
-    ?assertEqual(maps:get(alarms, Baseline), opendsc_alarm_defs:catalogue()),
-    ?assertEqual(maps:get(fields, Baseline), opendsc_log_events:field_definitions()),
-    ?assertEqual(maps:get(common_fields, Baseline), opendsc_log_events:common_field_definitions()),
-    ?assertEqual(maps:get(allowed_fields, Baseline), opendsc_log_events:allowed_fields()),
+    ?assertEqual(maps:get(events, Baseline), necto_log_events_compat:events()),
+    ?assertEqual(maps:get(alarms, Baseline), necto_alarm_defs_compat:catalogue()),
+    ?assertEqual(maps:get(fields, Baseline), necto_log_events_compat:field_definitions()),
+    ?assertEqual(maps:get(common_fields, Baseline), necto_log_events_compat:common_field_definitions()),
+    ?assertEqual(maps:get(allowed_fields, Baseline), necto_log_events_compat:allowed_fields()),
     lists:foreach(
         fun(#{name := Name} = Event) ->
-            ?assertEqual({ok, Event}, opendsc_log_events:lookup(Name))
+            ?assertEqual({ok, Event}, necto_log_events_compat:lookup(Name))
         end,
         maps:get(events, Baseline)
     ),
     lists:foreach(
         fun({Field, Path, _, Sensitivity}) ->
-            ?assertEqual(Path, opendsc_log_events:field_path(Field)),
-            ?assertEqual(Sensitivity, opendsc_log_events:sensitivity(Field))
+            ?assertEqual(Path, necto_log_events_compat:field_path(Field)),
+            ?assertEqual(Sensitivity, necto_log_events_compat:sensitivity(Field))
         end,
         maps:get(fields, Baseline)
     ),
@@ -126,26 +126,26 @@ baseline_inventory(_) ->
         fun(#{type := Type} = Alarm) ->
             ?assertEqual(
                 {ok, maps:with([severity, event_type, probable_cause, specific_problem], Alarm)},
-                opendsc_alarm_defs:lookup(Type)
+                necto_alarm_defs_compat:lookup(Type)
             )
         end,
         maps:get(alarms, Baseline)
     ),
-    ?assertEqual(error, opendsc_log_events:lookup(<<"unknown.event">>)),
-    ?assertEqual(error, opendsc_alarm_defs:lookup(unknown_alarm)),
+    ?assertEqual(error, necto_log_events_compat:lookup(<<"unknown.event">>)),
+    ?assertEqual(error, necto_alarm_defs_compat:lookup(unknown_alarm)),
     lists:foreach(
-        fun({Name, Level}) -> ?assertEqual(Level, opendsc_log_events:level(Name, #{})) end,
+        fun({Name, Level}) -> ?assertEqual(Level, necto_log_events_compat:level(Name, #{})) end,
         maps:get(default_levels, Baseline)
     ),
     lists:foreach(
-        fun({Name, Input, Level}) -> ?assertEqual(Level, opendsc_log_events:level(Name, Input)) end,
+        fun({Name, Input, Level}) -> ?assertEqual(Level, necto_log_events_compat:level(Name, Input)) end,
         maps:get(conditional_levels, Baseline)
     ).
 
 staging_handoff(_) ->
     Platform = #{
-        events => [opendsc_log_events:definitions()],
-        alarms => [opendsc_alarm_defs:definitions()]
+        events => [necto_log_events_compat:definitions()],
+        alarms => [necto_alarm_defs_compat:definitions()]
     },
     Diameter = #{
         events => [opendsc_diameter_events:definitions()],
@@ -161,7 +161,7 @@ staging_handoff(_) ->
         {error, sealed},
         necto_catalogue_staging:submit(Sealed, platform, Platform)
     ),
-    [Duplicate | _] = opendsc_alarm_defs:definitions(),
+    [Duplicate | _] = necto_alarm_defs_compat:definitions(),
     Conflicting = Diameter#{alarms := [[Duplicate]]},
     {ok, DuplicateStage} = necto_catalogue_staging:submit(One, diameter, Conflicting),
     ?assertEqual(
@@ -271,18 +271,18 @@ incomplete_direct_contributions(_) ->
         ),
         {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(Second),
-        {ok, Table} = opendsc_log:build_table(Stage),
+        {ok, Table} = necto_core_log:build_table(Stage),
         try
-            ok = opendsc_log:publish_table(Stage, Table),
-            {ok, Before} = opendsc_log:registered_snapshot(),
+            ok = necto_core_log:publish_table(Stage, Table),
+            {ok, Before} = necto_core_log:registered_snapshot(),
             lists:foreach(
                 fun({Owner, Contribution}) ->
                     ?assertMatch(
                         {error, {invalid_event_contribution, Owner}},
-                        opendsc_log:replace_owner(Owner, Strip(Contribution))
+                        necto_core_log:replace_owner(Owner, Strip(Contribution))
                     ),
-                    ?assertEqual({ok, Before}, opendsc_log:registered_snapshot()),
-                    ?assertEqual(never_log, opendsc_log:sensitivity(authentication_material))
+                    ?assertEqual({ok, Before}, necto_core_log:registered_snapshot()),
+                    ?assertEqual(never_log, necto_core_log:sensitivity(authentication_material))
                 end,
                 [{platform, Platform}, {diameter, Diameter}]
             ),
@@ -294,11 +294,11 @@ incomplete_direct_contributions(_) ->
             ),
             {ok, BadStage} = necto_catalogue_staging:seal(BadSecond),
             ?assertMatch(
-                {error, {invalid_event_contribution, platform}}, opendsc_log:build_table(BadStage)
+                {error, {invalid_event_contribution, platform}}, necto_core_log:build_table(BadStage)
             ),
-            ?assertEqual({ok, Before}, opendsc_log:registered_snapshot())
+            ?assertEqual({ok, Before}, necto_core_log:registered_snapshot())
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
@@ -311,10 +311,10 @@ malformed_alarm_handoffs(_) ->
         ),
         {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(Second),
-        {ok, Table} = opendsc_log:build_table(Stage),
+        {ok, Table} = necto_core_log:build_table(Stage),
         try
-            ok = opendsc_log:publish_table(Stage, Table),
-            {ok, Before} = opendsc_log:registered_snapshot(),
+            ok = necto_core_log:publish_table(Stage, Table),
+            {ok, Before} = necto_core_log:registered_snapshot(),
             lists:foreach(
                 fun({Owner, Contribution}) ->
                     [Alarms] = maps:get(alarms, Contribution),
@@ -335,9 +335,9 @@ malformed_alarm_handoffs(_) ->
                             ),
                             ?assertEqual(
                                 {error, invalid_contribution},
-                                opendsc_log:replace_owner(Owner, Bad)
+                                necto_core_log:replace_owner(Owner, Bad)
                             ),
-                            ?assertEqual({ok, Before}, opendsc_log:registered_snapshot()),
+                            ?assertEqual({ok, Before}, necto_core_log:registered_snapshot()),
                             ?assert(necto_alarm_catalogue:valid(
                                 peer_down, {peer, <<"peer">>}, major
                             )),
@@ -349,7 +349,7 @@ malformed_alarm_handoffs(_) ->
                 [{platform, Platform}, {diameter, Diameter}]
             )
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
@@ -373,17 +373,17 @@ owner_specific_fields(_) ->
             First, diameter, Diameter#{events := [Extended]}
         ),
         {ok, Staging} = necto_catalogue_staging:seal(Second),
-        {ok, Table} = opendsc_log:build_table(Staging),
+        {ok, Table} = necto_core_log:build_table(Staging),
         try
-            ok = opendsc_log:publish_table(Staging, Table),
-            ?assert(lists:member(owner_extra, opendsc_log:allowed_fields())),
-            #{details := Details} = opendsc_log:event(<<"test.owner">>, #{
+            ok = necto_core_log:publish_table(Staging, Table),
+            ?assert(lists:member(owner_extra, necto_core_log:allowed_fields())),
+            #{details := Details} = necto_core_log:event(<<"test.owner">>, #{
                 owner_extra => <<"visible">>, owner_secret => <<"private">>
             }),
             ?assertEqual(<<"visible">>, maps:get(owner_extra, Details)),
             ?assertNot(maps:is_key(owner_secret, Details))
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
@@ -396,22 +396,22 @@ snapshot_publication_compatibility(_) ->
         ),
         {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(Second),
-        {ok, Table} = opendsc_log:build_table(Stage),
+        {ok, Table} = necto_core_log:build_table(Stage),
         Supplied = Table#{compatibility_marker => supplied},
         try
-            ok = opendsc_log:publish_table(Stage, Supplied),
-            {ok, Snapshot} = opendsc_log:registered_snapshot(),
+            ok = necto_core_log:publish_table(Stage, Supplied),
+            {ok, Snapshot} = necto_core_log:registered_snapshot(),
             ?assertEqual(Supplied, maps:get(events, Snapshot)),
             ?assertEqual(necto_alarm_catalogue:from_staging(Stage), maps:get(alarms, Snapshot)),
-            ?assertError(function_clause, opendsc_log:publish_table(#{}, Supplied)),
-            ?assertError(function_clause, opendsc_log:publish_table(Stage, #{})),
-            ?assertEqual({ok, Snapshot}, opendsc_log:registered_snapshot()),
+            ?assertError(function_clause, necto_core_log:publish_table(#{}, Supplied)),
+            ?assertError(function_clause, necto_core_log:publish_table(Stage, #{})),
+            ?assertEqual({ok, Snapshot}, necto_core_log:registered_snapshot()),
             ?assertEqual(
-                {error, invalid_contribution}, opendsc_log:replace_owner(platform, #{})
+                {error, invalid_contribution}, necto_core_log:replace_owner(platform, #{})
             ),
-            ?assertEqual({ok, Snapshot}, opendsc_log:registered_snapshot())
+            ?assertEqual({ok, Snapshot}, necto_core_log:registered_snapshot())
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
@@ -434,12 +434,12 @@ concurrent_snapshot_replacement(_) ->
         ),
         {ok, Second} = necto_catalogue_staging:submit(First, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(Second),
-        {ok, Table} = opendsc_log:build_table(Stage),
+        {ok, Table} = necto_core_log:build_table(Stage),
         try
-            ok = opendsc_log:publish_table(Stage, Table),
-            {ok, Original} = opendsc_log:registered_snapshot(),
-            ok = opendsc_log:replace_owner(platform, Updated),
-            {ok, Changed} = opendsc_log:registered_snapshot(),
+            ok = necto_core_log:publish_table(Stage, Table),
+            {ok, Original} = necto_core_log:registered_snapshot(),
+            ok = necto_core_log:replace_owner(platform, Updated),
+            {ok, Changed} = necto_core_log:registered_snapshot(),
             ?assertNotEqual(maps:get(events, Original), maps:get(events, Changed)),
             ?assertNotEqual(maps:get(alarms, Original), maps:get(alarms, Changed)),
             Parent = self(),
@@ -451,7 +451,7 @@ concurrent_snapshot_replacement(_) ->
                 receive {reader_ready, Reader} -> ok after 5000 -> error(reader_start_timeout) end,
                 lists:foreach(
                     fun(Contribution) ->
-                        ok = opendsc_log:replace_owner(platform, Contribution),
+                        ok = necto_core_log:replace_owner(platform, Contribution),
                         Reader ! {sample, self()},
                         receive {sampled, Reader} -> ok after 5000 -> error(reader_timeout) end
                     end,
@@ -467,12 +467,12 @@ concurrent_snapshot_replacement(_) ->
                 error(reader_stop_timeout)
             end
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
 read_snapshots(Parent, Allowed) ->
-    {ok, Snapshot} = opendsc_log:registered_snapshot(),
+    {ok, Snapshot} = necto_core_log:registered_snapshot(),
     case lists:member(Snapshot, Allowed) of
         true -> ok;
         false -> error(incomplete_snapshot)
@@ -495,7 +495,7 @@ event_table_handoff(_) ->
         {ok, Stage1} = necto_catalogue_staging:submit(Stage0, platform, Platform),
         {ok, Stage2} = necto_catalogue_staging:submit(Stage1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(Stage2),
-        {ok, Table} = opendsc_log:build_table(Stage),
+        {ok, Table} = necto_core_log:build_table(Stage),
         ?assertMatch(#{version := 1, sealed := true}, Table),
         ?assertEqual(
             length(maps:get(events, baseline())),
@@ -509,10 +509,10 @@ event_table_handoff(_) ->
         {ok, Duplicate} = opendsc_diameter_sup:catalogue_contribution(),
         {ok, DuplicateStage} = necto_catalogue_staging:submit(Stage1, diameter, Duplicate),
         {ok, SealedDuplicate} = necto_catalogue_staging:seal(DuplicateStage),
-        #{events := [First | _]} = opendsc_log_events:definitions(),
+        #{events := [First | _]} = necto_log_events_compat:definitions(),
         ?assertEqual(
             {error, {duplicate_event, maps:get(name, First), platform, diameter}},
-            opendsc_log:build_table(SealedDuplicate)
+            necto_core_log:build_table(SealedDuplicate)
         ),
         ok = application:set_env(
             opendsc_diameter,
@@ -529,7 +529,7 @@ event_table_handoff(_) ->
                 {ok, SealedConflict} = necto_catalogue_staging:seal(ConflictingStage),
                 ?assertMatch(
                     {error, {conflicting_metadata, _, _, _}},
-                    opendsc_log:build_table(SealedConflict)
+                    necto_core_log:build_table(SealedConflict)
                 )
             end,
             [path, meaning, sensitivity, common_order, common_meaning]
@@ -538,9 +538,9 @@ event_table_handoff(_) ->
 
 alarm_store_upgrade(_) ->
     with_applications(fun() ->
-        ok = opendsc_log:clear_table(),
+        ok = necto_core_log:clear_table(),
         Old = #{active => #{sample => retained}, history => queue:new()},
-        ?assertMatch({error, not_registered}, opendsc_alarm_store:code_change(old, Old, [])),
+        ?assertMatch({error, not_registered}, necto_alarm_store:code_change(old, Old, [])),
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
         {ok, S1} = necto_catalogue_staging:submit(
@@ -548,26 +548,26 @@ alarm_store_upgrade(_) ->
         ),
         {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(S2),
-        {ok, Events} = opendsc_log:build_table(Stage),
-        ok = opendsc_log:publish_table(Stage, Events),
+        {ok, Events} = necto_core_log:build_table(Stage),
+        ok = necto_core_log:publish_table(Stage, Events),
         try
-            {ok, Upgraded} = opendsc_alarm_store:code_change(old, Old, []),
+            {ok, Upgraded} = necto_alarm_store:code_change(old, Old, []),
             ?assertEqual(maps:get(active, Old), maps:get(active, Upgraded)),
             ?assertEqual(maps:get(history, Old), maps:get(history, Upgraded)),
             ?assertMatch(#{state_version := 1, catalogue := #{version := 1}}, Upgraded),
             ?assertEqual(14, map_size(maps:get(definitions, maps:get(catalogue, Upgraded)))),
-            ?assertEqual({ok, Upgraded}, opendsc_alarm_store:code_change(1, Upgraded, []))
+            ?assertEqual({ok, Upgraded}, necto_alarm_store:code_change(1, Upgraded, []))
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
 registered_event_access(_) ->
     with_applications(fun() ->
-        ok = opendsc_log:clear_table(),
-        ?assertError(catalogue_not_registered, opendsc_log:event(<<"node.starting">>, #{})),
+        ok = necto_core_log:clear_table(),
+        ?assertError(catalogue_not_registered, necto_core_log:event(<<"node.starting">>, #{})),
         BootstrapReport = iolist_to_binary(
-            opendsc_json_formatter:format(
+            necto_json_formatter:format(
                 #{
                     level => error,
                     msg =>
@@ -592,40 +592,40 @@ registered_event_access(_) ->
         ),
         {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(S2),
-        {ok, Events} = opendsc_log:build_table(Stage),
-        ok = opendsc_log:publish_table(Stage, Events),
+        {ok, Events} = necto_core_log:build_table(Stage),
+        ok = necto_core_log:publish_table(Stage, Events),
         try
             Baseline = baseline(),
-            ?assertEqual(maps:get(allowed_fields, Baseline), opendsc_log:allowed_fields()),
+            ?assertEqual(maps:get(allowed_fields, Baseline), necto_core_log:allowed_fields()),
             ?assertEqual(
                 [Name || {Name, _} <- maps:get(common_fields, Baseline)],
-                opendsc_log:common_fields()
+                necto_core_log:common_fields()
             ),
             lists:foreach(
                 fun({Field, _, _, Sensitivity}) ->
-                    ?assertEqual(Sensitivity, opendsc_log:sensitivity(Field))
+                    ?assertEqual(Sensitivity, necto_core_log:sensitivity(Field))
                 end,
                 maps:get(fields, Baseline)
             ),
             lists:foreach(
                 fun({Name, Fields, Level}) ->
-                    ?assertEqual(Level, opendsc_log:level(Name, Fields))
+                    ?assertEqual(Level, necto_core_log:level(Name, Fields))
                 end,
                 maps:get(conditional_levels, Baseline)
             ),
-            ?assertEqual(info, opendsc_log:level(<<"unknown.event">>, #{}))
+            ?assertEqual(info, necto_core_log:level(<<"unknown.event">>, #{}))
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
 registered_alarm_access(_) ->
     with_applications(fun() ->
-        ok = opendsc_log:clear_table(),
+        ok = necto_core_log:clear_table(),
         ?assertError(catalogue_not_registered, necto_alarm_catalogue:lookup(peer_down)),
         ?assertEqual(
             {error, unavailable},
-            opendsc_alarm:raise(peer_down, {peer, <<"peer">>}, major, #{})
+            necto_alarm:raise(peer_down, {peer, <<"peer">>}, major, #{})
         ),
         {ok, Platform} = opendsc_app:catalogue_contribution(),
         {ok, Diameter} = opendsc_diameter_sup:catalogue_contribution(),
@@ -634,18 +634,18 @@ registered_alarm_access(_) ->
         ),
         {ok, S2} = necto_catalogue_staging:submit(S1, diameter, Diameter),
         {ok, Stage} = necto_catalogue_staging:seal(S2),
-        {ok, Events} = opendsc_log:build_table(Stage),
-        ok = opendsc_log:publish_table(Stage, Events),
+        {ok, Events} = necto_core_log:build_table(Stage),
+        ok = necto_core_log:publish_table(Stage, Events),
         try
             lists:foreach(
                 fun(#{type := Type}) ->
                     ?assertEqual(
-                        opendsc_alarm_defs:lookup(Type), necto_alarm_catalogue:lookup(Type)
+                        necto_alarm_defs_compat:lookup(Type), necto_alarm_catalogue:lookup(Type)
                     ),
                     lists:foreach(
                         fun(Object) ->
                             ?assertEqual(
-                                opendsc_alarm_defs:valid(Type, Object, major),
+                                necto_alarm_defs_compat:valid(Type, Object, major),
                                 necto_alarm_catalogue:valid(Type, Object, major)
                             )
                         end,
@@ -665,7 +665,7 @@ registered_alarm_access(_) ->
             lists:foreach(
                 fun(Details) ->
                     ?assertEqual(
-                        opendsc_alarm_defs:valid_details(Details),
+                        necto_alarm_defs_compat:valid_details(Details),
                         necto_alarm_catalogue:valid_details(Details)
                     )
                 end,
@@ -673,37 +673,37 @@ registered_alarm_access(_) ->
             ),
             [PlatformAlarms] = maps:get(alarms, Platform),
             Filtered = [Alarm || #{type := Type} = Alarm <- PlatformAlarms, Type =/= memory_high],
-            ok = opendsc_log:replace_owner(platform, Platform#{alarms := [Filtered]}),
-            ?assertMatch({ok, _}, opendsc_alarm_defs:lookup(memory_high)),
+            ok = necto_core_log:replace_owner(platform, Platform#{alarms := [Filtered]}),
+            ?assertMatch({ok, _}, necto_alarm_defs_compat:lookup(memory_high)),
             ?assertEqual(error, necto_alarm_catalogue:lookup(memory_high)),
             ?assertNot(necto_alarm_catalogue:valid(memory_high, {node, node()}, major)),
-            ?assertNot(opendsc_alarm_query:valid_filters(#{type => memory_high}))
+            ?assertNot(necto_alarm_query:valid_filters(#{type => memory_high}))
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
 standalone_registration(_) ->
     with_applications(fun() ->
-        ok = opendsc_log:clear_table(),
+        ok = necto_core_log:clear_table(),
         try
             ok = opendsc_assembly_app:register_catalogues(),
-            ?assert(opendsc_log:registered()),
+            ?assert(necto_core_log:registered()),
             ?assertMatch({ok, _}, necto_alarm_catalogue:lookup(peer_down)),
             ?assertMatch({ok, _}, necto_alarm_catalogue:lookup(memory_high)),
             ?assertEqual(undefined, whereis(opendsc_sup)),
             ?assertEqual({error, already_registered}, opendsc_assembly_app:register_catalogues()),
-            ok = opendsc_log:clear_table(),
+            ok = necto_core_log:clear_table(),
             Previous = application:get_env(opendsc_diameter, alarm_providers),
             try
                 ok = application:set_env(opendsc_diameter, alarm_providers, []),
                 ?assertMatch({error, _}, opendsc_assembly_app:register_catalogues()),
-                ?assertNot(opendsc_log:registered())
+                ?assertNot(necto_core_log:registered())
             after
                 ok = restore_env({opendsc_diameter, alarm_providers, Previous})
             end
         after
-            ok = opendsc_log:clear_table()
+            ok = necto_core_log:clear_table()
         end
     end).
 
@@ -716,10 +716,11 @@ standalone_sampler(Config) ->
             Boot = filename:join([Root, "releases", "test", "start_clean.boot"]),
             Platform = filename:join([Root, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Root, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Root, "lib", "necto_core-test", "ebin"]),
+            Core = filename:join([Root, "lib", "necto_core-test", "ebin"]),
+            Logging = filename:join([Root, "lib", "necto_log-test", "ebin"]),
             Crypto = filename:join([Root, "lib", "crypto-test", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Script, Erl, Boot, Platform, Diameter, Logging, Crypto
+                Script, Erl, Boot, Platform, Diameter, Core, Logging, Crypto
             ]),
             {ok, _} = file:copy(
                 filename:join(
@@ -733,7 +734,8 @@ standalone_sampler(Config) ->
             ),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Core),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_log), "ebin"), Logging),
             ok = file:make_symlink(filename:join(code:lib_dir(crypto), "ebin"), Crypto),
             Port = open_port({spawn_executable, "/bin/sh"}, [
                 binary,
@@ -785,14 +787,16 @@ standalone_backup_cli(Config) ->
             Release = filename:join(Root, "release"),
             Platform = filename:join([Release, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Release, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Release, "lib", "necto_core-test", "ebin"]),
+            Core = filename:join([Release, "lib", "necto_core-test", "ebin"]),
+            Logging = filename:join([Release, "lib", "necto_log-test", "ebin"]),
             Support = filename:join([Release, "lib", "test-support", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Platform, Diameter, Logging, Support
+                Platform, Diameter, Core, Logging, Support
             ]),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Core),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_log), "ebin"), Logging),
             ok = file:make_symlink(filename:dirname(code:which(opendsc_test_hook)), Support),
             {ok, Store0} = opendsc_config_store:prepare(Fixture#{release_root => Release}),
             {ok, Operational, _} = opendsc_config_schema:decode(
@@ -885,12 +889,12 @@ project_root_markers(Config) ->
                     SourceDirs, opendsc_config_test_support:application_source_directories(Project)
                 ),
                 Roots = [filename:absname(Otp), filename:absname(Project)],
-                ?assertEqual({ok, Roots}, opendsc_alarm_roots:derive_test(Otp, AppDir)),
+                ?assertEqual({ok, Roots}, necto_alarm_roots:derive_test(Otp, AppDir)),
                 case os:type() of
                     {unix, linux} ->
                         ?assertEqual(
                             {error, inside_release},
-                            opendsc_alarm_roots:validate_test(
+                            necto_alarm_roots:validate_test(
                                 filename:join(Project, "history"), [Project]
                             )
                         );
@@ -956,7 +960,7 @@ direct_lifecycle(Config) ->
                         "conflicting_safety_filter"
                     >>)
                 ),
-                ?assertNot(opendsc_log:registered()),
+                ?assertNot(necto_core_log:registered()),
                 ?assertEqual(undefined, whereis(opendsc_service)),
                 {ok, FailedHandler} = logger:get_handler_config(default),
                 ?assertEqual(
@@ -987,7 +991,7 @@ direct_lifecycle(Config) ->
                                     <<"injected_boot_failure">>
                                 )
                             ),
-                            ?assertNot(opendsc_log:registered()),
+                            ?assertNot(necto_core_log:registered()),
                             ?assertEqual(undefined, whereis(opendsc_sup)),
                             ?assertEqual(undefined, whereis(opendsc_service)),
                             {ok, AfterFailure} = logger:get_handler_config(default),
@@ -1074,7 +1078,7 @@ runtime_contract() ->
         level => all, config => #{owner => self(), tag => registration_log}
     }),
     try
-        ok = opendsc_log:emit(<<"diameter.request.rejected">>, #{
+        ok = necto_core_log:emit(<<"diameter.request.rejected">>, #{
             application_id => 16777251, result_code => 3002, packet => <<"private-payload">>
         }),
         Event = receive_event(<<"diameter.request.rejected">>),
@@ -1087,25 +1091,25 @@ runtime_contract() ->
                 lists:foreach(
                     fun(Type) ->
                         Object = {node, node()},
-                        ok = opendsc_alarm:raise(Type, Object, major, #{}),
+                        ok = necto_alarm:raise(Type, Object, major, #{}),
                         ?assert(
                             lists:any(
                                 fun(Alarm) -> maps:get(key, Alarm) =:= {Type, Object} end,
-                                opendsc_alarm:active()
+                                necto_alarm:active()
                             )
                         ),
-                        ok = opendsc_alarm:clear(Type, Object),
+                        ok = necto_alarm:clear(Type, Object),
                         ?assertNot(
                             lists:any(
                                 fun(Alarm) -> maps:get(key, Alarm) =:= {Type, Object} end,
-                                opendsc_alarm:active()
+                                necto_alarm:active()
                             )
                         )
                     end,
                     [local_overload, configuration_persistence_failed]
                 );
             _ ->
-                ?assertEqual(undefined, whereis(opendsc_alarm_store))
+                ?assertEqual(undefined, whereis(necto_alarm_store))
         end
     after
         ok = logger:remove_handler(opendsc_registration_capture)
@@ -1222,7 +1226,7 @@ generated_alarm_order(Config) ->
     catalogue_generator_fixture(Root),
     Script = filename:join([Root, "scripts", "gen_catalogues.escript"]),
     Platform = filename:join([
-        Root, "apps", "opendsc", "src", "alarms", "opendsc_alarm_defs.erl"
+        Root, "apps", "core", "necto_core", "src", "alarms", "necto_alarm_defs_compat.erl"
     ]),
     {ok, AlarmSource} = file:read_file(Platform),
     Original = <<"[Alarm#{detail_rule => detail_rule()} || Alarm <- provider_alarms()]">>,
@@ -1235,7 +1239,7 @@ generated_alarm_order(Config) ->
     {0, Alarms} = catalogue_generator(Script, ["--alarms", "--print"]),
     Types = lists:sort([
         pseudonym_resolution_failing
-        | [maps:get(type, Alarm) || Alarm <- opendsc_alarm_defs:definitions()]
+        | [maps:get(type, Alarm) || Alarm <- necto_alarm_defs_compat:definitions()]
     ]),
     Positions = [
         begin
@@ -1253,15 +1257,15 @@ catalogue_generator_fixture(Root) ->
     Repo = opendsc_config_test_support:repository_root(),
     Paths = [
         "scripts/gen_catalogues.escript",
-        "apps/core/necto_core/src/necto_log_catalogue.erl",
+        "apps/core/necto_log/src/necto_log_catalogue.erl",
         "apps/opendsc/src/opendsc.app.src",
         "apps/core/necto_core/src/necto_log_events.erl",
         "apps/core/necto_core/src/necto_alarm_defs.erl",
         "apps/core/necto_core/src/necto_catalogue_staging.erl",
         "apps/core/necto_core/src/necto_catalogue_loader.erl",
-        "apps/opendsc/src/logging/opendsc_log_events.erl",
-        "apps/opendsc/src/logging/opendsc_log.erl",
-        "apps/opendsc/src/alarms/opendsc_alarm_defs.erl",
+        "apps/core/necto_core/src/logging/necto_log_events_compat.erl",
+        "apps/core/necto_core/src/logging/necto_core_log.erl",
+        "apps/core/necto_core/src/alarms/necto_alarm_defs_compat.erl",
         "apps/opendsc_diameter/src/opendsc_diameter.app.src",
         "apps/opendsc_diameter/src/opendsc_diameter_events.erl",
         "apps/opendsc_diameter/src/opendsc_diameter_alarms.erl"
@@ -1300,7 +1304,7 @@ alarm_ownership(_) ->
 
 assert_event_ownership() ->
     Baseline = baseline(),
-    #{events := PlatformEvents} = Platform = opendsc_log_events:definitions(),
+    #{events := PlatformEvents} = Platform = necto_log_events_compat:definitions(),
     #{events := DiameterEvents} = Diameter = opendsc_diameter_events:definitions(),
     ExpectedEvents = maps:get(events, Baseline),
     ExpectedDiameter = [E || E <- ExpectedEvents, diameter_event(maps:get(name, E))],
@@ -1352,7 +1356,7 @@ assert_alarm_ownership() ->
         configuration_last_known_good
     ],
     AllTypes = [maps:get(type, A) || A <- maps:get(alarms, Baseline)],
-    PlatformDefinitions = opendsc_alarm_defs:definitions(),
+    PlatformDefinitions = necto_alarm_defs_compat:definitions(),
     DiameterDefinitions = opendsc_diameter_alarms:definitions(),
     ?assertEqual(
         lists:sort(PlatformAlarms),
@@ -1399,7 +1403,7 @@ assert_alarm_ownership() ->
             lists:foreach(
                 fun(Object) ->
                     ?assertEqual(
-                        opendsc_alarm_defs:valid(Type, Object, major),
+                        necto_alarm_defs_compat:valid(Type, Object, major),
                         rule_object_valid(maps:get(object_rule, Definition), Object)
                     )
                 end,
@@ -1408,7 +1412,7 @@ assert_alarm_ownership() ->
             lists:foreach(
                 fun(Detail) ->
                     ?assertEqual(
-                        opendsc_alarm_defs:valid_details(Detail),
+                        necto_alarm_defs_compat:valid_details(Detail),
                         rule_details_valid(maps:get(detail_rule, Definition), Detail)
                     )
                 end,
@@ -1502,7 +1506,7 @@ invalid_event_result(_) ->
 
 missing_field_sensitivity(_) ->
     with_applications(fun() ->
-        ok = opendsc_log:clear_table(),
+        ok = necto_core_log:clear_table(),
         Provider = opendsc_diameter_events:definitions(),
         Fields = maps:get(fields, Provider),
         ok = application:set_env(opendsc_diameter, event_providers, [
@@ -1514,7 +1518,7 @@ missing_field_sensitivity(_) ->
                     opendsc_catalogue_test, event_contribution, Provider#{fields := Incomplete}
                 ),
                 assert_start_error(<<"opendsc_catalogue_invalid_events">>),
-                ?assertNot(opendsc_log:registered())
+                ?assertNot(necto_core_log:registered())
             end,
             [[], lists:keydelete(authentication_material, 1, Fields)]
         )
@@ -1564,7 +1568,7 @@ conflicting_metadata(Kind, Expected) ->
 
 duplicate_event(_) ->
     with_applications(fun() ->
-        #{events := [Event | _]} = opendsc_log_events:definitions(),
+        #{events := [Event | _]} = necto_log_events_compat:definitions(),
         Name = maps:get(name, Event),
         ok = application:set_env(opendsc_diameter, event_providers, [
             opendsc_catalogue_duplicate_events
@@ -1599,7 +1603,7 @@ conflicting_duplicate_event(_) ->
 
 duplicate_alarm(_) ->
     with_applications(fun() ->
-        [Alarm | _] = opendsc_alarm_defs:definitions(),
+        [Alarm | _] = necto_alarm_defs_compat:definitions(),
         Type = atom_to_binary(maps:get(type, Alarm)),
         ok = application:set_env(opendsc_diameter, alarm_providers, [
             opendsc_catalogue_duplicate_alarms
@@ -1645,7 +1649,7 @@ non_linux_alarm_validation(_) ->
             {error, Error} = opendsc_assembly_app:test_prepare_catalogues({win32, nt}),
             Reason = iolist_to_binary(io_lib:format("~tp", [Error])),
             ?assertNotEqual(nomatch, binary:match(Reason, <<"duplicate">>)),
-            ?assertEqual(undefined, whereis(opendsc_alarm_store)),
+            ?assertEqual(undefined, whereis(necto_alarm_store)),
             ?assertEqual(undefined, whereis(opendsc_service)),
             ?assertEqual(undefined, whereis(opendsc_lifecycle)),
             assert_no_bootstrap_events()

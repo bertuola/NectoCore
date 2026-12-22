@@ -172,7 +172,7 @@ format_status(#{state := State} = Status) ->
 
 directory_identity(Directory, ReleaseRoot) ->
     Probe = filename:join(Directory, ".opendsc-doic-lock-probe"),
-    case opendsc_alarm_history_path:validate(Probe, ReleaseRoot) of
+    case necto_alarm_history_path:validate(Probe, ReleaseRoot) of
         ok ->
             case file:read_link_info(Directory) of
                 {ok, #file_info{

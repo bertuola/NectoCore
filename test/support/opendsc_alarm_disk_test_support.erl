@@ -12,7 +12,7 @@ with_lock_loaded(Fun) ->
     ok = file:make_dir(Dir),
     ok = file:change_mode(Dir, 8#700),
     History = filename:join(Dir, "history"),
-    {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, code:root_dir()),
+    {ok, Lock} = necto_alarm_disk_lock:prepare(History, code:root_dir()),
     try
         Fun({History, code:root_dir()})
     after
@@ -38,8 +38,8 @@ with_application(Fun) ->
 
 with_service(Fun) ->
     with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
-        Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
+        Unit = necto_alarm_disk_cgroup:unit_name(Lock),
         Socket = filename:join(filename:dirname(Lock), ".opendsc-disk-sample.sock"),
         start_service(History, Unit),
         try
@@ -63,8 +63,8 @@ start_ct_service() ->
     StateDir = Dir ++ "-config",
     PreviousStateDir = application:get_env(opendsc, config_state_dir),
     Release = code:root_dir(),
-    {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
-    Unit = opendsc_alarm_disk_cgroup:unit_name(Lock),
+    {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
+    Unit = necto_alarm_disk_cgroup:unit_name(Lock),
     Socket = filename:join(filename:dirname(Lock), ".opendsc-disk-sample.sock"),
     try
         start_service(History, Unit),
@@ -139,11 +139,12 @@ cleanup_ct_directory(Dir) ->
     ok = file:del_dir(Dir).
 
 start_service(History, Unit) ->
-    BeamDir = filename:dirname(code:which(opendsc_alarm_disk_service)),
+    BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
+    LogEbin = filename:join(code:lib_dir(necto_log), "ebin"),
     AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
     Eval =
         "case application:ensure_all_started(crypto) of "
-        "{ok,_}->case opendsc_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
+        "{ok,_}->case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
         "of {error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end; "
         "{error,R}->io:format(standard_error,\"~p~n\",[R]),halt(1) end.",
     CryptoEbin = filename:absname(filename:join(code:lib_dir(crypto), "ebin")),
@@ -166,6 +167,8 @@ start_service(History, Unit) ->
         AppEbin,
         "-pa",
         BeamDir,
+        "-pa",
+        LogEbin,
         "-eval",
         Eval
     ],

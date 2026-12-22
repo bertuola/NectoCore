@@ -347,7 +347,7 @@ native_update_operations_are_audited_test() ->
                             },
                             Fields
                         ),
-                        ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0))
+                        ?assertMatch({ok, _, _}, necto_audit_codec:encode(Name, Fields, 0))
                 after 1000 -> error({missing_native_update_audit, Name, Action})
                 end
             end,
@@ -1349,13 +1349,13 @@ invalid_command_credential_is_audited_and_has_no_effect_test() ->
     },
     with_manager(Seed, fun(Fixture) ->
         Parent = self(),
-        {ok, Audit} = opendsc_audit:start_link(#{
+        {ok, Audit} = necto_audit:start_link(#{
             write => fun(Name, Fields, _) ->
                 Parent ! {audit_invalid_command, Name, Fields},
                 ok
             end,
             recover => fun(_) -> {ok, []} end,
-            sequence => opendsc_audit:sequence_test()
+            sequence => necto_audit:sequence_test()
         }),
         try
             Before = opendsc_config:snapshot(),
@@ -1405,10 +1405,10 @@ direct_mutations_and_forged_command_effect_are_rejected_test() ->
     },
     with_manager(Seed, fun(Fixture) ->
         {ok, Actor} = opendsc_config:authenticate(Token),
-        {ok, Audit} = opendsc_audit:start_link(#{
+        {ok, Audit} = necto_audit:start_link(#{
             write => fun(_, _, _) -> ok end,
             recover => fun(_) -> {ok, []} end,
-            sequence => opendsc_audit:sequence_test()
+            sequence => necto_audit:sequence_test()
         }),
         try
             ?assertMatch(
@@ -1446,7 +1446,7 @@ direct_mutations_and_forged_command_effect_are_rejected_test() ->
             },
             ?assertMatch(
                 {audited, {error, audit_unavailable}, _},
-                opendsc_audit:execute(
+                necto_audit:execute(
                     Context,
                     fun(OperationId) ->
                         Result = gen_server:call(
@@ -1490,10 +1490,10 @@ audit_permit_registration_requires_the_audit_owner_test() ->
         ]
     },
     with_manager(Seed, fun(Fixture) ->
-        {ok, Audit} = opendsc_audit:start_link(#{
+        {ok, Audit} = necto_audit:start_link(#{
             write => fun(_, _, _) -> ok end,
             recover => fun(_) -> {ok, []} end,
-            sequence => opendsc_audit:sequence_test()
+            sequence => necto_audit:sequence_test()
         }),
         try
             Request = {apply, 1, Seed},
@@ -1622,7 +1622,7 @@ audit_owner_loss_before_permit_registration_refuses_effect_test() ->
                 after 1000 ->
                     error(intent_write_not_reached)
                 end,
-            exit(whereis(opendsc_audit), kill),
+            exit(whereis(necto_audit), kill),
             Writer ! release_intent,
             receive
                 {owner_loss_command, Caller, {error, #{reason := uncertain}}} -> ok;
@@ -1691,8 +1691,8 @@ offline_authentication_denial(Mode) ->
             Output = filename:join(maps:get(directory, Fixture), "prepared"),
             Invalid = <<"invalid-offline-credential">>,
             Source = <<"127.0.0.1">>,
-            Audit = whereis(opendsc_audit),
-            Reply = opendsc_audit:execute_config_command(
+            Audit = whereis(necto_audit),
+            Reply = necto_audit:execute_config_command(
                 Invalid, {migrate_globals, 1, #{output_directory => Output}}, Source, 1000
             ),
             {Reason, Id} =
@@ -1733,7 +1733,7 @@ offline_authentication_denial(Mode) ->
                         },
                         Fields
                     ),
-                    ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0)),
+                    ?assertMatch({ok, _, _}, necto_audit_codec:encode(Name, Fields, 0)),
                     ?assertEqual(
                         case Name of
                             <<"audit.intent">> -> pending;
@@ -1746,7 +1746,7 @@ offline_authentication_denial(Mode) ->
             ),
             Sequences = [maps:get(sequence, Fields) || {_, Fields, _} <- Writes],
             ?assertEqual(lists:usort(Sequences), Sequences),
-            Pending = opendsc_audit:pending_test(Audit),
+            Pending = necto_audit:pending_test(Audit),
             case Mode of
                 success -> ?assertEqual([], Pending);
                 _ -> ?assertMatch([#{operation_id := Id}], Pending)
@@ -1820,7 +1820,7 @@ queued_revoked_command(Mode) ->
                         Victim, {apply, Version, Seed#{<<"private_candidate">> => Marker}}, Source
                     )}
         end),
-        Audit = whereis(opendsc_audit),
+        Audit = whereis(necto_audit),
         await_queued_config_command(Audit, 100),
         Writer ! release_revocation,
         CommittedVersion = Version + 1,
@@ -1869,7 +1869,7 @@ queued_revoked_command(Mode) ->
                     },
                     Fields
                 ),
-                ?assertMatch({ok, _, _}, opendsc_audit_codec:encode(Name, Fields, 0)),
+                ?assertMatch({ok, _, _}, necto_audit_codec:encode(Name, Fields, 0)),
                 case Name of
                     <<"audit.outcome">> -> ?assertEqual(denied, maps:get(result, Fields));
                     _ -> ok
@@ -1879,7 +1879,7 @@ queued_revoked_command(Mode) ->
         ),
         Sequences = [maps:get(sequence, Fields) || {_, Fields, _} <- InitialWrites ++ Writes],
         ?assertEqual(lists:usort(Sequences), Sequences),
-        Pending = opendsc_audit:pending_test(Audit),
+        Pending = necto_audit:pending_test(Audit),
         case Mode of
             success -> ?assertEqual([], Pending);
             _ -> ?assertMatch([#{operation_id := Id}], Pending)
@@ -2000,13 +2000,13 @@ command_applies_seeded_document_after_audit_intent_test() ->
     with_manager(Seed, fun(_Fixture) ->
         Parent = self(),
         {ok, Actor} = opendsc_config:authenticate(Token),
-        {ok, Audit} = opendsc_audit:start_link(#{
+        {ok, Audit} = necto_audit:start_link(#{
             write => fun(Name, Fields, _) ->
                 Parent ! {audit_command, Name, Fields},
                 ok
             end,
             recover => fun(_) -> {ok, []} end,
-            sequence => opendsc_audit:sequence_test()
+            sequence => necto_audit:sequence_test()
         }),
         try
             {ok, #{outcome := applied, version := 2, operation_id := OperationId}} =
@@ -2155,11 +2155,11 @@ with_audited_manager(Document, AuditOptions, Fun) ->
             #{
                 write => fun(_, _, _) -> ok end,
                 recover => fun(_) -> {ok, []} end,
-                sequence => opendsc_audit:sequence_test()
+                sequence => necto_audit:sequence_test()
             },
             AuditOptions
         ),
-        {ok, Audit} = opendsc_audit:start_link(AuditConfiguration),
+        {ok, Audit} = necto_audit:start_link(AuditConfiguration),
         unlink(Audit),
         try
             Fun(Fixture, Token, Seed)

@@ -215,7 +215,7 @@ slh_ria_wire(Subscriber, Msisdn, MMEName, MMERealm) ->
     Wire.
 
 slh_diagnostic_artifacts_exclude_markers(_Config) ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     with_exporter(fun() ->
         with_log_capture(fun() ->
             discard_exported_spans(),
@@ -228,7 +228,7 @@ slh_diagnostic_artifacts_exclude_markers(_Config) ->
                 <<"slh-payload-marker">>
             ],
             SessionHash = binary:copy(<<"b">>, 64),
-            opendsc_trace:with_span(
+            necto_trace:with_span(
                 <<"opendsc.request">>,
                 #{
                     <<"peer.id">> => <<"configured-gmlc">>,
@@ -244,7 +244,7 @@ slh_diagnostic_artifacts_exclude_markers(_Config) ->
                     <<"payload">> => lists:nth(6, Markers)
                 },
                 fun(_Span) ->
-                    opendsc_log:emit(<<"diameter.validation.failed">>, #{
+                    necto_core_log:emit(<<"diameter.validation.failed">>, #{
                         application_id => 16777291,
                         command_code => 8388622,
                         result_code => 5005,
@@ -270,7 +270,7 @@ slh_diagnostic_artifacts_exclude_markers(_Config) ->
                 fun(Marker) -> ?assertEqual(nomatch, binary:match(Log, Marker)) end,
                 Markers
             ),
-            Dimensions = opendsc_metrics:normalize_dimensions(
+            Dimensions = necto_metrics:normalize_dimensions(
                 #{
                     peer_id => <<"configured-gmlc">>,
                     application => <<"slh">>,

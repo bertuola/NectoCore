@@ -392,7 +392,7 @@ stop() ->
         end
     catch
         exit:Reason ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_failed}),
+            necto_core_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_failed}),
             {error, Reason}
     end.
 
@@ -408,7 +408,7 @@ prepare_shutdown() ->
                     ok = opendsc_lifecycle:mark_stopping(),
                     ok = opendsc_systemd:stopping(),
                     ok = opendsc_registry:stopping(),
-                    opendsc_log:emit(<<"node.shutdown_started">>, #{
+                    necto_core_log:emit(<<"node.shutdown_started">>, #{
                         phase => quiescing,
                         outcome => started
                     }),
@@ -493,7 +493,7 @@ init_prepared_service(C, Peers, PeerRevisions, Backends, ChangeId, Specs, Servic
     ),
     lists:foreach(
         fun(D) ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 maps:get(event, D),
                 maps:merge(maps:with([origin_host, origin_realm], C), maps:remove(event, D))
             )
@@ -858,7 +858,7 @@ handle_info(
             _ -> teardown_failed
         end,
     ok = opendsc_lifecycle:finish_shutdown(FinalOutcome),
-    opendsc_log:emit(<<"node.drain_completed">>, #{
+    necto_core_log:emit(<<"node.drain_completed">>, #{
         phase =>
             case FinalOutcome of
                 drained -> complete;
@@ -871,13 +871,13 @@ handle_info(
     {noreply, maps:remove(worker, S#{stopped => true, result => Result, waiters => []})};
 handle_info({'DOWN', M, process, Pid, R}, #{worker := {Pid, M}, timer := T, waiters := Ws} = S) ->
     _ = erlang:cancel_timer(T),
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_worker_failed}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_worker_failed}),
     force_cleanup(maps:get(deadline, S) + 900),
     record_shutdown_failure(teardown_failed),
     lists:foreach(fun(F) -> gen_server:reply(F, {error, R}) end, Ws),
     {noreply, maps:remove(worker, S#{stopped => true, result => {error, R}, waiters => []})};
 handle_info(stop_budget_exhausted, #{stopped := false, worker := {Pid, M}, waiters := Ws} = S) ->
-    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_budget_exhausted}),
+    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => shutdown_budget_exhausted}),
     exit(Pid, kill),
     erlang:demonitor(M, [flush]),
     force_cleanup(maps:get(deadline, S) + 900),
@@ -901,7 +901,7 @@ terminate(_, #{stopped := true}) ->
 terminate(_, S) ->
     case whereis(opendsc_registry) of
         undefined ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => registry_unavailable_during_teardown}
             );
@@ -926,20 +926,20 @@ terminate(_, S) ->
                 ok ->
                     ok;
                 {error, _} ->
-                    opendsc_log:emit(
+                    necto_core_log:emit(
                         <<"diameter.integration.error">>,
                         #{reason => shutdown_failed}
                     ),
                     force_cleanup(Deadline + 900)
             end;
         {down, _} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_worker_failed}
             ),
             force_cleanup(Deadline + 900);
         timeout ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_budget_exhausted}
             ),
@@ -972,19 +972,19 @@ force_cleanup(Deadline) ->
         {result, ok} ->
             ok;
         {result, {error, _}} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_cleanup_failed}
             );
         {down, _} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_cleanup_failed}
             );
         timeout ->
             exit(Pid, kill),
             erlang:demonitor(M, [flush]),
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_cleanup_timeout}
             )
@@ -994,12 +994,12 @@ record_shutdown_failure(Outcome) ->
         ok ->
             ok;
         {error, _Reason} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => shutdown_lifecycle_update_failed}
             )
     end,
-    opendsc_log:emit(<<"node.drain_completed">>, #{phase => failed, outcome => Outcome}).
+    necto_core_log:emit(<<"node.drain_completed">>, #{phase => failed, outcome => Outcome}).
 await_worker(Tag, Pid, M, Deadline) ->
     receive
         {Tag, Pid, Result} ->
@@ -1010,7 +1010,7 @@ await_worker(Tag, Pid, M, Deadline) ->
         #diameter_event{info = Info} ->
             case whereis(opendsc_registry) of
                 undefined ->
-                    opendsc_log:emit(
+                    necto_core_log:emit(
                         <<"diameter.integration.error">>,
                         #{reason => registry_unavailable_during_teardown}
                     );
@@ -1077,7 +1077,7 @@ drain_requests(Config, Deadline) ->
                         {error, _} -> teardown_failed
                     end;
                 {error, _Reason} ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{
                         reason => shutdown_failed
                     }),
                     teardown_failed
@@ -1130,7 +1130,7 @@ stop_services([Name | Rest]) ->
         ok ->
             stop_services(Rest);
         {error, Reason} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>, #{reason => service_stop_failed}
             ),
             {error, {Name, Reason}}
@@ -1144,7 +1144,7 @@ remove_owned_transports([Name | Rest]) ->
         ok ->
             remove_owned_transports(Rest);
         {error, Reason} ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>, #{reason => transport_removal_failed}
             ),
             {error, {Name, Reason}}
@@ -1242,7 +1242,7 @@ add_one({Service, Type, Module, Config}, C, Deadline) ->
                         ok ->
                             {ok, Entry};
                         {error, R} ->
-                            opendsc_log:emit(
+                            necto_core_log:emit(
                                 <<"diameter.integration.error">>,
                                 #{reason => listener_start_failed}
                             ),
@@ -1250,7 +1250,7 @@ add_one({Service, Type, Module, Config}, C, Deadline) ->
                     end
             end;
         {error, R} ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => transport_start_failed}),
+            necto_core_log:emit(<<"diameter.integration.error">>, #{reason => transport_start_failed}),
             {error, R}
     end.
 
@@ -1387,7 +1387,7 @@ discard_transports(Entries, Deadline) ->
         ok -> ok
     catch
         Class:Reason ->
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>, #{reason => transport_removal_failed}
             ),
             {error, {Class, Reason}}
@@ -1475,7 +1475,7 @@ check_transport_availability(Peers) ->
                 ok ->
                     ok;
                 {error, Reason} ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{reason => Reason}),
                     {error, transport_unavailable}
             end
     end.

@@ -477,7 +477,7 @@ cli operator health ready >/dev/null
 # Seed a synthetic alarm through the packaged node's native API, not an HTTPS provider substitute.
 alarm_start="$(date +%s%6N)"
 raised="$(native_eval \
-    'opendsc_alarm:raise(backend_failing, {backend, <<"proof-backend">>}, major, #{}).')"
+    'necto_alarm:raise(backend_failing, {backend, <<"proof-backend">>}, major, #{}).')"
 if ! grep -Fxq ok <<<"$raised"; then
     printf 'Native alarm seed failed: %s\n' "$raised" >&2
     exit 1

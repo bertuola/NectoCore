@@ -171,7 +171,7 @@ reconcile_doic_provisioning(_, _, _, _) ->
 reconcile_doic_link(Directory, Release, Ledger, Bytes) ->
     Path = filename:join(Directory, "doic-sequence.etf"),
     Probe = filename:join(Directory, ".opendsc-doic-probe-" ++ random_suffix()),
-    case {opendsc_alarm_history_path:validate(Probe, Release), directory_info(Directory)} of
+    case {necto_alarm_history_path:validate(Probe, Release), directory_info(Directory)} of
         {ok, {ok, #file_info{uid = Uid} = Parent}} ->
             case file:read_link_info(Path) of
                 {ok,
@@ -407,7 +407,7 @@ confirm_doic_update(Path, Release, Ledger) ->
 
 doic_sequence_context(Directory, Release) when is_list(Directory); is_binary(Directory) ->
     Path = filename:join(Directory, "doic-sequence.etf"),
-    case opendsc_alarm_history_path:validate(Path, Release) of
+    case necto_alarm_history_path:validate(Path, Release) of
         ok ->
             case {directory_info(Directory), target_initial_info(Path)} of
                 {{ok, Parent}, {ok, Target}} ->
@@ -436,7 +436,7 @@ exists. Introduced in 0.1.0.
 provision_audit_sequence(Directory, Release) ->
     case
         {
-            whereis(opendsc_audit),
+            whereis(necto_audit),
             whereis(opendsc_audit_sequence_guard),
             audit_sequence_context(Directory, Release)
         }
@@ -501,7 +501,7 @@ reserve_audit_sequence(_, _) ->
 
 audit_sequence_context(Directory, Release) when is_list(Directory); is_binary(Directory) ->
     Path = filename:join(Directory, "audit-sequence.json"),
-    case opendsc_alarm_history_path:validate(Path, Release) of
+    case necto_alarm_history_path:validate(Path, Release) of
         ok ->
             case {directory_info(Directory), target_initial_info(Path)} of
                 {{ok, Parent}, {ok, Target}} ->
@@ -898,9 +898,9 @@ validate_paths(Primary, StateDir, _Versions, Lkg, StateProbe, Release) ->
     case absolute_outside_state(Primary, StateDir) of
         true ->
             first_error([
-                {diameter_file, opendsc_alarm_history_path:validate(Primary, Release)},
-                {config_state_dir, opendsc_alarm_history_path:validate(StateProbe, Release)},
-                {config_state_dir, opendsc_alarm_history_path:validate(Lkg, Release)}
+                {diameter_file, necto_alarm_history_path:validate(Primary, Release)},
+                {config_state_dir, necto_alarm_history_path:validate(StateProbe, Release)},
+                {config_state_dir, necto_alarm_history_path:validate(Lkg, Release)}
             ]);
         false ->
             {error, #{reason => invalid_path}}
@@ -966,7 +966,7 @@ sync_new_directory(Directory) ->
 
 validate_directory(Directory, Release) ->
     Probe = filename:join(Directory, ".check-" ++ random_suffix()),
-    case opendsc_alarm_history_path:validate(Probe, Release) of
+    case necto_alarm_history_path:validate(Probe, Release) of
         ok -> ok;
         {error, Reason} -> {error, #{reason => Reason}}
     end.
@@ -1186,7 +1186,7 @@ collect_version_identities([Name | Rest], Versions, Release, Acc) ->
     case parse_version_name(Name) of
         {ok, Version} ->
             Path = filename:join(Versions, Name),
-            case opendsc_alarm_history_path:validate(Path, Release) of
+            case necto_alarm_history_path:validate(Path, Release) of
                 ok ->
                     case file:read_link_info(Path) of
                         {ok, #file_info{type = regular} = Info} ->

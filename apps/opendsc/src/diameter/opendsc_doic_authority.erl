@@ -71,7 +71,7 @@ bounded_request(Settings, Endpoint, Identity, Operation, Parameters, Owner, Dead
                 request_once(Settings, Endpoint, Identity, Operation, Parameters, Owner, Deadline)
             catch
                 _:_ ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{
                         reason => doic_authority_client_failed
                     }),
                     {error, authority_client_failed}

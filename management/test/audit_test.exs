@@ -17,7 +17,7 @@ defmodule OpenDSC.Management.AuditTest do
       start_supervised!(%{
         id: :audit,
         start:
-          {:opendsc_audit, :start_link,
+          {:necto_audit, :start_link,
            [
              %{
                write: writer,
@@ -110,7 +110,7 @@ defmodule OpenDSC.Management.AuditTest do
     end
 
     {:ok, replacement} =
-      :opendsc_audit.start_link(%{
+      :necto_audit.start_link(%{
         write: writer,
         recover: fn _ -> {:ok, []} end,
         sequence: OpenDSC.Management.TestServices.audit_sequence()

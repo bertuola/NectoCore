@@ -2,18 +2,18 @@
 -include_lib("eunit/include/eunit.hrl").
 
 catalogue_unavailable_formatter_baseline_test() ->
-    {ok, #{staging := Staging, events := Events}} = opendsc_log:registered_snapshot(),
-    ?assert(opendsc_log:registered()),
-    ?assert(lists:member(reason, opendsc_log:allowed_fields())),
-    ?assertEqual(warning, opendsc_log:level(<<"diameter.peer.down">>, #{})),
-    ?assertEqual(info, opendsc_log:level(<<"unknown.synthetic">>, #{})),
+    {ok, #{staging := Staging, events := Events}} = necto_core_log:registered_snapshot(),
+    ?assert(necto_core_log:registered()),
+    ?assert(lists:member(reason, necto_core_log:allowed_fields())),
+    ?assertEqual(warning, necto_core_log:level(<<"diameter.peer.down">>, #{})),
+    ?assertEqual(info, necto_core_log:level(<<"unknown.synthetic">>, #{})),
     try
-        ok = opendsc_log:clear_table(),
-        ?assertNot(opendsc_log:registered()),
-        ?assertEqual({error, not_registered}, opendsc_log:registered_snapshot()),
-        ?assertError(catalogue_not_registered, opendsc_log:allowed_fields()),
+        ok = necto_core_log:clear_table(),
+        ?assertNot(necto_core_log:registered()),
+        ?assertEqual({error, not_registered}, necto_core_log:registered_snapshot()),
+        ?assertError(catalogue_not_registered, necto_core_log:allowed_fields()),
         Secret = <<"synthetic-private-report">>,
-        Bytes = iolist_to_binary(opendsc_json_formatter:format(
+        Bytes = iolist_to_binary(necto_json_formatter:format(
             #{
                 level => error,
                 msg => {report, #{event => <<"unsafe">>, payload => Secret}},
@@ -30,7 +30,7 @@ catalogue_unavailable_formatter_baseline_test() ->
         ),
         ?assertEqual(nomatch, binary:match(Bytes, Secret))
     after
-        ok = opendsc_log:publish_table(Staging, Events)
+        ok = necto_core_log:publish_table(Staging, Events)
     end.
 
 configuration_catalogue_contract_test_() ->

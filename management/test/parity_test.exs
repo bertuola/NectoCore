@@ -83,7 +83,7 @@ defmodule OpenDSC.Management.ParityTest do
       do: observe({:event, name, fields}, :ok)
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
     def status,
       do:
@@ -483,15 +483,15 @@ defmodule OpenDSC.Management.ParityTest do
     observer = self()
 
     start_supervised!(%{
-      id: :opendsc_audit,
+      id: :necto_audit,
       restart: :temporary,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
                {:ok, _packet, message} =
-                 :opendsc_audit_codec.encode(name, fields, System.system_time(:microsecond))
+                 :necto_audit_codec.encode(name, fields, System.system_time(:microsecond))
 
                timestamp = JSON.decode!(message)["ts"]
                send(observer, {:audit_write, name, Map.put(fields, :timestamp, timestamp)})

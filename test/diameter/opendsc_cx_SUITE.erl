@@ -940,7 +940,7 @@ cx_backend_alarm_active() ->
             (#{key := {backend_failing, {backend, <<"cx-test-hss">>}}}) -> true;
             (_) -> false
         end,
-        opendsc_alarm:active()
+        necto_alarm:active()
     ).
 
 collect_cx_log_bytes(Acc) ->
@@ -1171,7 +1171,7 @@ live_cx_unmasked_capture_is_audited_and_redacted(Config) ->
             Parent ! audit_outcome_written,
             ok
     end,
-    {ok, AuditPid} = opendsc_audit:start_link_test(Write),
+    {ok, AuditPid} = necto_audit:start_link_test(Write),
     Context = #{
         actor_id => <<"administrator">>,
         actor_role => administrator,
@@ -1181,7 +1181,7 @@ live_cx_unmasked_capture_is_audited_and_redacted(Config) ->
     try
         discard_cx_trace_spans(),
         with_cx_log_capture(fun() ->
-            {audited, {ok, Started}, _OperationId} = opendsc_audit:execute_test(
+            {audited, {ok, Started}, _OperationId} = necto_audit:execute_test(
                 AuditPid,
                 Context,
                 fun() ->

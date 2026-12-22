@@ -4,13 +4,13 @@
 bounded_window_and_sequence_test() ->
     {ok, One} = frame(1),
     {ok, Two} = frame(2),
-    {ok, GapJson} = opendsc_alarm_history_codec:encode_gap(3, 5),
-    {ok, Gap} = opendsc_alarm_history_frame:encode(GapJson),
+    {ok, GapJson} = necto_alarm_history_codec:encode_gap(3, 5),
+    {ok, Gap} = necto_alarm_history_frame:encode(GapJson),
     {ok, Six} = frame(6),
     with_file(
         [header(), One, Two, Gap, Six],
         fun(File) ->
-            {ok, Result} = opendsc_alarm_history_scan:scan(File, 2),
+            {ok, Result} = necto_alarm_history_scan:scan(File, 2),
             ?assertEqual(<<0:128>>, maps:get(incarnation, Result)),
             ?assertEqual(3, maps:get(count, Result)),
             ?assertEqual(1, maps:get(first_sequence, Result)),
@@ -29,7 +29,7 @@ corruption_and_nonconsecutive_sequences_test() ->
     lists:foreach(
         fun({Data, Expected}) ->
             with_file(Data, fun(File) ->
-                ?assertEqual({error, Expected}, opendsc_alarm_history_scan:scan(File, 2))
+                ?assertEqual({error, Expected}, necto_alarm_history_scan:scan(File, 2))
             end)
         end,
         [
@@ -50,18 +50,18 @@ large_history_retains_only_bounded_suffix_test() ->
     with_file(
         [header() | Frames],
         fun(File) ->
-            {ok, Result} = opendsc_alarm_history_scan:scan(File, 3),
+            {ok, Result} = necto_alarm_history_scan:scan(File, 3),
             ?assertEqual(1000, maps:get(count, Result)),
             ?assertEqual([998, 999, 1000], [S || {S, _} <- maps:get(window, Result)])
         end
     ).
 
 checkpoint_preserves_sequence_when_no_transitions_retained_test() ->
-    {ok, Json} = opendsc_alarm_history_codec:encode_checkpoint(41),
-    {ok, Checkpoint} = opendsc_alarm_history_frame:encode(Json),
+    {ok, Json} = necto_alarm_history_codec:encode_checkpoint(41),
+    {ok, Checkpoint} = necto_alarm_history_frame:encode(Json),
     {ok, FortyTwo} = frame(42),
     with_file([header(), Checkpoint, FortyTwo], fun(File) ->
-        {ok, Result} = opendsc_alarm_history_scan:scan(File, 1),
+        {ok, Result} = necto_alarm_history_scan:scan(File, 1),
         ?assertEqual(1, maps:get(count, Result)),
         ?assertEqual(42, maps:get(first_sequence, Result)),
         ?assertEqual(42, maps:get(last_sequence, Result)),
@@ -73,14 +73,14 @@ gap_metadata_is_bounded_and_reports_truncation_test() ->
     Frames = lists:flatmap(
         fun(N) ->
             {ok, Transition} = frame(2 * N - 1),
-            {ok, Json} = opendsc_alarm_history_codec:encode_gap(2 * N, 2 * N),
-            {ok, Gap} = opendsc_alarm_history_frame:encode(Json),
+            {ok, Json} = necto_alarm_history_codec:encode_gap(2 * N, 2 * N),
+            {ok, Gap} = necto_alarm_history_frame:encode(Json),
             [Transition, Gap]
         end,
         lists:seq(1, 1002)
     ),
     with_file([header() | Frames], fun(File) ->
-        {ok, Result} = opendsc_alarm_history_scan:scan(File, 1),
+        {ok, Result} = necto_alarm_history_scan:scan(File, 1),
         ?assertEqual(true, maps:get(history_incomplete, Result)),
         ?assertEqual(true, maps:get(gaps_truncated, Result)),
         ?assertEqual(1000, length(maps:get(gaps, Result))),
@@ -91,12 +91,12 @@ gap_metadata_is_bounded_and_reports_truncation_test() ->
 
 adjacent_gaps_are_coalesced_test() ->
     {ok, One} = frame(1),
-    {ok, Json1} = opendsc_alarm_history_codec:encode_gap(2, 3),
-    {ok, Json2} = opendsc_alarm_history_codec:encode_gap(4, 5),
-    {ok, Gap1} = opendsc_alarm_history_frame:encode(Json1),
-    {ok, Gap2} = opendsc_alarm_history_frame:encode(Json2),
+    {ok, Json1} = necto_alarm_history_codec:encode_gap(2, 3),
+    {ok, Json2} = necto_alarm_history_codec:encode_gap(4, 5),
+    {ok, Gap1} = necto_alarm_history_frame:encode(Json1),
+    {ok, Gap2} = necto_alarm_history_frame:encode(Json2),
     with_file([header(), One, Gap1, Gap2], fun(File) ->
-        {ok, Result} = opendsc_alarm_history_scan:scan(File, 1),
+        {ok, Result} = necto_alarm_history_scan:scan(File, 1),
         ?assertEqual([{2, 5}], maps:get(gaps, Result)),
         ?assertEqual(true, maps:get(history_incomplete, Result)),
         ?assertEqual(false, maps:get(gaps_truncated, Result)),
@@ -117,10 +117,10 @@ frame(Sequence) ->
         last_changed => Sequence,
         cleared_at => undefined
     },
-    {ok, Json} = opendsc_alarm_history_codec:encode(
+    {ok, Json} = necto_alarm_history_codec:encode(
         Sequence, #{transition => raised, alarm => Alarm}
     ),
-    opendsc_alarm_history_frame:encode(Json).
+    necto_alarm_history_frame:encode(Json).
 
 with_file(Data, Fun) ->
     Base =

@@ -42,8 +42,8 @@ load_registries(Root) ->
         fun(Module) -> load_registry(Root, Module) end,
         [
             necto_log_events, necto_alarm_defs, necto_catalogue_staging, necto_log_catalogue,
-            necto_catalogue_loader, opendsc_log_events, opendsc_alarm_defs,
-            opendsc_diameter_events, opendsc_diameter_alarms, opendsc_log
+            necto_catalogue_loader, necto_log_events_compat, necto_alarm_defs_compat,
+            opendsc_diameter_events, opendsc_diameter_alarms, necto_core_log
         ]
     ).
 
@@ -64,7 +64,8 @@ source_path(Root, Module) ->
     SourceRoots = [
         filename:join([Root, "apps", "opendsc", "src"]),
         filename:join([Root, "apps", "opendsc_diameter", "src"]),
-        filename:join([Root, "apps", "core", "necto_core", "src"])
+        filename:join([Root, "apps", "core", "necto_core", "src"]),
+        filename:join([Root, "apps", "core", "necto_log", "src"])
     ],
     Matches = [
         Path
@@ -100,7 +101,7 @@ catalogue_data(Root) ->
             {error, Reason} -> fail(2, "Invalid alarm catalogue: ~tp", [Reason])
         end,
     Table =
-        case opendsc_log:build_table(Stage) of
+        case necto_core_log:build_table(Stage) of
             {ok, T} -> T;
             {error, Reason2} -> fail(2, "Invalid event catalogue: ~tp", [Reason2])
         end,

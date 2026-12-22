@@ -27,7 +27,7 @@ start_link() ->
 init([]) ->
     case catalogue_contribution() of
         {ok, Contribution} ->
-            case opendsc_log:replace_owner(diameter, Contribution) of
+            case necto_core_log:replace_owner(diameter, Contribution) of
                 ok -> {ok, {#{strategy => one_for_one, intensity => 1, period => 5}, []}};
                 {error, Reason} -> {stop, Reason}
             end;

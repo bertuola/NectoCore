@@ -24,7 +24,7 @@ platform_test_() ->
 
 replay_snapshot_is_started_on_reopen() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, _}, receive_ready(Pid)),
         ?assertMatch({ok, 1}, request(Pid, {append, record(1)})),
         ?assertEqual(ok, request(Pid, stop)),
@@ -34,7 +34,7 @@ replay_snapshot_is_started_on_reopen() ->
             Parent ! {replay_output, iolist_to_binary(Bytes)},
             ok
         end,
-        {ReplayWriter, ReplayMonitor} = opendsc_alarm_history_worker:start_replaying_test(
+        {ReplayWriter, ReplayMonitor} = necto_alarm_history_worker:start_replaying_test(
             Path, Release, 2, 2, fun(_) -> ok end, Sink
         ),
         ?assertMatch({ready, #{replay := _}}, receive_ready(ReplayWriter)),
@@ -50,7 +50,7 @@ replay_snapshot_is_started_on_reopen() ->
 
 blocked_replay_does_not_block_writer_and_stops_cleanly() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 3),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 3),
         ?assertMatch({ready, _}, receive_ready(Pid)),
         ?assertMatch({ok, 1}, request(Pid, {append, record(1)})),
         ?assertEqual(ok, request(Pid, stop)),
@@ -62,7 +62,7 @@ blocked_replay_does_not_block_writer_and_stops_cleanly() ->
                 release -> ok
             end
         end,
-        {Writer, WriterMonitor} = opendsc_alarm_history_worker:start_replaying_test(
+        {Writer, WriterMonitor} = necto_alarm_history_worker:start_replaying_test(
             Path, Release, 2, 3, fun(_) -> ok end, Sink
         ),
         {ready, #{replay := Replay}} = receive_ready(Writer),
@@ -86,7 +86,7 @@ blocked_replay_does_not_block_writer_and_stops_cleanly() ->
 
 compaction_releases_evicted_snapshot() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 1, 1),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 1, 1),
         ?assertMatch({ready, _}, receive_ready(Pid)),
         ?assertEqual({ok, 1}, request(Pid, {append, record(1)})),
         ?assertEqual(ok, request(Pid, stop)),
@@ -105,7 +105,7 @@ compaction_releases_evicted_snapshot() ->
                     ok
             end
         end,
-        {Writer, WriterMonitor} = opendsc_alarm_history_worker:start_replaying_test(
+        {Writer, WriterMonitor} = necto_alarm_history_worker:start_replaying_test(
             Path, Release, 1, 1, fun(_) -> ok end, Sink
         ),
         {ready, #{replay := OldReplay}} = receive_ready(Writer),
@@ -133,13 +133,13 @@ compaction_releases_evicted_snapshot() ->
     end).
 
 unsupported_platform_is_explicit() ->
-    {Pid, Monitor} = opendsc_alarm_history_worker:start("history", "release", 2, 2),
+    {Pid, Monitor} = necto_alarm_history_worker:start("history", "release", 2, 2),
     ?assertEqual({error, unsupported_platform}, receive_ready(Pid)),
     wait_down(Pid, Monitor).
 
 serialized_worker_reopens_history() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, #{last_sequence := undefined}}, receive_ready(Pid)),
         ?assertMatch({ok, 1}, request(Pid, {append, record(1)})),
         ?assertEqual(ok, request(Pid, {gap, 2, 4})),
@@ -150,7 +150,7 @@ serialized_worker_reopens_history() ->
         ),
         ?assertEqual(ok, request(Pid, stop)),
         wait_down(Pid, Monitor),
-        {Reopened, NextMonitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Reopened, NextMonitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch(
             {ready, #{last_sequence := 5, history := [_, _]}},
             receive_ready(Reopened)
@@ -171,16 +171,16 @@ killed_writer_is_reconciled() ->
             (_) ->
                 ok
         end,
-        {Pid, Monitor} = opendsc_alarm_history_worker:start_test(Path, Release, 2, 2, Hook),
+        {Pid, Monitor} = necto_alarm_history_worker:start_test(Path, Release, 2, 2, Hook),
         ?assertMatch({ready, _}, receive_ready(Pid)),
-        opendsc_alarm_history_worker:request(Pid, make_ref(), {append, record(1)}),
+        necto_alarm_history_worker:request(Pid, make_ref(), {append, record(1)}),
         receive
             {blocked, Pid} -> ok
         after 5000 -> error(worker_timeout)
         end,
         exit(Pid, kill),
         wait_down(Pid, Monitor),
-        {Reopened, NextMonitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Reopened, NextMonitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, #{last_sequence := 1}}, receive_ready(Reopened)),
         ?assertEqual(
             {ok, already_durable},
@@ -193,7 +193,7 @@ killed_writer_is_reconciled() ->
 
 invalid_request_does_not_stop_writer() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, _}, receive_ready(Pid)),
         ?assertEqual({error, invalid_record}, request(Pid, {append, #{}})),
         ?assertEqual({error, invalid_request}, request(Pid, unknown)),
@@ -205,10 +205,10 @@ invalid_request_does_not_stop_writer() ->
 
 competing_writer_is_rejected() ->
     with_directory(fun(Path, Release) ->
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, _}, receive_ready(Pid)),
         {Competitor, CompetitorMonitor} =
-            opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+            necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertEqual({error, history_writer_busy}, receive_ready(Competitor)),
         wait_down(Competitor, CompetitorMonitor),
         ?assertEqual({ok, 1}, request(Pid, {append, record(1)})),
@@ -220,7 +220,7 @@ corrupt_history_is_preserved() ->
     with_directory(fun(Path, Release) ->
         ok = file:write_file(Path, <<"damaged">>),
         ok = file:change_mode(Path, 8#600),
-        {Pid, Monitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Pid, Monitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({error, {history_unavailable, _}}, receive_ready(Pid)),
         wait_down(Pid, Monitor),
         ?assertEqual({ok, <<"damaged">>}, file:read_file(Path))
@@ -230,7 +230,7 @@ owner_death_stops_writer() ->
     with_directory(fun(Path, Release) ->
         Parent = self(),
         Owner = spawn(fun() ->
-            {Pid, _} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+            {Pid, _} = necto_alarm_history_worker:start(Path, Release, 2, 2),
             ?assertMatch({ready, _}, receive_ready(Pid)),
             Parent ! {started, Pid},
             receive
@@ -260,9 +260,9 @@ blocked_writer_is_killed_after_owner_death() ->
                 ok
         end,
         Owner = spawn(fun() ->
-            {Pid, _} = opendsc_alarm_history_worker:start_test(Path, Release, 2, 2, Hook),
+            {Pid, _} = necto_alarm_history_worker:start_test(Path, Release, 2, 2, Hook),
             ?assertMatch({ready, _}, receive_ready(Pid)),
-            opendsc_alarm_history_worker:request(Pid, make_ref(), {append, record(1)}),
+            necto_alarm_history_worker:request(Pid, make_ref(), {append, record(1)}),
             receive
                 stop -> ok
             end
@@ -277,7 +277,7 @@ blocked_writer_is_killed_after_owner_death() ->
         exit(Owner, kill),
         wait_down(Owner, OwnerMonitor),
         wait_down(Pid, Monitor),
-        {Reopened, NextMonitor} = opendsc_alarm_history_worker:start(Path, Release, 2, 2),
+        {Reopened, NextMonitor} = necto_alarm_history_worker:start(Path, Release, 2, 2),
         ?assertMatch({ready, #{last_sequence := 1}}, receive_ready(Reopened)),
         ?assertEqual(
             {ok, already_durable},
@@ -299,32 +299,32 @@ retry_state_reconciles_killed_writer() ->
             (_) ->
                 ok
         end,
-        {Pid, Monitor} = opendsc_alarm_history_worker:start_test(Path, Release, 1, 3, Hook),
+        {Pid, Monitor} = necto_alarm_history_worker:start_test(Path, Release, 1, 3, Hook),
         ?assertMatch({ready, #{last_sequence := undefined}}, receive_ready(Pid)),
-        {ok, S0} = opendsc_alarm_history_retry:new(1, undefined),
-        {ok, S1, none} = opendsc_alarm_history_retry:enqueue(S0, record(1)),
-        {Command, S2} = opendsc_alarm_history_retry:next(S1),
-        opendsc_alarm_history_worker:request(Pid, make_ref(), Command),
+        {ok, S0} = necto_alarm_history_retry:new(1, undefined),
+        {ok, S1, none} = necto_alarm_history_retry:enqueue(S0, record(1)),
+        {Command, S2} = necto_alarm_history_retry:next(S1),
+        necto_alarm_history_worker:request(Pid, make_ref(), Command),
         receive
             {blocked_retry, Pid} -> ok
         after 5000 -> error(worker_timeout)
         end,
-        {ok, S3, none} = opendsc_alarm_history_retry:enqueue(S2, record(2)),
-        {ok, S4, {dropped, Dropped}} = opendsc_alarm_history_retry:enqueue(S3, record(3)),
+        {ok, S3, none} = necto_alarm_history_retry:enqueue(S2, record(2)),
+        {ok, S4, {dropped, Dropped}} = necto_alarm_history_retry:enqueue(S3, record(3)),
         ?assertEqual(record(2), Dropped),
         exit(Pid, kill),
         wait_down(Pid, Monitor),
-        {NextPid, NextMonitor} = opendsc_alarm_history_worker:start(Path, Release, 1, 3),
+        {NextPid, NextMonitor} = necto_alarm_history_worker:start(Path, Release, 1, 3),
         ?assertMatch({ready, #{last_sequence := 1}}, receive_ready(NextPid)),
-        {Reconcile, S5} = opendsc_alarm_history_retry:next(
-            opendsc_alarm_history_retry:uncertain(S4)
+        {Reconcile, S5} = necto_alarm_history_retry:next(
+            necto_alarm_history_retry:uncertain(S4)
         ),
-        {ok, S6} = opendsc_alarm_history_retry:resolve(S5, request(NextPid, Reconcile)),
-        {Gap, S7} = opendsc_alarm_history_retry:next(S6),
-        {ok, S8} = opendsc_alarm_history_retry:resolve(S7, request(NextPid, Gap)),
-        {Append, S9} = opendsc_alarm_history_retry:next(S8),
-        {ok, S10} = opendsc_alarm_history_retry:resolve(S9, request(NextPid, Append)),
-        ?assertEqual(empty, opendsc_alarm_history_retry:next(S10)),
+        {ok, S6} = necto_alarm_history_retry:resolve(S5, request(NextPid, Reconcile)),
+        {Gap, S7} = necto_alarm_history_retry:next(S6),
+        {ok, S8} = necto_alarm_history_retry:resolve(S7, request(NextPid, Gap)),
+        {Append, S9} = necto_alarm_history_retry:next(S8),
+        {ok, S10} = necto_alarm_history_retry:resolve(S9, request(NextPid, Append)),
+        ?assertEqual(empty, necto_alarm_history_retry:next(S10)),
         ?assertMatch(
             {ok, #{history_incomplete := true, gaps := [{2, 2}], items := [_, _]}},
             request(NextPid, {query, #{from => 0, until => 10, limit => 10}, <<42:256>>})
@@ -335,7 +335,7 @@ retry_state_reconciles_killed_writer() ->
 
 retry_state_reconciles_killed_gap_writer() ->
     with_directory(fun(Path, Release) ->
-        {Initial, InitialMonitor} = opendsc_alarm_history_worker:start(Path, Release, 1, 3),
+        {Initial, InitialMonitor} = necto_alarm_history_worker:start(Path, Release, 1, 3),
         ?assertMatch({ready, _}, receive_ready(Initial)),
         ?assertEqual({ok, 1}, request(Initial, {append, record(1)})),
         ?assertEqual(ok, request(Initial, stop)),
@@ -350,28 +350,28 @@ retry_state_reconciles_killed_gap_writer() ->
             (_) ->
                 ok
         end,
-        {Pid, Monitor} = opendsc_alarm_history_worker:start_test(Path, Release, 1, 3, Hook),
+        {Pid, Monitor} = necto_alarm_history_worker:start_test(Path, Release, 1, 3, Hook),
         ?assertMatch({ready, #{last_sequence := 1}}, receive_ready(Pid)),
-        {ok, S0} = opendsc_alarm_history_retry:new(1, 1),
-        {ok, S1, none} = opendsc_alarm_history_retry:enqueue(S0, record(2)),
-        {ok, S2, {dropped, _}} = opendsc_alarm_history_retry:enqueue(S1, record(3)),
-        {Gap, S3} = opendsc_alarm_history_retry:next(S2),
-        opendsc_alarm_history_worker:request(Pid, make_ref(), Gap),
+        {ok, S0} = necto_alarm_history_retry:new(1, 1),
+        {ok, S1, none} = necto_alarm_history_retry:enqueue(S0, record(2)),
+        {ok, S2, {dropped, _}} = necto_alarm_history_retry:enqueue(S1, record(3)),
+        {Gap, S3} = necto_alarm_history_retry:next(S2),
+        necto_alarm_history_worker:request(Pid, make_ref(), Gap),
         receive
             {blocked_gap, Pid} -> ok
         after 5000 -> error(worker_timeout)
         end,
         exit(Pid, kill),
         wait_down(Pid, Monitor),
-        {NextPid, NextMonitor} = opendsc_alarm_history_worker:start(Path, Release, 1, 3),
+        {NextPid, NextMonitor} = necto_alarm_history_worker:start(Path, Release, 1, 3),
         ?assertMatch({ready, #{last_sequence := 2}}, receive_ready(NextPid)),
-        {Reconcile, S4} = opendsc_alarm_history_retry:next(
-            opendsc_alarm_history_retry:uncertain(S3)
+        {Reconcile, S4} = necto_alarm_history_retry:next(
+            necto_alarm_history_retry:uncertain(S3)
         ),
-        {ok, S5} = opendsc_alarm_history_retry:resolve(S4, request(NextPid, Reconcile)),
-        {Append, S6} = opendsc_alarm_history_retry:next(S5),
-        {ok, S7} = opendsc_alarm_history_retry:resolve(S6, request(NextPid, Append)),
-        ?assertEqual(empty, opendsc_alarm_history_retry:next(S7)),
+        {ok, S5} = necto_alarm_history_retry:resolve(S4, request(NextPid, Reconcile)),
+        {Append, S6} = necto_alarm_history_retry:next(S5),
+        {ok, S7} = necto_alarm_history_retry:resolve(S6, request(NextPid, Append)),
+        ?assertEqual(empty, necto_alarm_history_retry:next(S7)),
         ?assertMatch(
             {ok, #{history_incomplete := true, gaps := [{2, 2}], items := [_, _]}},
             request(NextPid, {query, #{from => 0, until => 10, limit => 10}, <<42:256>>})
@@ -388,7 +388,7 @@ receive_ready(Pid) ->
 
 request(Pid, Command) ->
     Ref = make_ref(),
-    opendsc_alarm_history_worker:request(Pid, Ref, Command),
+    necto_alarm_history_worker:request(Pid, Ref, Command),
     receive
         {history_worker, Pid, Ref, Result} -> Result
     after 5000 -> error(worker_timeout)

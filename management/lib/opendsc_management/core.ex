@@ -208,13 +208,13 @@ defmodule OpenDSC.Management.Core.Erlang do
     do: :opendsc.stop_capture(capture_id, owner_id, administrator?)
 
   @doc "Preserve the documented active-alarm result and explicit unavailable error."
-  def active_alarms, do: :opendsc_alarm.active()
+  def active_alarms, do: :necto_alarm.active()
 
   @doc "Preserve native durable alarm history, including incompleteness, gaps and cursor errors."
-  def alarm_history(options), do: :opendsc_alarm.history_query(options)
+  def alarm_history(options), do: :necto_alarm.history_query(options)
 
   @doc "Preserve native acknowledgement semantics and attribute the verified user."
-  def acknowledge_alarm(key, operator), do: :opendsc_alarm.ack(key, operator)
+  def acknowledge_alarm(key, operator), do: :necto_alarm.ack(key, operator)
 
   @doc "Translate optional cursors at the Elixir/Erlang boundary for the bounded protected F11 backup page."
   def backups(options) when is_map(options) do
@@ -270,7 +270,7 @@ defmodule OpenDSC.Management.Core.Erlang do
   @doc "Activate only the fixed core audit service after F10 confirms provisioned authority."
   def prepare_management do
     with :ok <- credentials_ready(:management_authority_starting) do
-      case :opendsc_audit_sup.activate() do
+      case :necto_audit_sup.activate() do
         {:ok, _} -> audit_ready()
         {:error, _} -> {:error, :management_audit_unavailable}
       end
@@ -319,11 +319,11 @@ defmodule OpenDSC.Management.Core.Erlang do
   end
 
   @doc "Emit a registered operational event through the shared core logging pipeline."
-  def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+  def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
   @doc "Preserve the documented native audit transaction result, including explicit uncertainty."
   def execute_audit(context, effect, timeout),
-    do: :opendsc_audit.execute(context, effect, timeout)
+    do: :necto_audit.execute(context, effect, timeout)
 
   defp credentials_ready(starting \\ :management_authentication_unavailable) do
     case :opendsc_config.management_status() do
@@ -335,8 +335,8 @@ defmodule OpenDSC.Management.Core.Erlang do
   end
 
   defp audit_ready do
-    with {:ok, timeout} <- :opendsc_audit.timeout(),
-         {:ok, _} <- :opendsc_audit.history(%{limit: 1, timeout: timeout}) do
+    with {:ok, timeout} <- :necto_audit.timeout(),
+         {:ok, _} <- :necto_audit.history(%{limit: 1, timeout: timeout}) do
       :ok
     else
       {:error, _} -> {:error, :management_audit_unavailable}

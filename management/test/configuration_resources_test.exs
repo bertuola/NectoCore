@@ -71,7 +71,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
       do: {:ok, %{user_id: "operator", token_id: "operator-token", role: :operator}}
 
     def authenticate(_), do: {:error, :authentication_failed}
-    def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def peers do
       Agent.get(__MODULE__, fn state ->
@@ -149,7 +149,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     end
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
     def configuration_history do
       Agent.get(__MODULE__, fn state ->
@@ -267,7 +267,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
     start_supervised!(%{
       id: :audit,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
@@ -536,7 +536,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   end
 
   test "the HTTP boundary blocks resource effects when synchronized auditing is unavailable" do
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
     reply = response(:routes, @admin, %{"routes" => []})
     assert reply.status == 503
     assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
@@ -988,7 +988,7 @@ defmodule OpenDSC.Management.ConfigurationResourcesTest do
   end
 
   test "configuration mutations with unavailable audit cannot fetch or submit a candidate" do
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
 
     for path <- [
           "/v1/peers/existing",

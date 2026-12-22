@@ -19,9 +19,9 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
     end
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
-    def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def start_capture(_peer_id, _owner_id, _mode, _duration_ms),
       do: {:error, :unsupported}
@@ -38,7 +38,7 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
     start_supervised!(%{
       id: :audit,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->
@@ -111,7 +111,7 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
       |> Router.call(Router.init(provider: Provider))
 
     assert missing.status == 428
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
     assert request(:get, "/v1/keys", "a").status == 503
 
     assert request(:post, "/v1/captures", "o", %{
@@ -150,7 +150,7 @@ defmodule OpenDSC.Management.PrivilegedActionsTest do
     assert_receive {:journal, "audit.intent",
                     %{operation: "provisionDoicSequenceLedger", actor_role: :administrator}}
 
-    GenServer.stop(:opendsc_audit)
+    GenServer.stop(:necto_audit)
     reply = request(:post, path, "a", %{"mode" => "fresh"})
     assert reply.status == 503
     assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"

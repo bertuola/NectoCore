@@ -131,14 +131,14 @@ malformed_meid_is_not_persisted(Config) ->
     ).
 
 s13_diagnostic_artifacts_exclude_markers(_Config) ->
-    ok = opendsc_trace:test_start_provider(),
+    ok = necto_trace:test_start_provider(),
     with_exporter(fun() ->
         with_log_capture(fun() ->
             Marker = <<"f18-diagnostic-artifact-marker">>,
             lists:foreach(
                 fun(_Mode) ->
                     discard_exported_spans(),
-                    opendsc_trace:with_span(
+                    necto_trace:with_span(
                         <<"opendsc.request">>,
                         #{
                             <<"application">> => s13,
@@ -146,7 +146,7 @@ s13_diagnostic_artifacts_exclude_markers(_Config) ->
                             <<"imei">> => Marker
                         },
                         fun(_Span) ->
-                            opendsc_log:emit(<<"diameter.request.invalid">>, #{
+                            necto_core_log:emit(<<"diameter.request.invalid">>, #{
                                 application_id => 16777252,
                                 command_code => 324,
                                 result_code => 5005,
@@ -162,7 +162,7 @@ s13_diagnostic_artifacts_exclude_markers(_Config) ->
                     ),
                     Log = receive_privacy_log(),
                     ?assertEqual(nomatch, binary:match(Log, Marker)),
-                    Dimensions = opendsc_metrics:normalize_dimensions(
+                    Dimensions = necto_metrics:normalize_dimensions(
                         #{
                             peer_id => <<"mme">>,
                             application => <<"s13">>,

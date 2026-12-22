@@ -591,7 +591,7 @@ sctp_path_alarm_recovery_test_() ->
 sctp_path_alarm_recovery() ->
     {ok, _} = application:ensure_all_started(sasl),
     Out = sctp_outbound_peer(),
-    {ok, Sup} = opendsc_alarm_sup:start_test_link(
+    {ok, Sup} = necto_alarm_sup:start_test_link(
         #{
             alarm_history_limit => 10,
             environment_discovery => false,
@@ -610,29 +610,29 @@ sctp_path_alarm_recovery() ->
             ok = opendsc_registry:peer_up(Owner),
             Down = opendsc_sctp_transport:path_transition(Tcp, Remote, false, #{}),
             wait_for_alarm(sctp_path_down, 100),
-            Manager = whereis(opendsc_alarm),
+            Manager = whereis(necto_alarm),
             Monitor = monitor(process, Manager),
-            exit(whereis(opendsc_alarm_store), kill),
+            exit(whereis(necto_alarm_store), kill),
             receive
                 {'DOWN', Monitor, process, Manager, _} -> ok
             after 2000 -> error(alarm_manager_restart_timeout)
             end,
             _ = supervisor:which_children(Sup),
-            ?assertEqual([], opendsc_alarm:active()),
+            ?assertEqual([], necto_alarm:active()),
             Rebuilt = opendsc_sctp_transport:path_transition(Tcp, Remote, false, Down),
             wait_for_alarm(sctp_path_down, 100),
             _ = logs([]),
-            NewManager = whereis(opendsc_alarm),
-            true = unregister(opendsc_alarm),
+            NewManager = whereis(necto_alarm),
+            true = unregister(necto_alarm),
             {Cleaner, CleanerMonitor} = spawn_monitor(fun() ->
                 opendsc_sctp_transport:clear_all(Rebuilt)
             end),
             try
                 _ = await_log_event(<<"diameter.integration.error">>, 1000),
                 ?assert(is_process_alive(Cleaner)),
-                ?assertMatch([_], opendsc_alarm_store:active())
+                ?assertMatch([_], necto_alarm_store:active())
             after
-                true = register(opendsc_alarm, NewManager)
+                true = register(necto_alarm, NewManager)
             end,
             receive
                 {'DOWN', CleanerMonitor, process, Cleaner, normal} -> ok
@@ -642,7 +642,7 @@ sctp_path_alarm_recovery() ->
             _ = opendsc_sctp_transport:path_transition(Tcp, Remote, false, Rebuilt),
             wait_for_alarm(sctp_path_down, 100),
             _ = logs([]),
-            true = unregister(opendsc_alarm),
+            true = unregister(necto_alarm),
             Up =
                 try
                     ?assertEqual(
@@ -661,7 +661,7 @@ sctp_path_alarm_recovery() ->
                     ),
                     Next
                 after
-                    true = register(opendsc_alarm, NewManager)
+                    true = register(necto_alarm, NewManager)
                 end,
             _ = opendsc_sctp_transport:path_transition(Tcp, Remote, true, Up),
             wait_for_alarm_clear(sctp_path_down, 100),
@@ -2087,7 +2087,7 @@ duplicate_rejection_raises_minor_alarm_until_quiet() ->
         environment_discovery => false,
         environment_disk_discovery => false
     },
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(AlarmConfig, [Peer]),
     try
         Config = #{
             tc_ms => 1000,
@@ -2111,7 +2111,7 @@ duplicate_rejection_raises_minor_alarm_until_quiet() ->
             [Duplicate] = [
                 Alarm
              || #{key := {duplicate_peer_connection, {peer, <<"in">>}}} = Alarm <-
-                    opendsc_alarm:active()
+                    necto_alarm:active()
             ],
             ?assertEqual(minor, maps:get(severity, Duplicate)),
             timer:sleep(150),
@@ -2119,7 +2119,7 @@ duplicate_rejection_raises_minor_alarm_until_quiet() ->
                 discard, opendsc_registry:admit(Other, <<"in.example.net">>, <<"example.net">>)
             ),
             timer:sleep(150),
-            ?assertMatch([_], opendsc_alarm:active()),
+            ?assertMatch([_], necto_alarm:active()),
             wait_for_alarm_clear(duplicate_peer_connection, 100)
         end)
     after
@@ -2159,7 +2159,7 @@ capabilities_rejection_raises_configured_peer_alarm() ->
         environment_discovery => false,
         environment_disk_discovery => false
     },
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(AlarmConfig, [Peer]),
     try
         Config = #{
             tc_ms => 1000,
@@ -2187,7 +2187,7 @@ capabilities_rejection_raises_configured_peer_alarm() ->
                         (#{key := {capabilities_exchange_failed, {peer, <<"in">>}}}) -> true;
                         (_) -> false
                     end,
-                    opendsc_alarm:active()
+                    necto_alarm:active()
                 )
             ),
             ok = opendsc_registry:peer_up(Owner),
@@ -2245,7 +2245,7 @@ late_owner_down_does_not_demote_reconnected_peer() ->
         environment_discovery => false,
         environment_disk_discovery => false
     },
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(Config, [Peer]),
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(Config, [Peer]),
     try
         with_registry_config(Config, [Peer], fun(Old, Tcp, New) ->
             associate(Old, Tcp, connect, Peer, {127, 0, 0, 1}),
@@ -2257,7 +2257,7 @@ late_owner_down_does_not_demote_reconnected_peer() ->
             wait_for_alarm_clear(peer_down, 100),
             wait_for_alarm_clear(realm_unreachable, 100),
             ok = opendsc_registry:service_event({peer_down, Old}),
-            ?assertEqual([], opendsc_alarm:active()),
+            ?assertEqual([], necto_alarm:active()),
             ok = opendsc_registry:service_event({peer_down, New}),
             wait_for_alarm(peer_down, 100),
             wait_for_alarm(realm_unreachable, 100)
@@ -2286,7 +2286,7 @@ peer_and_realm_alarm_on_terminal_lifecycle() ->
         environment_discovery => false,
         environment_disk_discovery => false
     },
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(AlarmConfig, [Peer]),
     try
         Config = #{
             tc_ms => 1000,
@@ -2353,7 +2353,7 @@ peer_and_realm_alarm_recover_with_registry_state() ->
         environment_discovery => false,
         environment_disk_discovery => false
     },
-    {ok, AlarmSup} = opendsc_alarm_sup:start_test_link(AlarmConfig, [Peer]),
+    {ok, AlarmSup} = necto_alarm_sup:start_test_link(AlarmConfig, [Peer]),
     try
         Config = #{
             tc_ms => 1000,
@@ -2380,7 +2380,7 @@ peer_and_realm_alarm_recover_with_registry_state() ->
                     fun(#{severity := Severity}) ->
                         Severity =:= major orelse Severity =:= critical
                     end,
-                    opendsc_alarm:active()
+                    necto_alarm:active()
                 )
             ),
             ok = opendsc_registry:peer_up(Owner),
@@ -2518,7 +2518,7 @@ wait_for_alarm(Type, Attempts) when Attempts > 0 ->
     case
         lists:any(
             fun(#{key := {CurrentType, _}}) -> CurrentType =:= Type end,
-            opendsc_alarm:active()
+            necto_alarm:active()
         )
     of
         true ->
@@ -2534,7 +2534,7 @@ wait_for_alarm_clear(Type, Attempts) when Attempts > 0 ->
     case
         lists:any(
             fun(#{key := {CurrentType, _}}) -> CurrentType =:= Type end,
-            opendsc_alarm:active()
+            necto_alarm:active()
         )
     of
         false ->

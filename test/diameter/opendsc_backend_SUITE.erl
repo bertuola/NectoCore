@@ -646,7 +646,7 @@ backend_health_alarm_raises_at_threshold(_Config) ->
                         (#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
                         (_) -> false
                     end,
-                    opendsc_alarm:active()
+                    necto_alarm:active()
                 )
             )
         end)
@@ -681,7 +681,7 @@ backend_health_uses_configured_threshold(_Config) ->
                         (#{key := {backend_failing, {backend, <<"test-hss">>}}}) -> true;
                         (_) -> false
                     end,
-                    opendsc_alarm:active()
+                    necto_alarm:active()
                 )
             )
         end)
@@ -831,7 +831,7 @@ unavailable_otlp_collector_preserves_backend_answer(_Config) ->
     try
         {ok, {{127, 0, 0, 1}, Port}} = inet:sockname(Listener),
         Endpoint = "https://127.0.0.1:" ++ integer_to_list(Port) ++ "/v1/traces",
-        ok = otel_batch_processor:set_exporter(opendsc_trace_provider, opendsc_trace_exporter, #{
+        ok = otel_batch_processor:set_exporter(opendsc_trace_provider, necto_trace_exporter, #{
             protocol => http_protobuf,
             endpoints => [Endpoint],
             headers => [{"authorization", "synthetic-token"}]

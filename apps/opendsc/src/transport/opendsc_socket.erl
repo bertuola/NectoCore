@@ -56,7 +56,7 @@ observed({ok, Socket}) ->
             {ok, Socket};
         _ ->
             ok = gen_tcp:close(Socket),
-            opendsc_log:emit(
+            necto_core_log:emit(
                 <<"diameter.integration.error">>,
                 #{reason => endpoint_observation_failed}
             ),

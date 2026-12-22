@@ -18,7 +18,7 @@ accepted_configuration_alarms_are_durable() ->
             history_worker_hook => fun(_) -> ok end,
             io_timeout => 1000
         },
-        {ok, Store} = opendsc_alarm_store:start_link(Config),
+        {ok, Store} = necto_alarm_store:start_link(Config),
         try
             Accepted = [
                 {configuration_persistence_failed, persistence_failed},
@@ -31,7 +31,7 @@ accepted_configuration_alarms_are_durable() ->
                         {alarm_event,
                             {set_alarm,
                                 {
-                                    {opendsc_alarm, Type, {node, node()}},
+                                    {necto_alarm, Type, {node, node()}},
                                     #{severity => major, details => #{reason => Reason}}
                                 }}}
                     )
@@ -63,7 +63,7 @@ accepted_configuration_alarms_are_durable() ->
 
 await_history(Store, Attempts) when Attempts > 0 ->
     case
-        opendsc_alarm_store:history_query(
+        necto_alarm_store:history_query(
             #{from => 0, until => 16#7FFFFFFFFFFFFFFF, limit => 10}
         )
     of

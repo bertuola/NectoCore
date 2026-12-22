@@ -53,8 +53,8 @@ malformed_catalogue_inputs(_) ->
         level => all, config => #{owner => self(), tag => catalogue_fuzz_log}
     }),
     try
-        Events = opendsc_log_events:definitions(),
-        Alarms = opendsc_alarm_defs:definitions(),
+        Events = necto_log_events_compat:definitions(),
+        Alarms = necto_alarm_defs_compat:definitions(),
         Generator = proper_types:tuple([
             proper_types:elements([
                 event_result,
@@ -123,7 +123,7 @@ malformed_contribution(alarm_severity, _Value, Events, [Alarm | Rest]) ->
     {Events, [Alarm#{severity := invalid, specific_problem := ?SECRET} | Rest]}.
 
 event_table_unavailable() ->
-    try opendsc_log:event(<<"node.starting">>, #{}) of
+    try necto_core_log:event(<<"node.starting">>, #{}) of
         _ -> false
     catch
         error:_ -> true
@@ -706,7 +706,7 @@ peer_trial({Tag, N}, #{file := File, schema_context := SchemaContext}) ->
     lists:foreach(
         fun(Diagnostic) ->
             Raw = iolist_to_binary(
-                opendsc_json_formatter:format(
+                necto_json_formatter:format(
                     #{level => warning, msg => {report, Diagnostic}, meta => #{}}, #{}
                 )
             ),

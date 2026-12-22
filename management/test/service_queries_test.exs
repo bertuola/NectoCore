@@ -187,7 +187,7 @@ defmodule OpenDSC.Management.ServiceQueriesTest do
     assert reply.status == 503
     assert JSON.decode!(reply.resp_body)["code"] == "audit_unavailable"
     assert_received {:provider, {:audit, _}}
-    stop_supervised!(:opendsc_audit)
+    stop_supervised!(:necto_audit)
     assert request(:get, "/v1/audit", :administrator).status == 503
     refute_received {:provider, {:audit, _}}
   end

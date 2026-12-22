@@ -62,7 +62,7 @@ init_for_platform(Platform, {Bootstrap, Store}) ->
                     [
                         #{
                             id => alarm,
-                            start => {opendsc_alarm_sup, start_link, []},
+                            start => {necto_alarm_sup, start_link, []},
                             type => supervisor
                         },
                         #{id => backend_health, start => {opendsc_backend_health, start_link, []}},

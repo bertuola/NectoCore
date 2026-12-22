@@ -29,10 +29,10 @@ defmodule OpenDSC.Management.TestServices do
       do: {:ok, %{user_id: "operator", token_id: "operator-token", role: :operator}}
 
     def authenticate(_), do: {:error, :authentication_failed}
-    def emit_event(name, fields), do: :opendsc_log.emit(name, fields)
+    def emit_event(name, fields), do: :necto_core_log.emit(name, fields)
 
     def execute_audit(context, effect, timeout),
-      do: :opendsc_audit.execute(context, effect, timeout)
+      do: :necto_audit.execute(context, effect, timeout)
 
     def status, do: reply(:status)
     def metrics_snapshot, do: reply(:metrics_snapshot)
@@ -135,10 +135,10 @@ defmodule OpenDSC.Management.TestServices do
     )
 
     start_supervised!(%{
-      id: :opendsc_audit,
+      id: :necto_audit,
       restart: :temporary,
       start:
-        {:opendsc_audit, :start_link,
+        {:necto_audit, :start_link,
          [
            %{
              write: fn name, fields, _ ->

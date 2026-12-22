@@ -16,17 +16,17 @@ lock_file() ->
     ok = file:change_mode(Dir, 8#700),
     History = filename:join(Dir, "history"),
     try
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, code:root_dir()),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, code:root_dir()),
         {ok, #file_info{type = regular, mode = Mode, inode = Inode}} = file:read_link_info(Lock),
         ?assertEqual(8#600, Mode band 8#7777),
-        ?assertEqual({ok, Lock}, opendsc_alarm_disk_lock:prepare(History, code:root_dir())),
+        ?assertEqual({ok, Lock}, necto_alarm_disk_lock:prepare(History, code:root_dir())),
         {ok, #file_info{inode = Inode}} = file:read_link_info(Lock),
         ok = file:change_mode(Lock, 8#644),
-        ?assertMatch({error, _}, opendsc_alarm_disk_lock:prepare(History, code:root_dir())),
+        ?assertMatch({error, _}, necto_alarm_disk_lock:prepare(History, code:root_dir())),
         ok = file:change_mode(Lock, 8#600),
         ok = file:delete(Lock),
         ok = file:make_symlink(History, Lock),
-        ?assertMatch({error, _}, opendsc_alarm_disk_lock:prepare(History, code:root_dir())),
+        ?assertMatch({error, _}, necto_alarm_disk_lock:prepare(History, code:root_dir())),
         ok = file:delete(Lock)
     after
         ok = file:del_dir(Dir)

@@ -11,8 +11,8 @@
         opendsc_backend_store,
         opendsc_registry,
         opendsc_service,
-        opendsc_audit_sup,
-        opendsc_audit,
+        necto_audit_sup,
+        necto_audit,
         opendsc_capture
     ]},
     {mod, {opendsc_assembly_app, []}},
@@ -21,6 +21,7 @@
         kernel,
         stdlib,
         necto_core,
+        necto_log,
         crypto,
         public_key,
         ssl,
@@ -34,8 +35,8 @@
     ]},
     {env, [
         {owner, platform},
-        {event_providers, [opendsc_log_events]},
-        {alarm_providers, [opendsc_alarm_defs]},
+        {event_providers, [necto_log_events_compat]},
+        {alarm_providers, [necto_alarm_defs_compat]},
         {backup_items, [opendsc_pseudonym_backup]}
     ]},
     {modules, []}

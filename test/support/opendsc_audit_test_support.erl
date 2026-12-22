@@ -25,18 +25,18 @@ start_owner() ->
     Child = #{
         id => audit,
         start =>
-            {opendsc_audit, start_link, [
+            {necto_audit, start_link, [
                 #{
                     write => fun(_, _, _) -> ok end,
                     recover => fun(_) -> {ok, []} end,
-                    sequence => opendsc_audit:sequence_test()
+                    sequence => necto_audit:sequence_test()
                 }
             ]},
         restart => temporary,
         type => worker,
-        modules => [opendsc_audit]
+        modules => [necto_audit]
     },
-    {ok, _} = supervisor:start_child(opendsc_audit_sup, Child),
+    {ok, _} = supervisor:start_child(necto_audit_sup, Child),
     ok.
 
 apply(Version, Document) ->

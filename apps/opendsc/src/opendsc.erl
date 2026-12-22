@@ -46,9 +46,11 @@ start() ->
         {ok, _} ->
             await_dispatch_ready(erlang:monotonic_time(millisecond) + 30000);
         {error, Reason} ->
-            case opendsc_log:registered() of
+            case necto_core_log:registered() of
                 true ->
-                    opendsc_log:emit(<<"diameter.integration.error">>, #{reason => startup_failed});
+                    necto_core_log:emit(<<"diameter.integration.error">>, #{
+                        reason => startup_failed
+                    });
                 false ->
                     ok
             end,
@@ -83,7 +85,7 @@ wait_for_dispatch(Deadline) ->
             timer:sleep(min(10, Remaining)),
             await_dispatch_ready(Deadline);
         _ ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
                 reason => startup_confirmation_failed
             }),
             {error, startup_confirmation_timeout}
@@ -107,7 +109,9 @@ stop_application() ->
         {error, {not_started, opendsc}} ->
             ok;
         {error, _} = Error ->
-            opendsc_log:emit(<<"diameter.integration.error">>, #{reason => application_stop_failed}),
+            necto_core_log:emit(<<"diameter.integration.error">>, #{
+                reason => application_stop_failed
+            }),
             Error;
         ok ->
             ok
@@ -246,13 +250,13 @@ metrics_peer_snapshot(Version, ConfiguredPeers, ApplicationModules) ->
     end.
 
 metrics_alarm_snapshot(Version, ConfiguredPeers, ApplicationModules, PeerStates) ->
-    case opendsc_alarm:active() of
+    case necto_alarm:active() of
         Alarms when is_list(Alarms) ->
             case metrics_alarm_counts(Alarms) of
                 {ok, AlarmCounts} ->
                     case
                         {
-                            opendsc_metrics:command_names(ApplicationModules),
+                            necto_metrics:command_names(ApplicationModules),
                             opendsc_config:snapshot()
                         }
                     of
@@ -360,7 +364,7 @@ peer_application_alias(Id) when is_integer(Id), Id >= 0, Id =< 16#FFFFFFFF ->
 
 -doc """
 Read the dedicated persistent audit journal with bounded `limit`, opaque
-`cursor` and `timeout` options documented by `opendsc_audit:history/1`.
+`cursor` and `timeout` options documented by `necto_audit:history/1`.
 Unavailable, unreadable, corrupt or unsynchronized stores fail explicitly.
 This trusted local API does not authenticate tokens; REST/CLI callers require
 administrator authorization and synchronized auditing of the history read.
@@ -368,7 +372,7 @@ Introduced in 0.1.0. F15 addition.
 """.
 -spec audit_history(term()) -> {ok, map()} | {error, atom()}.
 audit_history(Options) ->
-    opendsc_audit:history(Options).
+    necto_audit:history(Options).
 
 -doc """
 Originate a synchronous request through the selected hosted identity's
@@ -485,7 +489,7 @@ service_request(
                         Service, LocalIdentity, Application, Dictionary, Packet, Timeout
                     ),
                     emit_outbound_answer_metrics(Result, MetricDimensions, RequestStarted),
-                    opendsc_log:emit(<<"backend.request.sent">>, #{
+                    necto_core_log:emit(<<"backend.request.sent">>, #{
                         backend_id => maps:get(id, Backend),
                         application_id => ApplicationId,
                         command_code => Code,
@@ -505,7 +509,7 @@ outbound_metric_dimensions(Application, Command) ->
             routing := #{application_modules := Modules},
             operational := #{peers := Peers}
         }} ->
-            opendsc_metrics:normalize_dimensions(
+            necto_metrics:normalize_dimensions(
                 #{
                     peer_id => <<"unknown">>,
                     application => Application,
@@ -521,7 +525,7 @@ outbound_metric_dimensions(Application, Command) ->
                 }
             );
         _ ->
-            opendsc_metrics:normalize_dimensions(#{}, #{
+            necto_metrics:normalize_dimensions(#{}, #{
                 peer_ids => [],
                 applications => [],
                 commands => []
@@ -531,7 +535,7 @@ outbound_metric_dimensions(Application, Command) ->
 emit_outbound_answer_metrics({ok, [_Command | Avps]}, Dimensions, Started) when
     is_map(Avps)
 ->
-    ResultClass = opendsc_metrics:result_code_class(maps:get('Result-Code', Avps, undefined)),
+    ResultClass = necto_metrics:result_code_class(maps:get('Result-Code', Avps, undefined)),
     Tags = Dimensions#{result_code_class => ResultClass},
     telemetry:execute([opendsc, diameter, answer], #{count => 1}, Tags),
     Duration = max(0, erlang:monotonic_time(microsecond) - Started) / 1000000,

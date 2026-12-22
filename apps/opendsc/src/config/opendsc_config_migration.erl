@@ -64,7 +64,7 @@ prepare_audited(Token, Options, Audit) ->
     try
         ensure(
             lists:all(fun(Name) -> whereis(Name) =:= undefined end, [
-                opendsc_config, opendsc_service, opendsc_audit, opendsc_audit_sup
+                opendsc_config, opendsc_service, necto_audit, necto_audit_sup
             ]) andalso persistent_term:get({opendsc, config}, undefined) =:= undefined,
             node_running
         ),
@@ -96,9 +96,9 @@ stop_authority(Pid) ->
     end.
 
 with_audit(native, #{release_root := Release}, Command) ->
-    {ok, Sup} = need_start(opendsc_audit_sup:start_link()),
+    {ok, Sup} = need_start(necto_audit_sup:start_link()),
     try
-        case opendsc_audit_sup:activate_maintenance(Release) of
+        case necto_audit_sup:activate_maintenance(Release) of
             {ok, _} -> Command();
             {error, _} -> {error, audit_unavailable}
         end
@@ -122,7 +122,7 @@ with_test_audit({test, Write}, #{config_state_dir := State, release_root := Rele
             end
         }
     },
-    case opendsc_audit:start_link(Adapter) of
+    case necto_audit:start_link(Adapter) of
         {ok, Pid} ->
             try
                 Command()
@@ -234,7 +234,7 @@ prepare_valid(Options) ->
     ensure(filename:pathtype(Output) =:= absolute, invalid_output),
     ensure(file:read_link_info(Output) =:= {error, enoent}, output_exists),
     ensure(not path_under(Output, maps:get(config_state_dir, Options)), invalid_output),
-    need_ok(opendsc_alarm_history_path:validate(Output, Release)),
+    need_ok(necto_alarm_history_path:validate(Output, Release)),
     Primary = filename:join(Output, "diameter.json"),
     State = filename:join(Output, "state"),
     Bootstrap = filename:join(Output, "sys.config"),

@@ -4,17 +4,17 @@
 gnu_timeout_version_validation_test() ->
     ?assertEqual(
         ok,
-        opendsc_alarm_disk_command:validate_timeout_version(
+        necto_alarm_disk_command:validate_timeout_version(
             <<"timeout (GNU coreutils) 9.4\nCopyright\n">>
         )
     ),
     ?assertEqual(
         {error, unsupported_timeout},
-        opendsc_alarm_disk_command:validate_timeout_version(<<"BusyBox timeout\n">>)
+        necto_alarm_disk_command:validate_timeout_version(<<"BusyBox timeout\n">>)
     ),
     ?assertEqual(
         {error, unsupported_timeout},
-        opendsc_alarm_disk_command:validate_timeout_version(<<"timeout (GNU coreutils) fake\n">>)
+        necto_alarm_disk_command:validate_timeout_version(<<"timeout (GNU coreutils) fake\n">>)
     ).
 
 gnu_prefixed_timeout_is_preferred_test() ->
@@ -33,7 +33,7 @@ gnu_prefixed_timeout_is_preferred_test() ->
     try
         ?assertEqual(
             {ok, <<"ok">>},
-            opendsc_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
+            necto_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
         )
     after
         true = os:putenv("PATH", OldPath),
@@ -50,11 +50,11 @@ unsupported_platform_test_() ->
             fun() ->
                 ?assertEqual(
                     {error, unsupported_platform},
-                    opendsc_alarm_disk_command:sample(1000, {"history", "release"})
+                    necto_alarm_disk_command:sample(1000, {"history", "release"})
                 ),
                 ?assertEqual(
                     {error, unsupported_platform},
-                    opendsc_alarm_disk_command:check_runtime({"history", "release"})
+                    necto_alarm_disk_command:check_runtime({"history", "release"})
                 )
             end
     end.
@@ -81,11 +81,11 @@ linux_command_supervision_test_() ->
 command_supervision() ->
     ?assertEqual(
         {ok, <<"ok">>},
-        opendsc_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
+        necto_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
     ),
     Parent = self(),
     {Caller, Monitor} = spawn_monitor(fun() ->
-        opendsc_alarm_disk_command:run(
+        necto_alarm_disk_command:run(
             "/bin/sh", ["-c", "trap '' TERM; while :; do :; done"], 2000, Parent
         )
     end),
@@ -104,7 +104,7 @@ command_supervision() ->
         fun(_) ->
             ?assertEqual(
                 {error, command_busy},
-                opendsc_alarm_disk_command:run("/bin/sh", ["-c", "exit 0"], 300, undefined)
+                necto_alarm_disk_command:run("/bin/sh", ["-c", "exit 0"], 300, undefined)
             )
         end,
         lists:seq(1, 10)
@@ -114,15 +114,15 @@ command_supervision() ->
     ?assertNot(alive(Child)),
     ?assertEqual(
         {ok, <<"ok">>},
-        opendsc_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
+        necto_alarm_disk_command:run("/bin/sh", ["-c", "printf ok"], 1000, undefined)
     ),
     ?assertEqual(
         {error, command_failed},
-        opendsc_alarm_disk_command:run("/bin/sh", ["-c", "exit 17"], 1000, undefined)
+        necto_alarm_disk_command:run("/bin/sh", ["-c", "exit 17"], 1000, undefined)
     ),
     ?assertEqual(
         {error, output_too_large},
-        opendsc_alarm_disk_command:run(
+        necto_alarm_disk_command:run(
             "/usr/bin/head", ["-c", "1048577", "/dev/zero"], 2000, undefined
         )
     ).
@@ -164,13 +164,13 @@ lock_survives_guard_death() ->
     ok = file:make_dir(Root),
     ok = file:change_mode(Root, 8#700),
     History = filename:join(Root, "history"),
-    {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, code:root_dir()),
+    {ok, Lock} = necto_alarm_disk_lock:prepare(History, code:root_dir()),
     Parent = self(),
     try
         _Caller = spawn(fun() ->
             Parent !
                 {guard_result,
-                    opendsc_alarm_disk_command:run_locked(
+                    necto_alarm_disk_command:run_locked(
                         Lock, "/bin/sleep", ["2"], 4000, Parent
                     )}
         end),
@@ -197,7 +197,7 @@ lock_survives_guard_death() ->
             fun(_) ->
                 ?assertEqual(
                     {error, command_busy},
-                    opendsc_alarm_disk_command:run_locked(
+                    necto_alarm_disk_command:run_locked(
                         Lock, "/bin/true", [], 1000, undefined
                     )
                 )
@@ -207,7 +207,7 @@ lock_survives_guard_death() ->
         await_process_exit(Child, 500),
         ?assertEqual(
             {ok, <<>>},
-            opendsc_alarm_disk_command:run_locked(Lock, "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_locked(Lock, "/bin/true", [], 1000, undefined)
         )
     after
         timer:sleep(2200),
@@ -228,12 +228,13 @@ await_process_exit(Pid, N) ->
 
 lock_survives_vm_exit() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),
+        BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
+        LogEbin = code:lib_dir(necto_log) ++ "/ebin",
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
-            "spawn(fun()->opendsc_alarm_disk_command:run_wrapped("
+            "spawn(fun()->necto_alarm_disk_command:run_wrapped("
             "Lock,\"/bin/sleep\",[\"3\"],5000,Parent) end), "
             "P=receive {disk_command_started,X}->X after 2000->error(no_command) end, "
             "Wait=fun F(0)->error(no_child); F(N)->"
@@ -247,7 +248,7 @@ lock_survives_vm_exit() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-eval", Eval]},
+                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-pa", LogEbin, "-eval", Eval]},
                 {env, [{"F5_TEST_LOCK", Lock}]},
                 binary,
                 exit_status
@@ -261,7 +262,7 @@ lock_survives_vm_exit() ->
                 fun(_) ->
                     ?assertEqual(
                         {error, command_busy},
-                        opendsc_alarm_disk_command:run_wrapped(
+                        necto_alarm_disk_command:run_wrapped(
                             Lock, "/bin/true", [], 1000, undefined
                         )
                     )
@@ -271,7 +272,7 @@ lock_survives_vm_exit() ->
             await_process_exit(Child, 500),
             ?assertEqual(
                 {ok, <<>>},
-                opendsc_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
+                necto_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
             )
         after
             await_process_exit(Child, 500)
@@ -280,12 +281,12 @@ lock_survives_vm_exit() ->
 
 lock_survives_timeout_and_guard_death() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Parent = self(),
         spawn(fun() ->
             Parent !
                 {guard_result,
-                    opendsc_alarm_disk_command:run_wrapped(
+                    necto_alarm_disk_command:run_wrapped(
                         Lock, "/bin/sleep", ["3"], 5000, Parent
                     )}
         end),
@@ -321,7 +322,7 @@ lock_survives_timeout_and_guard_death() ->
             end,
             ?assertEqual(
                 {error, command_busy},
-                opendsc_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
+                necto_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
             ),
             await_process_exit(Child, 500)
         after
@@ -344,13 +345,13 @@ flock_dependency_failures() ->
     try
         ?assertEqual(
             {error, flock_unavailable},
-            opendsc_alarm_disk_command:run_locked("/unused", "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_locked("/unused", "/bin/true", [], 1000, undefined)
         ),
         ok = file:write_file(Flock, <<"#!/bin/sh\nprintf 'not util-linux\\n'\n">>),
         ok = file:change_mode(Flock, 8#700),
         ?assertEqual(
             {error, unsupported_flock},
-            opendsc_alarm_disk_command:run_locked("/unused", "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_locked("/unused", "/bin/true", [], 1000, undefined)
         )
     after
         true = os:putenv("PATH", OldPath),
@@ -376,13 +377,13 @@ head_dependency_failures() ->
     try
         ?assertEqual(
             {error, head_unavailable},
-            opendsc_alarm_disk_command:run_wrapped("/unused", "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_wrapped("/unused", "/bin/true", [], 1000, undefined)
         ),
         ok = file:write_file(Head, <<"#!/bin/sh\nprintf 'not GNU head\\n'\n">>),
         ok = file:change_mode(Head, 8#700),
         ?assertEqual(
             {error, unsupported_head},
-            opendsc_alarm_disk_command:run_wrapped("/unused", "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_wrapped("/unused", "/bin/true", [], 1000, undefined)
         )
     after
         true = os:putenv("PATH", OldPath),
@@ -400,22 +401,22 @@ gnu_timeout() ->
 
 bounded_wrapper() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         ?assertEqual(
             {ok, <<"ok">>},
-            opendsc_alarm_disk_command:run_wrapped(
+            necto_alarm_disk_command:run_wrapped(
                 Lock, "/bin/sh", ["-c", "printf ok"], 2000, undefined
             )
         ),
         ?assertEqual(
             {error, command_failed},
-            opendsc_alarm_disk_command:run_wrapped(
+            necto_alarm_disk_command:run_wrapped(
                 Lock, "/bin/sh", ["-c", "printf partial; exit 17"], 2000, undefined
             )
         ),
         ?assertEqual(
             {error, output_too_large},
-            opendsc_alarm_disk_command:run_wrapped(
+            necto_alarm_disk_command:run_wrapped(
                 Lock, "/usr/bin/head", ["-c", "8388608", "/dev/zero"], 3000, undefined
             )
         )
@@ -423,12 +424,12 @@ bounded_wrapper() ->
 
 wrapped_process_group_cleanup() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Parent = self(),
         spawn(fun() ->
             Parent !
                 {wrapped_result,
-                    opendsc_alarm_disk_command:run_wrapped(
+                    necto_alarm_disk_command:run_wrapped(
                         Lock,
                         "/bin/sh",
                         ["-c", "trap '' TERM; exec /bin/sleep 20"],
@@ -452,7 +453,7 @@ wrapped_process_group_cleanup() ->
         lists:foreach(fun(Pid) -> await_process_exit(Pid, 500) end, Processes),
         ?assertEqual(
             {ok, <<>>},
-            opendsc_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
+            necto_alarm_disk_command:run_wrapped(Lock, "/bin/true", [], 1000, undefined)
         )
     end).
 
@@ -492,12 +493,12 @@ comm(Pid) ->
 
 wrapped_mailbox_bound() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Parent = self(),
         spawn(fun() ->
             Parent !
                 {wrapped_result,
-                    opendsc_alarm_disk_command:run_wrapped(
+                    necto_alarm_disk_command:run_wrapped(
                         Lock,
                         "/bin/sh",
                         ["-c", "sleep 0.2; exec /usr/bin/head -c 8388608 /dev/zero"],
@@ -529,22 +530,22 @@ wrapped_mailbox_bound() ->
 -ifdef(F5_TRANSIENT_SAMPLER_TESTS).
 managed_service() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         ?assertEqual(
             {ok, <<"ok">>},
-            opendsc_alarm_disk_command:run_managed(
+            necto_alarm_disk_command:run_managed(
                 Lock, "/bin/sh", ["-c", "printf ok"], 4000, undefined
             )
         ),
         ?assertEqual(
             {error, command_failed},
-            opendsc_alarm_disk_command:run_managed(
+            necto_alarm_disk_command:run_managed(
                 Lock, "/bin/sh", ["-c", "printf partial; exit 17"], 4000, undefined
             )
         ),
         ?assertEqual(
             {error, output_too_large},
-            opendsc_alarm_disk_command:run_managed(
+            necto_alarm_disk_command:run_managed(
                 Lock, "/usr/bin/head", ["-c", "8388608", "/dev/zero"], 4000, undefined
             )
         )
@@ -552,12 +553,12 @@ managed_service() ->
 
 managed_service_main_death() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Parent = self(),
         spawn(fun() ->
             Parent !
                 {managed_result,
-                    opendsc_alarm_disk_command:run_managed(
+                    necto_alarm_disk_command:run_managed(
                         Lock, "/bin/sleep", ["20"], 5000, Parent
                     )}
         end),
@@ -584,19 +585,19 @@ managed_service_main_death() ->
         lists:foreach(fun(Pid) -> await_process_exit(Pid, 500) end, Processes),
         ?assertEqual(
             {ok, <<>>},
-            opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+            necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
         )
     end).
 
 managed_client_supervisor_death() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Parent = self(),
         flush_command_started(),
         spawn(fun() ->
             Parent !
                 {managed_result,
-                    opendsc_alarm_disk_command:run_managed(
+                    necto_alarm_disk_command:run_managed(
                         Lock, "/bin/sleep", ["20"], 3000, Parent
                     )}
         end),
@@ -624,7 +625,7 @@ managed_client_supervisor_death() ->
             end,
             ?assertEqual(
                 {error, command_busy},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 500, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 500, undefined)
             ),
             receive
                 {managed_result, {error, command_timeout}} -> ok
@@ -635,7 +636,7 @@ managed_client_supervisor_death() ->
             await_idle(600),
             ?assertEqual(
                 {ok, <<>>},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
             )
         after
             lists:foreach(fun(Pid) -> await_process_exit(Pid, 600) end, Processes),
@@ -645,11 +646,11 @@ managed_client_supervisor_death() ->
 
 managed_caller_and_guard_death() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         flush_command_started(),
         Parent = self(),
         {Caller, CallerRef} = spawn_monitor(fun() ->
-            opendsc_alarm_disk_command:run_managed(Lock, "/bin/sleep", ["20"], 3000, Parent)
+            necto_alarm_disk_command:run_managed(Lock, "/bin/sleep", ["20"], 3000, Parent)
         end),
         Unit =
             receive
@@ -678,14 +679,14 @@ managed_caller_and_guard_death() ->
             end,
             ?assertEqual(
                 {error, systemd_service_failed},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 2000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 2000, undefined)
             ),
             lists:foreach(fun(Pid) -> await_process_exit(Pid, 600) end, Processes),
             await_process_exit(Client, 600),
             await_process_exit(ClientSupervisor, 600),
             ?assertEqual(
                 {ok, <<>>},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
             )
         after
             lists:foreach(fun(Pid) -> await_process_exit(Pid, 600) end, Processes)
@@ -741,12 +742,13 @@ await_service_tree(Unit, N) ->
 
 managed_vm_exit() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),
+        BeamDir = code:lib_dir(opendsc) ++ "/ebin", CoreEbin = code:lib_dir(necto_core) ++ "/ebin",
+        LogEbin = code:lib_dir(necto_log) ++ "/ebin",
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
-            "spawn(fun()->opendsc_alarm_disk_command:run_managed("
+            "spawn(fun()->necto_alarm_disk_command:run_managed("
             "Lock,\"/bin/sleep\",[\"20\"],5000,Parent) end), "
             "U=receive {disk_service_started,X}->X after 3000->error(no_service) end, "
             "io:format(\"~s~n\",[U]), io:get_line(\"\"), "
@@ -754,7 +756,7 @@ managed_vm_exit() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-eval", Eval]},
+                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-pa", LogEbin, "-eval", Eval]},
                 {env, [{"F5_TEST_LOCK", Lock}]},
                 binary,
                 exit_status
@@ -767,12 +769,12 @@ managed_vm_exit() ->
             ?assertEqual(<<>>, collect_vm_output(Port, <<>>)),
             ?assertEqual(
                 {error, systemd_service_failed},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
             ),
             lists:foreach(fun(Pid) -> await_process_exit(Pid, 700) end, Processes),
             ?assertEqual(
                 {ok, <<>>},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
             )
         after
             lists:foreach(fun(Pid) -> await_process_exit(Pid, 700) end, Processes)
@@ -781,14 +783,14 @@ managed_vm_exit() ->
 
 unavailable_user_manager() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Marker = filename:join(filename:dirname(History), "unexpected-sample"),
         Previous = os:getenv("DBUS_SESSION_BUS_ADDRESS"),
         true = os:putenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/opendsc-test-bus"),
         try
             ?assertEqual(
                 {error, systemd_service_failed},
-                opendsc_alarm_disk_command:run_managed(
+                necto_alarm_disk_command:run_managed(
                     Lock, "/usr/bin/touch", [Marker], 3000, undefined
                 )
             ),
@@ -803,7 +805,7 @@ unavailable_user_manager() ->
 
 unresponsive_submission_client() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Bin = filename:join(Root, "bin"),
         ok = file:make_dir(Bin),
@@ -824,7 +826,7 @@ unresponsive_submission_client() ->
             spawn(fun() ->
                 Parent !
                     {submission_result,
-                        opendsc_alarm_disk_command:run_managed(
+                        necto_alarm_disk_command:run_managed(
                             Lock, "/bin/true", [], 1000, Parent
                         )}
             end),
@@ -841,7 +843,7 @@ unresponsive_submission_client() ->
             ?assert(alive(Client)),
             ?assertEqual(
                 {error, command_busy},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 500, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 500, undefined)
             ),
             await_idle(600),
             ?assertNot(alive(Client)),
@@ -849,7 +851,7 @@ unresponsive_submission_client() ->
             true = os:putenv("PATH", OldPath),
             ?assertEqual(
                 {ok, <<>>},
-                opendsc_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
+                necto_alarm_disk_command:run_managed(Lock, "/bin/true", [], 3000, undefined)
             )
         after
             true = os:putenv("PATH", OldPath),
@@ -864,7 +866,7 @@ unresponsive_submission_client() ->
 
 submission_supervisor_dies_before_service() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Bin = filename:join(Root, "bin"),
         ok = file:make_dir(Bin),
@@ -884,7 +886,7 @@ submission_supervisor_dies_before_service() ->
         spawn(fun() ->
             Parent !
                 {submission_result,
-                    opendsc_alarm_disk_command:run_managed(
+                    necto_alarm_disk_command:run_managed(
                         Lock, "/bin/true", [], 1000, Parent
                     )}
         end),
@@ -935,7 +937,7 @@ submission_supervisor_dies_before_service() ->
 
 false_service_cgroup() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
-        {ok, Lock} = opendsc_alarm_disk_lock:prepare(History, Release),
+        {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Root = filename:dirname(History),
         Bin = filename:join(Root, "bin"),
         ok = file:make_dir(Bin),
@@ -957,7 +959,7 @@ false_service_cgroup() ->
         try
             ?assertEqual(
                 {error, systemd_service_failed},
-                opendsc_alarm_disk_command:run_managed(
+                necto_alarm_disk_command:run_managed(
                     Lock, "/usr/bin/touch", [Marker], 3000, undefined
                 )
             ),
@@ -1016,7 +1018,7 @@ supervisor_death() ->
     Parent = self(),
     try
         _Caller = spawn(fun() ->
-            Parent ! {result, opendsc_alarm_disk_command:run("/bin/df", [], 400, Parent)}
+            Parent ! {result, necto_alarm_disk_command:run("/bin/df", [], 400, Parent)}
         end),
         Supervisor =
             receive
@@ -1032,7 +1034,7 @@ supervisor_death() ->
         ?assert(alive(Child)),
         ?assertEqual(
             {error, command_busy},
-            opendsc_alarm_disk_command:run("/bin/df", [], 300, undefined)
+            necto_alarm_disk_command:run("/bin/df", [], 300, undefined)
         ),
         await_idle(400),
         ?assertNot(alive(Child))

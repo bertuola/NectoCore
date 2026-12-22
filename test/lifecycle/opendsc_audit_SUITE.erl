@@ -16,7 +16,7 @@ all() ->
     ].
 
 dormant_supervision(_) ->
-    {ok, Sup} = opendsc_audit_sup:start_link_test(),
+    {ok, Sup} = necto_audit_sup:start_link_test(),
     try
         [] = supervisor:which_children(Sup)
     after
@@ -31,16 +31,16 @@ owner_restart_recovers_without_replay(_) ->
         ok
     end,
     Recover = fun(_) -> {ok, [Record || {_, Record} <- ets:tab2list(Store)]} end,
-    {ok, Sup} = opendsc_audit_sup:start_link_test(),
+    {ok, Sup} = necto_audit_sup:start_link_test(),
     try
-        {ok, First} = opendsc_audit_sup:activate_test(Sup, Write, Recover),
+        {ok, First} = necto_audit_sup:activate_test(Sup, Write, Recover),
         Context = #{
             actor_id => <<"lifecycle-administrator">>,
             actor_role => administrator,
             operation => <<"addPeer">>,
             version => 1
         },
-        {error, #{reason := uncertain, operation_id := Id}} = opendsc_audit:execute_test(
+        {error, #{reason := uncertain, operation_id := Id}} = necto_audit:execute_test(
             First,
             Context,
             fun() ->
@@ -56,7 +56,7 @@ owner_restart_recovers_without_replay(_) ->
         after 1000 -> ct:fail(owner_did_not_stop)
         end,
         Second = await_restarted(Sup, First, erlang:monotonic_time(millisecond) + 1000),
-        [#{operation_id := Id, result := uncertain}] = opendsc_audit:pending_test(Second),
+        [#{operation_id := Id, result := uncertain}] = necto_audit:pending_test(Second),
         1 = atomics:get(Count, 1),
         2 = ets:info(Store, size)
     after
@@ -175,7 +175,7 @@ keep_last_output(Output, Data) ->
 
 await_restarted(Sup, First, Deadline) ->
     case supervisor:which_children(Sup) of
-        [{audit, Pid, worker, [opendsc_audit]}] when is_pid(Pid), Pid =/= First ->
+        [{audit, Pid, worker, [necto_audit]}] when is_pid(Pid), Pid =/= First ->
             Pid;
         _ ->
             case Deadline > erlang:monotonic_time(millisecond) of

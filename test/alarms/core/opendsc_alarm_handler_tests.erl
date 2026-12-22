@@ -32,7 +32,7 @@ swap_and_forward_test() ->
         ok = gen_event:add_handler(Events, alarm_handler, []),
         ok = gen_event:sync_notify(Events, {set_alarm, {existing_alarm, existing_description}}),
         ok = gen_event:swap_handler(
-            Events, {alarm_handler, swap}, {opendsc_alarm_handler, self()}
+            Events, {alarm_handler, swap}, {necto_alarm_handler, self()}
         ),
         ?assertEqual(
             {initial_alarms, [{existing_alarm, existing_description}]},
@@ -53,17 +53,17 @@ mirror_snapshot_reconciles_intervening_events_test() ->
         ok = gen_event:sync_notify(Events, {set_alarm, {old, old_description}}),
         ok = gen_event:sync_notify(Events, {set_alarm, {stable, stable_description}}),
         ok = gen_event:sync_notify(Events, {set_alarm, {updated, previous}}),
-        ok = gen_event:add_handler(Events, opendsc_alarm_handler, {mirror, self()}),
+        ok = gen_event:add_handler(Events, necto_alarm_handler, {mirror, self()}),
         Snapshot = gen_event:call(Events, alarm_handler, get_alarms),
         ok = gen_event:sync_notify(Events, {clear_alarm, old}),
         ok = gen_event:sync_notify(Events, {set_alarm, {new, new_description}}),
         ok = gen_event:sync_notify(Events, {set_alarm, {updated, latest}}),
-        ok = gen_event:call(Events, opendsc_alarm_handler, {initial_alarms, Snapshot}),
+        ok = gen_event:call(Events, necto_alarm_handler, {initial_alarms, Snapshot}),
         ?assertEqual({clear_alarm, old}, receive_forwarded()),
         ?assertEqual({set_alarm, {new, new_description}}, receive_forwarded()),
         ?assertEqual({set_alarm, {updated, latest}}, receive_forwarded()),
         ?assertEqual({initial_alarms, [{stable, stable_description}]}, receive_forwarded()),
-        ok = gen_event:delete_handler(Events, opendsc_alarm_handler, []),
+        ok = gen_event:delete_handler(Events, necto_alarm_handler, []),
         ?assertEqual(
             [
                 {updated, latest},
@@ -80,7 +80,7 @@ mirror_snapshot_reconciles_intervening_events_test() ->
 mirror_native_events_identify_event_manager_test() ->
     {ok, Events} = gen_event:start_link(),
     try
-        ok = gen_event:add_handler(Events, opendsc_alarm_handler, {mirror, self()}),
+        ok = gen_event:add_handler(Events, necto_alarm_handler, {mirror, self()}),
         Event = {set_alarm, {system_memory_high_watermark, []}},
         ok = gen_event:sync_notify(Events, Event),
         receive
@@ -88,7 +88,7 @@ mirror_native_events_identify_event_manager_test() ->
         after 1000 ->
             error(missing_event_manager_identity)
         end,
-        ok = gen_event:call(Events, opendsc_alarm_handler, {initial_alarms, []}),
+        ok = gen_event:call(Events, necto_alarm_handler, {initial_alarms, []}),
         receive
             {'$gen_cast', {alarm_event, Events, {initial_alarms, []}}} -> ok
         after 1000 ->
@@ -100,26 +100,26 @@ mirror_native_events_identify_event_manager_test() ->
 
 stale_event_manager_observations_are_ignored_test() ->
     {ok, _} = application:ensure_all_started(sasl),
-    {ok, Store} = opendsc_alarm_store:start_link(#{
+    {ok, Store} = necto_alarm_store:start_link(#{
         alarm_history_limit => 10, alarm_peers => [<<"peer-1">>], alarm_realms => []
     }),
     try
-        Id = {opendsc_alarm, peer_down, {peer, <<"peer-1">>}},
+        Id = {necto_alarm, peer_down, {peer, <<"peer-1">>}},
         Event = {set_alarm, {Id, #{severity => major, details => #{}}}},
         gen_server:cast(Store, {alarm_event, self(), Event}),
         gen_server:cast(Store, {alarm_event, self(), {initial_alarms, [element(2, Event)]}}),
-        ?assertEqual([], opendsc_alarm_store:active()),
-        ?assertEqual([], opendsc_alarm_store:history(10))
+        ?assertEqual([], necto_alarm_store:active()),
+        ?assertEqual([], necto_alarm_store:history(10))
     after
         gen_server:stop(Store)
     end.
 
 transferred_repeated_sets_keep_latest_value_test() ->
     {ok, Events} = gen_event:start_link(),
-    {ok, Store} = opendsc_alarm_store:start_link(#{
+    {ok, Store} = necto_alarm_store:start_link(#{
         alarm_history_limit => 10, alarm_peers => [<<"peer-1">>], alarm_realms => []
     }),
-    Id = {opendsc_alarm, peer_down, {peer, <<"peer-1">>}},
+    Id = {necto_alarm, peer_down, {peer, <<"peer-1">>}},
     try
         ok = gen_event:add_handler(Events, alarm_handler, []),
         ok = gen_event:sync_notify(
@@ -129,12 +129,12 @@ transferred_repeated_sets_keep_latest_value_test() ->
             Events, {set_alarm, {Id, #{severity => critical, details => #{}}}}
         ),
         ok = gen_event:swap_handler(
-            Events, {alarm_handler, swap}, {opendsc_alarm_handler, Store}
+            Events, {alarm_handler, swap}, {necto_alarm_handler, Store}
         ),
         wait_for_history(2, 100),
-        [Alarm] = opendsc_alarm_store:active(),
+        [Alarm] = necto_alarm_store:active(),
         ?assertEqual(critical, maps:get(severity, Alarm)),
-        [First, Second] = opendsc_alarm_store:history(10),
+        [First, Second] = necto_alarm_store:history(10),
         ?assertEqual(major, maps:get(severity, maps:get(alarm, First))),
         ?assertEqual(critical, maps:get(severity, maps:get(alarm, Second)))
     after
@@ -143,7 +143,7 @@ transferred_repeated_sets_keep_latest_value_test() ->
     end.
 
 wait_for_history(Count, Attempts) when Attempts > 0 ->
-    case length(opendsc_alarm_store:history(10)) of
+    case length(necto_alarm_store:history(10)) of
         Count ->
             ok;
         _ ->
