@@ -1,4 +1,4 @@
--module(opendsc_systemd).
+-module(necto_systemd).
 -moduledoc """
 Isolate OpenDSC's systemd notification and watchdog calls from lifecycle state.
 

@@ -63,7 +63,7 @@ begin_boot(OldHandler) ->
     },
     try
         ok = necto_core_log:configure(),
-        ok = opendsc_systemd:starting(),
+        ok = necto_systemd:starting(),
         ok = necto_core_log:emit(<<"node.starting">>, #{phase => starting, outcome => started}),
         case prepare_configured() of
             {ok, Bootstrap, Store} -> {ok, Bootstrap, Store, State};
@@ -171,10 +171,10 @@ confirm_after_public_start() ->
     end.
 
 confirm_readiness() ->
-    case opendsc_lifecycle:mark_ready() of
+    case necto_lifecycle:mark_ready() of
         ok ->
             ok = necto_core_log:emit(<<"node.ready">>, #{phase => ready, outcome => ready}),
-            ok = opendsc_systemd:ready();
+            ok = necto_systemd:ready();
         {error, doic_not_ready} ->
             ok;
         {error, _Reason} ->
@@ -200,7 +200,7 @@ boot_test_hook(_) ->
 -endif.
 
 mark_startup_failed() ->
-    case opendsc_lifecycle:mark_startup_failed() of
+    case necto_lifecycle:mark_startup_failed() of
         ok ->
             ok;
         {error, not_started} ->

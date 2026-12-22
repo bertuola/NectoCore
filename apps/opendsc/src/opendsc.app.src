@@ -4,8 +4,8 @@
     {licenses, ["Apache-2.0"]},
     {registered, [
         opendsc_sup,
-        opendsc_lifecycle,
-        opendsc_config_guard,
+        necto_lifecycle,
+        necto_config_guard,
         opendsc_config,
         necto_state_store_ets,
         opendsc_backend_store,

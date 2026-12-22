@@ -247,7 +247,7 @@ defmodule OpenDSCBackupCLI do
     with :ok <- load_release(options[:release_root]),
          :ok <- ensure_crypto_started(),
          {:ok, token} <-
-           apply(:opendsc_config_credentials, :read_token_file, [path(options[:token_file])]) do
+           apply(:necto_credentials, :read_token_file, [path(options[:token_file])]) do
       apply(:opendsc_config_migration, :prepare, [token, core_options])
     end
   end

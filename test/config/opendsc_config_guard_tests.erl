@@ -47,19 +47,19 @@ guard_state_code_change_versions_legacy_state_test() ->
     },
     ?assertMatch(
         {ok, #{state_version := 2, fatal_deadline := undefined}},
-        opendsc_config_guard:code_change(old, LegacyState, [])
+        necto_config_guard:code_change(old, LegacyState, [])
     ),
-    {ok, Upgraded} = opendsc_config_guard:code_change(old, LegacyState, []),
+    {ok, Upgraded} = necto_config_guard:code_change(old, LegacyState, []),
     ?assertEqual(LegacyState, maps:without([state_version, fatal_deadline], Upgraded)),
     ?assertEqual(
         {ok, Upgraded},
-        opendsc_config_guard:code_change(old, LegacyState#{state_version => 1}, [])
+        necto_config_guard:code_change(old, LegacyState#{state_version => 1}, [])
     ).
 
 guard_state_code_change_rejects_unknown_version_test() ->
     ?assertEqual(
         {error, {unsupported_state_version, 3}},
-        opendsc_config_guard:code_change(old, #{state_version => 3}, [])
+        necto_config_guard:code_change(old, #{state_version => 3}, [])
     ).
 
 owned_configuration_runner_roundtrip_test_() ->

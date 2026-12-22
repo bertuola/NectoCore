@@ -232,7 +232,7 @@
     routes := [route()],
     partners := [map()],
     roles := [map()],
-    management_users => [opendsc_config_credentials:user()],
+    management_users => [necto_credentials:user()],
     default_route => map(),
     sctp_parameter_sets := map(),
     diameter_timer_sets := map()
@@ -704,13 +704,13 @@ schema() ->
                 none,
                 undefined,
                 <<"Undefined or 1 through 2147483647; unset suppresses new active reports">>,
-                [opendsc_lifecycle]
+                [necto_lifecycle]
             )
         ),
         manager_reader(
             bootstrap_schema(
                 local_high_watermark_percent, <<"Integer">>, none, 80, <<"1 through 100">>, [
-                    opendsc_lifecycle
+                    necto_lifecycle
                 ]
             )
         ),
@@ -721,13 +721,13 @@ schema() ->
                 none,
                 60,
                 <<"0 through 99 and less than the high watermark">>,
-                [opendsc_lifecycle]
+                [necto_lifecycle]
             )
         ),
         manager_reader(
             bootstrap_schema(
                 local_reduction_percent, <<"Integer">>, none, 25, <<"1 through 100">>, [
-                    opendsc_lifecycle
+                    necto_lifecycle
                 ]
             )
         ),
@@ -738,7 +738,7 @@ schema() ->
                 <<"seconds">>,
                 30,
                 <<"1 through 86400">>,
-                [opendsc_lifecycle]
+                [necto_lifecycle]
             )
         ),
         manager_reader(
@@ -1064,7 +1064,7 @@ schema() ->
             <<"ms">>,
             30000,
             <<"1000 through 300000">>,
-            [opendsc_app, opendsc_lifecycle, opendsc_service]
+            [opendsc_app, necto_lifecycle, opendsc_service]
         ),
         bootstrap_schema(
             audit_timeout_ms,
@@ -3127,7 +3127,7 @@ validate_root(Root, Context) ->
 management_candidates(Root) ->
     case maps:find(<<"management_users">>, Root) of
         {ok, Users0} ->
-            case opendsc_config_credentials:decode(Users0) of
+            case necto_credentials:decode(Users0) of
                 {ok, Users} -> Users;
                 {error, Reason} -> invalid(management_users, Reason)
             end;

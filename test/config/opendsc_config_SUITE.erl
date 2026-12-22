@@ -1425,7 +1425,7 @@ child_case(diameter_timer_profile_fanout_failure, #{fail_after := Index} = Fixtu
                 Result = opendsc_config:command(Token, {apply, Version, Candidate}),
                 case FailInverse of
                     true ->
-                        ?assertEqual(false, opendsc_config_guard:dispatch_allowed()),
+                        ?assertEqual(false, necto_config_guard:dispatch_allowed()),
                         erlang:display(f10_dispatch_fenced),
                         await_fatal();
                     false ->
@@ -1773,7 +1773,7 @@ child_case(diameter_global_live_change, Fixture) ->
     {ok, Effective, Operational, _} = opendsc_config:runtime_config(),
     ?assertEqual(
         opendsc_service:shutdown_budget(Effective),
-        maps:get(budget, opendsc_config_guard:status())
+        maps:get(budget, necto_config_guard:status())
     ),
     ?assertEqual(45000, maps:get(tc_ms, Effective)),
     ?assertEqual(<<"changed.example.net">>, maps:get(origin_host, Effective)),
@@ -1814,7 +1814,7 @@ child_case(diameter_global_live_change, Fixture) ->
     {ok, Restored, _, _} = opendsc_config:runtime_config(),
     ?assertEqual(
         opendsc_service:shutdown_budget(Restored),
-        maps:get(budget, opendsc_config_guard:status())
+        maps:get(budget, necto_config_guard:status())
     ),
     ?assertEqual(maps:get(<<"origin_host">>, Global), maps:get(origin_host, Restored)),
     ok = application:stop(opendsc),
@@ -1898,7 +1898,7 @@ child_case(diameter_global_service_failures, Fixture) ->
     {ok, Unchanged, _, _} = opendsc_config:runtime_config(),
     ?assertEqual(
         opendsc_service:shutdown_budget(Unchanged),
-        maps:get(budget, opendsc_config_guard:status())
+        maps:get(budget, necto_config_guard:status())
     ),
     ?assertEqual(Primary, bytes(maps:get(diameter_file, Fixture))),
     ok = opendsc_config:test_hook(fun
@@ -1915,14 +1915,14 @@ child_case(diameter_global_service_failures, Fixture) ->
     ?assertEqual(Primary, bytes(maps:get(diameter_file, Fixture))),
     ok = opendsc_config:test_hook(undefined),
     Request = make_ref(),
-    ok = opendsc_lifecycle:admit_request(Request),
+    ok = necto_lifecycle:admit_request(Request),
     try
         ?assertMatch(
             {error, #{reason := #{outcome := rolled_back, reason := global_requests_active}}},
             opendsc_config:command(Token, {apply, Version, Candidate})
         )
     after
-        ok = opendsc_lifecycle:complete_request(Request)
+        ok = necto_lifecycle:complete_request(Request)
     end,
     {ok, Ref} = diameter:add_transport(
         opendsc,
@@ -1969,13 +1969,13 @@ child_case(diameter_global_budget_loss, #{new_dpa := Dpa, victim := Victim} = Fi
         authority ->
             exit(whereis(opendsc_config), kill);
         guard ->
-            exit(whereis(opendsc_config_guard), kill);
+            exit(whereis(necto_config_guard), kill);
         enforcer ->
             exit(whereis(opendsc_config_guard_enforcer), kill);
         enforcer_after_fatal ->
             exit(whereis(opendsc_config), kill),
             await(fun() ->
-                is_integer(maps:get(fatal_deadline, sys:get_state(opendsc_config_guard), undefined))
+                is_integer(maps:get(fatal_deadline, sys:get_state(necto_config_guard), undefined))
             end),
             timer:sleep(1000),
             exit(whereis(opendsc_config_guard_enforcer), kill)
@@ -2006,7 +2006,7 @@ child_case(diameter_global_inverse_failure, Fixture) ->
             continue
     end),
     _ = opendsc_config:command(Token, {apply, Version, Candidate}),
-    ?assertEqual(false, opendsc_config_guard:dispatch_allowed()),
+    ?assertEqual(false, necto_config_guard:dispatch_allowed()),
     erlang:display(f10_dispatch_fenced),
     await_fatal();
 child_case(schema1_audited_endpoint_replacement, Fixture) ->
@@ -2255,8 +2255,8 @@ child_case(schema1_audited_inverse_failure, Fixture) ->
     end,
     {Token, _, Seed, Version, _Before} =
         seeded_audit_fixture(Fixture, schema1_two_peer_seed(Ports), Write),
-    ?assert(is_pid(whereis(opendsc_config_guard))),
-    ?assertMatch(#{ready := true}, opendsc_config_guard:status()),
+    ?assert(is_pid(whereis(necto_config_guard))),
+    ?assertMatch(#{ready := true}, necto_config_guard:status()),
     [PeerA, PeerB] = maps:get(<<"peers">>, Seed),
     Candidate = Seed#{<<"peers">> := [PeerA#{<<"local_port">> := maps:get(c, Ports)}, PeerB]},
     with_peer(maps:get(a, Ports), a, fun(A) ->
@@ -2287,7 +2287,7 @@ child_case(schema1_audited_inverse_failure, Fixture) ->
             dpr(A),
             ChangeId = await_restoration_failure(),
             await(fun() ->
-                case opendsc_config_guard:status() of
+                case necto_config_guard:status() of
                     #{fenced := true, armed := ChangeId} -> true;
                     _ -> false
                 end
@@ -3156,7 +3156,7 @@ child_case(Case, Fixture) when Case =:= authority_loss; Case =:= guard_loss ->
         Victim =
             case Case of
                 authority_loss -> opendsc_config;
-                guard_loss -> opendsc_config_guard
+                guard_loss -> necto_config_guard
             end,
         exit(whereis(Victim), kill),
         observe_fence(Owner, <<"a">>, Revision, A, B),
@@ -3983,7 +3983,7 @@ child_case(doic_registry_loss_fails_closed, Fixture) ->
         end,
         Manager ! continue,
         await(fun() ->
-            try opendsc_config_guard:dispatch_allowed() of
+            try necto_config_guard:dispatch_allowed() of
                 false -> true;
                 _ -> false
             catch

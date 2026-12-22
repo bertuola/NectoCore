@@ -2754,11 +2754,11 @@ management_revocation_tolerates_clock_skew_test() ->
         <<"enabled">> => true,
         <<"tokens">> => [Token]
     },
-    {ok, Users} = opendsc_config_credentials:decode([Admin, Viewer]),
-    {ok, Revoked, _} = opendsc_config_credentials:mutate(
+    {ok, Users} = necto_credentials:decode([Admin, Viewer]),
+    {ok, Revoked, _} = necto_credentials:mutate(
         {revoke_token, maps:get(<<"token_id">>, Token)}, Users
     ),
-    ?assert(opendsc_config_credentials:valid(Revoked)).
+    ?assert(necto_credentials:valid(Revoked)).
 
 malformed_inputs_test_() ->
     {timeout, 30, fun() -> malformed_trials(731, 1000) end}.

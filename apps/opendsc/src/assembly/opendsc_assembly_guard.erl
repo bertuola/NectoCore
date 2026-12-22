@@ -35,9 +35,9 @@ handle_info(_, State) ->
 -doc "Quiesce configuration for an owner restart. Introduced in 0.1.0. Unreleased P1 addition.".
 terminate(_, _) ->
     %% A live owner means the supervisor itself is stopping, not restarting it.
-    case {whereis(opendsc_config), whereis(opendsc_config_guard), whereis(opendsc_diameter_sup)} of
+    case {whereis(opendsc_config), whereis(necto_config_guard), whereis(opendsc_diameter_sup)} of
         {Config, Guard, undefined} when is_pid(Config), is_pid(Guard) ->
-            case opendsc_config_guard:status() of
+            case necto_config_guard:status() of
                 #{prepared := true} ->
                     ok;
                 _ ->

@@ -5138,7 +5138,7 @@ init_runtime_test(TestCase, C) ->
         end
      || H <- [<<"mme.example.net">>, <<"sgsn.example.net">>, <<"hss.example.net">>]
     ],
-    {ok, Lifecycle} = opendsc_lifecycle:start_link(),
+    {ok, Lifecycle} = necto_lifecycle:start_link(),
     {ok, _} = opendsc_registry:start_link({Config, Peers}),
     {ok, _} = start_service(Config, Peers),
     start_test_config_guard(),
@@ -5159,7 +5159,7 @@ init_runtime_test(TestCase, C) ->
         end,
     Sockets = [connect(Ports, H, PeerApps) || H <- Hosts],
     put(routing_sockets, Sockets),
-    ok = opendsc_lifecycle:mark_ready(),
+    ok = necto_lifecycle:mark_ready(),
     put(routing_lifecycle, Lifecycle),
     [{routing_port, Ports}, {sockets, Sockets} | C].
 
@@ -5267,19 +5267,19 @@ stop_test_config_manager() ->
     end.
 
 start_test_config_guard() ->
-    {ok, GuardPid} = opendsc_config_guard:start_link(1000),
+    {ok, GuardPid} = necto_config_guard:start_link(1000),
     put(routing_config_guard, GuardPid),
-    ok = opendsc_config_guard:bind_authority(self()),
-    ok = opendsc_config_guard:activate(1, true).
+    ok = necto_config_guard:bind_authority(self()),
+    ok = necto_config_guard:activate(1, true).
 
 stop_test_config_guard() ->
     case erase(routing_config_guard) of
         undefined ->
             ok;
         _Pid ->
-            ok = opendsc_config_guard:quiesce(),
-            ok = opendsc_config_guard:prepare_stop(),
-            gen_server:stop(opendsc_config_guard)
+            ok = necto_config_guard:quiesce(),
+            ok = necto_config_guard:prepare_stop(),
+            gen_server:stop(necto_config_guard)
     end.
 
 test_partner_policies(Peers, DeniedOutboundPeerIds) ->
@@ -5336,7 +5336,7 @@ assert_answer(Source, Code) ->
 await_drain_phase(0) ->
     ct:fail(drain_did_not_start);
 await_drain_phase(Attempts) ->
-    case opendsc_lifecycle:drain_status() of
+    case necto_lifecycle:drain_status() of
         #{phase := _Phase} ->
             ok;
         _ ->

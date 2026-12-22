@@ -751,10 +751,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => <<"peers[].enabled">>,
-                module => opendsc_config_credentials,
+                module => necto_credentials,
                 classification => context_key_collision,
                 evidence =>
-                    <<"opendsc_config_credentials reads management-user enabled state, not peer administrative state.">>
+                    <<"necto_credentials reads management-user enabled state, not peer administrative state.">>
             },
             #{
                 parameter => <<"peers[].listener_id">>,
@@ -926,10 +926,10 @@ configuration_readers(_Config) ->
             },
             #{
                 parameter => drain_timeout_ms,
-                module => opendsc_lifecycle,
+                module => necto_lifecycle,
                 classification => helper_argument,
                 evidence =>
-                    <<"opendsc_lifecycle receives the validated cold bootstrap drain timeout from the service startup path.">>
+                    <<"necto_lifecycle receives the validated cold bootstrap drain timeout from the service startup path.">>
             }
         ],
         Classifications

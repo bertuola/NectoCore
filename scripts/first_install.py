@@ -280,9 +280,13 @@ def release_layout(path):
 
 
 def erlang(host, erl, ebin, expression, data=None, boot="start_clean"):
+    lib_dir = Path(ebin).resolve(strict=True).parent.parent
+    core_ebins = sorted(lib_dir.glob("necto_core*/ebin"))
+    if len(core_ebins) != 1 or not core_ebins[0].is_dir():
+        raise InstallError("Incomplete release: expected exactly one necto_core ebin")
     return host.run(
         [erl, "+S", "2:2", "+A", "1", "-noshell", "-boot", boot,
-         "-pa", ebin, "-eval", expression], data=data,
+         "-pa", ebin, core_ebins[0], "-eval", expression], data=data,
     )
 
 

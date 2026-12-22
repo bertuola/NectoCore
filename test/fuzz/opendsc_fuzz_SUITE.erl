@@ -93,7 +93,7 @@ malformed_catalogue_trial(Kind, Value, Events, Alarms) ->
             Bytes = iolist_to_binary(io_lib:format("~tp", [Reason])),
             binary:match(Bytes, ?SECRET) =:= nomatch andalso
                 whereis(opendsc_service) =:= undefined andalso
-                whereis(opendsc_lifecycle) =:= undefined andalso
+                whereis(necto_lifecycle) =:= undefined andalso
                 event_table_unavailable() andalso
                 safe_catalogue_logs();
         {ok, _} ->

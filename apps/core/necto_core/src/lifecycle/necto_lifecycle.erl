@@ -1,4 +1,4 @@
--module(opendsc_lifecycle).
+-module(necto_lifecycle).
 -moduledoc """
 Own transient OpenDSC readiness, liveness, lifecycle phase, and watchdog health.
 
@@ -87,8 +87,8 @@ Return the current local lifecycle status or `{error, not_started}`.
 
 <!-- example: illustrative; reason: demonstrates the local status contract without starting the application -->
 ```erlang
-1> {ok, Lifecycle} = opendsc_lifecycle:start_link().
-2> #{phase := starting, readiness := not_ready} = opendsc_lifecycle:status().
+1> {ok, Lifecycle} = necto_lifecycle:start_link().
+2> #{phase := starting, readiness := not_ready} = necto_lifecycle:status().
 3> ok = gen_server:stop(Lifecycle).
 ```
 
@@ -271,7 +271,8 @@ watchdog_healthy() ->
 -doc "gen_server init/1 callback: begin in a live, not-ready startup phase and record an in-process monotonic timestamp. Introduced in 0.1.0.".
 -spec init(map()) -> {ok, map()} | {stop, term()}.
 init(Bootstrap) ->
-    case opendsc_config_schema:local_doic_bootstrap(Bootstrap) of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:local_doic_bootstrap(Bootstrap) of
         {ok, Settings} ->
             init_state(Settings);
         {error, Reason} ->
@@ -498,7 +499,8 @@ code_change(_OldVersion, #{state_version := 2} = State, _Extra) ->
 code_change(_OldVersion, #{requests := Requests} = State, _Extra) when is_map(Requests) ->
     case maps:is_key(state_version, State) of
         false ->
-            {ok, Settings} = opendsc_config_schema:local_doic_bootstrap(#{}),
+            Provider = necto_config_provider:configured_provider(),
+            {ok, Settings} = Provider:local_doic_bootstrap(#{}),
             {ok, State#{
                 state_version => 3,
                 local_doic_settings => Settings,

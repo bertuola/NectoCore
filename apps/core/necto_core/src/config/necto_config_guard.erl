@@ -1,4 +1,4 @@
--module(opendsc_config_guard).
+-module(necto_config_guard).
 -moduledoc """
 Watch the configuration authority and fail closed on uncertain warm changes.
 The guard owns no configuration writes; its independent enforcer owns the
@@ -542,7 +542,7 @@ spawn_emergency_fatal(State, Reason) ->
     ok.
 
 fence_authority(Pid, Reason) when is_pid(Pid) ->
-    Pid ! {opendsc_config_guard, fence, bounded_reason(Reason)};
+    Pid ! {necto_config_guard, fence, bounded_reason(Reason)};
 fence_authority(_, _) ->
     ok.
 

@@ -3934,7 +3934,7 @@ await_live_connections(Count, Deadline) ->
     end.
 
 await_dispatch_ready(Deadline) ->
-    case opendsc_config_guard:dispatch_allowed() of
+    case necto_config_guard:dispatch_allowed() of
         true ->
             ok;
         false ->

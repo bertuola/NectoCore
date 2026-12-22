@@ -834,7 +834,7 @@ handle_routed_request(
 ) ->
     capture_callback_packet(Owner, Packet, ingress),
     RequestRef = make_ref(),
-    case opendsc_lifecycle:admit_request(RequestRef) of
+    case necto_lifecycle:admit_request(RequestRef) of
         ok ->
             RequestStarted = erlang:monotonic_time(microsecond),
             put(?METRIC_BACKEND_ANSWER_KEY, false),
@@ -861,11 +861,11 @@ handle_routed_request(
                         RequestRef
                     ),
                 FinalResult =
-                    case opendsc_lifecycle:complete_request(RequestRef, answer) of
+                    case necto_lifecycle:complete_request(RequestRef, answer) of
                         ok ->
                             Result;
                         {error, deadline_expired} ->
-                            ok = opendsc_lifecycle:complete_request(RequestRef, error),
+                            ok = necto_lifecycle:complete_request(RequestRef, error),
                             request_answer(Packet, Caps, 3002, Owner);
                         {error, _Reason} ->
                             necto_core_log:emit(<<"diameter.integration.error">>, #{
@@ -880,7 +880,7 @@ handle_routed_request(
                 FinalResult
             catch
                 Class:Reason:Stack ->
-                    _ = opendsc_lifecycle:complete_request(RequestRef, error),
+                    _ = necto_lifecycle:complete_request(RequestRef, error),
                     erlang:raise(Class, Reason, Stack)
             after
                 erase(?METRIC_BACKEND_ANSWER_KEY)
@@ -2206,11 +2206,11 @@ action_name({answer, _}) -> answer;
 action_name(discard) -> discard.
 
 dispatch_allowed() ->
-    case whereis(opendsc_config_guard) of
+    case whereis(necto_config_guard) of
         undefined ->
             not lists:keymember(opendsc, 1, application:which_applications());
         _Pid ->
-            try opendsc_config_guard:dispatch_allowed() of
+            try necto_config_guard:dispatch_allowed() of
                 Allowed -> Allowed
             catch
                 exit:{noproc, _} -> false;
@@ -3040,11 +3040,11 @@ cancel_diameter_call(Pid, Monitor) ->
     {error, timeout}.
 
 active_attempt_deadline(RequestRef, AttemptDeadline) ->
-    case opendsc_lifecycle:drain_status() of
+    case necto_lifecycle:drain_status() of
         none ->
             {ok, AttemptDeadline};
         #{deadline := DrainDeadline} ->
-            case opendsc_lifecycle:request_deadline(RequestRef) of
+            case necto_lifecycle:request_deadline(RequestRef) of
                 {ok, RequestDeadline} ->
                     {ok, min(AttemptDeadline, min(DrainDeadline, RequestDeadline))};
                 {error, _Reason} = Error ->

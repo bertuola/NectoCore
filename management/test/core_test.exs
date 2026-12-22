@@ -36,7 +36,7 @@ defmodule OpenDSC.Management.CoreTest do
   end
 
   test "default provider preserves the stopped core failure" do
-    refute Process.whereis(:opendsc_lifecycle)
+    refute Process.whereis(:necto_lifecycle)
     assert Core.status() == {:error, :not_started}
     assert Core.peers() == {:error, :not_started}
   end

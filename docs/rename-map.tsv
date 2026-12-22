@@ -75,3 +75,7 @@ BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),	BeamDir = code:lib_dir(o
 "-pa", BeamDir, "-pa", Ebin	"-pa", BeamDir, "-pa", CoreEbin, "-pa", Ebin
 filename:dirname(code:which(opendsc_alarm_disk_service))	filename:join(code:lib_dir(necto_core), "ebin")
 "-pa", BeamDir, "-eval", Eval	"-pa", BeamDir, "-pa", CoreEbin, "-eval", Eval
+opendsc_config_guard	necto_config_guard
+opendsc_config_credentials	necto_credentials
+opendsc_lifecycle	necto_lifecycle
+opendsc_systemd	necto_systemd
