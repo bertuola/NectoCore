@@ -149,7 +149,7 @@ queued_expired_request_is_not_sampled() ->
         PidFile = filename:join(Root, "sample-pid"),
         CountFile = filename:join(Root, "sample-count"),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -261,7 +261,7 @@ unsafe_service_properties_fail_preflight() ->
         ),
         ok = file:change_mode(Script, 8#700),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -327,7 +327,7 @@ caller_death_cannot_overlap_samples() ->
         >>),
         ok = file:change_mode(Script, 8#700),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -451,7 +451,7 @@ hung_sample_times_out_and_service_recovers() ->
         >>),
         ok = file:change_mode(Script, 8#700),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -516,7 +516,7 @@ service_death_reaps_hung_sample_and_restarts() ->
         >>),
         ok = file:change_mode(Script, 8#700),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "
@@ -638,7 +638,7 @@ systemd_service_accepts_authenticated_requests() ->
         {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Unit = necto_alarm_disk_cgroup:unit_name(Lock),
         Path = filename:join(filename:dirname(Lock), ".opendsc-disk-sample.sock"),
-        BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+        BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
         AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
         Eval =
             "case necto_alarm_disk_service:start(os:getenv(\"F5_TEST_HISTORY\")) "

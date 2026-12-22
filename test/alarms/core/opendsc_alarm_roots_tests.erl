@@ -133,7 +133,17 @@ supervisor_rejects_project_history() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-pa", Ebin, "-eval", Eval]},
+                {args, [
+                    "-noshell",
+                    "-pa",
+                    BeamDir,
+                    "-pa",
+                    filename:join(code:lib_dir(necto_core), "ebin"),
+                    "-pa",
+                    Ebin,
+                    "-eval",
+                    Eval
+                ]},
                 {env, [{"F5_TEST_HISTORY", History}]},
                 binary,
                 exit_status

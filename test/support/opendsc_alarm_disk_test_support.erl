@@ -139,7 +139,7 @@ cleanup_ct_directory(Dir) ->
     ok = file:del_dir(Dir).
 
 start_service(History, Unit) ->
-    BeamDir = filename:dirname(code:which(necto_alarm_disk_service)),
+    BeamDir = filename:join(code:lib_dir(necto_core), "ebin"),
     AppEbin = filename:absname(filename:join(code:lib_dir(opendsc), "ebin")),
     Eval =
         "case application:ensure_all_started(crypto) of "

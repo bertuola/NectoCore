@@ -42,7 +42,7 @@ load_registries(Root) ->
         fun(Module) -> load_registry(Root, Module) end,
         [
             necto_log_events, necto_alarm_defs, necto_catalogue_staging, necto_log_catalogue,
-            necto_catalogue_loader, necto_log_events, necto_alarm_defs,
+            necto_catalogue_loader, necto_log_events_compat, necto_alarm_defs_compat,
             opendsc_diameter_events, opendsc_diameter_alarms, necto_log
         ]
     ).
