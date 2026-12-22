@@ -79,3 +79,4 @@ opendsc_config_guard	necto_config_guard
 opendsc_config_credentials	necto_credentials
 opendsc_lifecycle	necto_lifecycle
 opendsc_systemd	necto_systemd
+opendsc_catalogue_coordinator	necto_catalogue_coordinator

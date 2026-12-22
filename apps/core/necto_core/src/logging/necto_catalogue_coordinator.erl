@@ -1,4 +1,4 @@
--module(opendsc_catalogue_coordinator).
+-module(necto_catalogue_coordinator).
 -moduledoc """
 Coordinate atomic publication of the composed event and alarm catalogues.
 Normal owner replacement builds both tables from one sealed staging handoff.

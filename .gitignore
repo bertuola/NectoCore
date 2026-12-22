@@ -188,3 +188,4 @@ interop-evidence/
 *.pcap
 *.pcapng
 test_apps/*/rebar.lock
+rebar3.crashdump

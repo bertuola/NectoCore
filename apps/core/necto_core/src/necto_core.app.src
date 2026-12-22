@@ -3,7 +3,7 @@
     {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
     {applications, [kernel, stdlib, crypto, necto_log]},
-    {env, [{config_provider, opendsc_config}]},
+    {env, [{config_provider, opendsc_config}, {catalogue_compat, opendsc_catalogue_compat}]},
     {optional_applications, [
         sasl,
         os_mon,
