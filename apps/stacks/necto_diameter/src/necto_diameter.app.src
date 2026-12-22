@@ -1,0 +1,7 @@
+{application, necto_diameter, [
+    {description, "NectoCore Diameter protocol library"},
+    {vsn, "1.0.0"},
+    {licenses, ["Apache-2.0"]},
+    {applications, [kernel, stdlib]},
+    {modules, []}
+]}.

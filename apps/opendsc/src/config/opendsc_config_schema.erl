@@ -3436,12 +3436,7 @@ rejection(Reasons) ->
 -doc "Check a routing identity using the same syntax/size policy as configured identities. Introduced in 0.1.0. Unreleased F3 addition.".
 -spec valid_identity(term()) -> boolean().
 valid_identity(Value) ->
-    try
-        _ = diameter_identity(Value, identity),
-        true
-    catch
-        throw:{invalid, _, _} -> false
-    end.
+    necto_diameter_identity:valid(Value).
 
 route_entries([], _, _, _, Rs, Ds) ->
     {lists:reverse(Rs), lists:reverse(Ds)};
