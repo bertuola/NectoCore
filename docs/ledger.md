@@ -1181,3 +1181,4 @@ the lines it closes to `moved`, `split` or `retired`.
 ## M2.6b
 
 test release fixtures link necto_diameter ebin (dictionaries moved); no assertion changes
+Known flaky: opendsc_sh_requests_SUITE:invalid_location_selector_relay — bootstrap `global` read invalid during init_per_testcase; seen once in CI on M2.6b, passed on rerun and 5/5 locally. Harden after M2.
