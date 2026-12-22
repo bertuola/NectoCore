@@ -18,12 +18,13 @@
 -doc "Create the condition state at a monotonic millisecond timestamp. Introduced in F5 (unreleased).".
 -spec new(map(), [binary()], [map()], integer()) -> map().
 new(Config, Peers, Routes, Now) ->
+    Provider = necto_config_provider:configured_provider(),
     Availability = maps:from_list([
         {Id, #{up => false, since => Now, raised => false}}
      || Id <- Peers
     ]),
     Realms = maps:from_list([
-        {opendsc_config:identity_realm(Realm), #{up => false, since => Now, raised => false}}
+        {Provider:identity_realm(Realm), #{up => false, since => Now, raised => false}}
      || #{realm := Realm} <- Routes
     ]),
     #{
@@ -49,6 +50,7 @@ Introduced in 0.1.0. Unreleased F10 addition.
 reconfigure(PeerStates, Routes, Now, #{now := Previous} = State) when
     is_map(PeerStates), is_list(Routes), is_integer(Now), Now >= Previous
 ->
+    Provider = necto_config_provider:configured_provider(),
     PreviousPeers = maps:get(peers, State),
     PreviousRevisions = maps:get(peer_revisions, State),
     Removed = maps:keys(PreviousPeers) -- maps:keys(PeerStates),
@@ -66,7 +68,7 @@ reconfigure(PeerStates, Routes, Now, #{now := Previous} = State) when
         PeerStates
     ),
     RealmIds = lists:usort([
-        opendsc_config:identity_realm(Realm)
+        Provider:identity_realm(Realm)
      || #{realm := Realm} <- Routes
     ]),
     PreviousRealms = maps:get(realms, State),
@@ -214,9 +216,10 @@ update(Id, Observation, _, #{capabilities := Capabilities} = State) ->
     }.
 
 realm_up(Realm, Routes, Peers) ->
+    Provider = necto_config_provider:configured_provider(),
     lists:any(
         fun(#{realm := R} = Route) ->
-            opendsc_config:identity_realm(R) =:= Realm andalso
+            Provider:identity_realm(R) =:= Realm andalso
                 lists:any(
                     fun(PeerId) ->
                         maps:get(up, maps:get(PeerId, Peers, #{up => false}))

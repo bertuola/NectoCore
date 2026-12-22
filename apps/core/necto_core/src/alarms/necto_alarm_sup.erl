@@ -20,7 +20,8 @@
 -doc "Start the linked alarm subsystem from the latest manager-owned configuration snapshot. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec start_link() -> {ok, pid()} | {error, term()} | ignore.
 start_link() ->
-    case opendsc_config:runtime_config() of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:runtime_config() of
         {ok, Config, Operational, _PeerRevisions} ->
             start_link(Config, maps:get(peers, Operational));
         {error, _} = Error ->
@@ -30,17 +31,19 @@ start_link() ->
 -doc "Start the linked alarm subsystem with validated configuration and peers. Introduced in F5 (unreleased).".
 -spec start_link(map(), [map()]) -> {ok, pid()} | {error, term()}.
 start_link(Config, Peers) ->
+    Provider = necto_config_provider:configured_provider(),
     case validated_history(Config) of
         ok ->
             case os:type() of
                 {unix, linux} -> start_linux(Config, Peers);
-                _ -> opendsc_config:alarm_history(Config, undefined)
+                _ -> Provider:alarm_history(Config, undefined)
             end;
         {error, _} = Error ->
             Error
     end.
 
 start_linux(Config, Peers) ->
+    Provider = necto_config_provider:configured_provider(),
     Path = maps:get(alarm_history_path, Config),
     case necto_alarm_roots:protected() of
         {ok, [ReleaseRoot | _]} ->
@@ -61,14 +64,15 @@ start_linux(Config, Peers) ->
                             {error, {protected_roots_invalid, Reason}}
                     end;
                 {error, _} ->
-                    opendsc_config:alarm_history(Config, ReleaseRoot)
+                    Provider:alarm_history(Config, ReleaseRoot)
             end;
         {error, Reason} ->
             {error, {protected_roots_invalid, Reason}}
     end.
 
 start_validated_linux(Path, ReleaseRoot, Config, Peers) ->
-    case opendsc_config:alarm_history(Config, ReleaseRoot) of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:alarm_history(Config, ReleaseRoot) of
         {ok, _} ->
             case necto_alarm_roots:validate_history(Path) of
                 {ok, ReleaseRoot} ->
@@ -135,10 +139,11 @@ validated_history(_) ->
 
 -doc "Initialize the alarm subsystem supervisor. Introduced in F5 (unreleased).".
 init({Config, Peers}) ->
+    Provider = necto_config_provider:configured_provider(),
     StoreConfig = Config#{
         alarm_peers => [Id || #{id := Id} <- Peers],
         alarm_realms => lists:usort([
-            opendsc_config:identity_realm(Realm)
+            Provider:identity_realm(Realm)
          || #{realm := Realm} <- maps:get(routes, Config, [])
         ])
     },

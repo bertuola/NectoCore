@@ -112,17 +112,18 @@ start_link_maintenance(_) ->
     {error, audit_failure}.
 
 start_native(Release) ->
-    case opendsc_config:runtime_config() of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:runtime_config() of
         {ok, #{audit_timeout_ms := Budget, config_state_dir := Directory}, _, _} ->
             start_link(#{
                 write => fun necto_audit_handler:write/3,
                 recover => fun necto_audit_handler:recover/1,
                 sequence => #{
                     open => fun(High, _) ->
-                        opendsc_config_store:open_audit_sequence(Directory, Release, High)
+                        Provider:open_audit_sequence(Directory, Release, High)
                     end,
                     reserve => fun(Store, Sequence, _) ->
-                        opendsc_config_store:reserve_audit_sequence(Store, Sequence)
+                        Provider:reserve_audit_sequence(Store, Sequence)
                     end
                 },
                 audit_timeout_ms => Budget
@@ -410,9 +411,10 @@ format_status(#{state := State} = Status) ->
     }.
 
 admit_config_command(Token, Request, Source, Deadline, Id, State) ->
-    case opendsc_config:authenticate(Token, remaining(Deadline)) of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:authenticate(Token, remaining(Deadline)) of
         {ok, Actor} ->
-            case opendsc_config:command_context(Request, Actor) of
+            case Provider:command_context(Request, Actor) of
                 {ok, Context, Target, _Operation} ->
                     Expected = maps:get(version, Context),
                     Digest = binary:encode_hex(
@@ -434,7 +436,7 @@ admit_config_command(Token, Request, Source, Deadline, Id, State) ->
                         owner => self()
                     },
                     Effect = fun(OperationId) ->
-                        opendsc_config:audit_effect(Token, Request, Actor, OperationId)
+                        Provider:audit_effect(Token, Request, Actor, OperationId)
                     end,
                     admit(AuditContext, Effect, Deadline, Id, Permit, State);
                 {error, _} ->
@@ -445,8 +447,9 @@ admit_config_command(Token, Request, Source, Deadline, Id, State) ->
     end.
 
 admit_authentication_denial(Source, Deadline, Id, State) ->
+    Provider = necto_config_provider:configured_provider(),
     Version =
-        case opendsc_config:snapshot() of
+        case Provider:snapshot() of
             {ok, #{version := ActiveVersion}} -> ActiveVersion;
             {error, not_ready} -> null;
             {error, maintenance_only} -> null
@@ -521,13 +524,14 @@ publish_intent(
     end.
 
 write_intent(Write, #{operation_id := Id} = Fields, Effect, Deadline, State, Permit) ->
+    Provider = necto_config_provider:configured_provider(),
     case run(fun() -> Write(<<"audit.intent">>, Fields, Deadline) end, Deadline) of
         {ok, ok} ->
             case Permit of
                 undefined ->
                     perform(Fields, Effect, Deadline, State);
                 _ ->
-                    case opendsc_config:register_audit_permit(Permit, remaining(Deadline)) of
+                    case Provider:register_audit_permit(Permit, remaining(Deadline)) of
                         ok ->
                             perform(Fields, Effect, Deadline, State);
                         {error, _Reason} ->

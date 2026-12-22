@@ -238,11 +238,12 @@ code_change(_OldVersion, LegacyFailures, _Extra) when is_map(LegacyFailures) ->
     }}.
 
 configured_alarm_policy() ->
-    case whereis(opendsc_config) of
+    Provider = necto_config_provider:configured_provider(),
+    case whereis(Provider) of
         undefined ->
             default_alarm_policy();
         _ ->
-            case opendsc_config:snapshot() of
+            case Provider:snapshot() of
                 {ok, #{operational := Operational}} ->
                     Topology = maps:get(topology_hiding, Operational, #{}),
                     Alarm = maps:get(resolution_alarm, Topology, #{}),

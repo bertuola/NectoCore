@@ -29,7 +29,8 @@ environment variable and is never retained in configuration state.
 -doc "Start a dedicated always-on tracer provider with bounded asynchronous OTLP export when protected export settings are configured. Export setup failures are logged and do not prevent node startup. Introduced in 0.1.0.".
 -spec configure() -> ok.
 configure() ->
-    case opendsc_config:observability_settings() of
+    Provider = necto_config_provider:configured_provider(),
+    case Provider:observability_settings() of
         {ok, Settings} ->
             configure_export(
                 maps:get(otlp_endpoint, Settings, undefined),
