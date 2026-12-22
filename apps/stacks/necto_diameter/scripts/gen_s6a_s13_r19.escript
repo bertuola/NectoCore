@@ -1,14 +1,17 @@
 #!/usr/bin/env escript
 -mode(compile).
 
+-define(DIA, "apps/stacks/necto_diameter/dia").
+-define(GENERATED, "apps/stacks/necto_diameter/src/generated").
+
 main([]) ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        Out = filename:join(["generated", "s6a_r19"]),
+        Out = filename:join([?GENERATED, "s6a_r19"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         load_inherited_dictionaries(Out),
         case diameter_make:codec(
-            filename:join(["dia", "ts29272_s6a_s13_r19.dia"]),
+            filename:join([?DIA, "ts29272_s6a_s13_r19.dia"]),
             [{outdir, Out}]
         ) of
             ok ->
@@ -26,10 +29,10 @@ main([]) ->
     end.
 
 generate_s13_dictionary() ->
-    Out = filename:join(["generated", "s13_r19"]),
+    Out = filename:join([?GENERATED, "s13_r19"]),
     ok = filelib:ensure_dir(filename:join(Out, "owner")),
     case diameter_make:codec(
-        filename:join(["dia", "ts29272_s13_r19.dia"]),
+        filename:join([?DIA, "ts29272_s13_r19.dia"]),
         [{outdir, Out}, indirect_inherits]
     ) of
         ok ->
@@ -42,10 +45,10 @@ generate_s13_dictionary() ->
     end.
 
 generate_cx_dictionary() ->
-    Out = filename:join(["generated", "cx_r19"]),
+    Out = filename:join([?GENERATED, "cx_r19"]),
     ok = filelib:ensure_dir(filename:join(Out, "owner")),
     case diameter_make:codec(
-        filename:join(["dia", "ts29229_cx.dia"]),
+        filename:join([?DIA, "ts29229_cx.dia"]),
         [{outdir, Out}, {name, "opendsc_cx_r19"}, {prefix, "opendsc_cx_r19"}, indirect_inherits]
     ) of
         ok ->
@@ -57,11 +60,11 @@ generate_cx_dictionary() ->
 
 load_inherited_dictionaries(Out) ->
     Files = [
-        "dia/rfc7683_oc.dia",
-        "dia/rfc8583.dia",
-        "dia/rfc4004_mip.dia",
-        "dia/rfc7944.dia",
-        "dia/etsi.dia"
+        filename:join(?DIA, "rfc7683_oc.dia"),
+        filename:join(?DIA, "rfc8583.dia"),
+        filename:join(?DIA, "rfc4004_mip.dia"),
+        filename:join(?DIA, "rfc7944.dia"),
+        filename:join(?DIA, "etsi.dia")
     ],
     lists:foreach(
         fun(File) ->

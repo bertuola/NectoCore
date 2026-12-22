@@ -24,7 +24,7 @@ load_inherited(Name, Out) ->
 
 generate(Name, Out, Options) ->
     case
-        diameter_make:codec(filename:join("dia", Name ++ ".dia"), [
+        diameter_make:codec(filename:join(["apps", "stacks", "necto_diameter", "dia", Name ++ ".dia"]), [
             {outdir, Out} | Options
         ])
     of

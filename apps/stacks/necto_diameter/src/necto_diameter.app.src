@@ -2,6 +2,6 @@
     {description, "NectoCore Diameter protocol library"},
     {vsn, "1.0.0"},
     {licenses, ["Apache-2.0"]},
-    {applications, [kernel, stdlib]},
+    {applications, [kernel, stdlib, diameter]},
     {modules, []}
 ]}.

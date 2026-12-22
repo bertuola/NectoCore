@@ -109,7 +109,7 @@ particular, the source contains apparent RTR/RTA grammar issues that require
 careful resolution; Destination-Host is required by clause 5.5 even though
 it is absent from the RTR grammar in clause 6.1.9.
 
-The existing [`ts29229_cx.dia`](../../dia/ts29229_cx.dia) is an unreviewed
+The existing [`ts29229_cx.dia`](../../apps/stacks/necto_diameter/dia/ts29229_cx.dia) is an unreviewed
 comparison aid. A preliminary comparison found omitted Release 19 material,
 including DRMP in message grammars, Load in several answers, Failed-PCSCF
 in SAR, and several AVPs numbered 660-667. This comparison is not a

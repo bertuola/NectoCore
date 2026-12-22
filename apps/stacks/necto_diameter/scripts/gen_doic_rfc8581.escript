@@ -1,13 +1,16 @@
 #!/usr/bin/env escript
 -mode(compile).
 
+-define(DIA, "apps/stacks/necto_diameter/dia").
+-define(GENERATED, "apps/stacks/necto_diameter/src/generated").
+
 main([]) ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        Out = filename:join(["generated", "doic_rfc8581"]),
+        Out = filename:join([?GENERATED, "doic_rfc8581"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         case diameter_make:codec(
-            filename:join(["dia", "opendsc_doic_rfc8581.dia"]),
+            filename:join([?DIA, "opendsc_doic_rfc8581.dia"]),
             [{outdir, Out}]
         ) of
             ok ->

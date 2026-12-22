@@ -1177,3 +1177,7 @@ the lines it closes to `moved`, `split` or `retired`.
 | `opendsc_config_schema` | `opendsc_roles` | removed by C2 |
 | `opendsc_config_schema` | `opendsc_sctp_params` | removed by C2 |
 | `opendsc_config_store` | `opendsc_doic_sequence_store` | removed by C2 |
+
+## M2.6b
+
+test release fixtures link necto_diameter ebin (dictionaries moved); no assertion changes

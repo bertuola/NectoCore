@@ -7,15 +7,7 @@
 -define(INTEROP_WORKFLOW, ".github/workflows/interop.yml").
 -define(INTEROP_RUN_PREFIX, "https://github.com/bertuola/OpenDSC/actions/runs/").
 -define(GENERATED_PATHS, [
-    "generated/s6a_r19/",
-    "generated/s13_r19/",
-    "generated/cx_r19/",
-    "generated/sh_r19/",
-    "generated/slg_r19/",
-    "generated/slh_r19/",
-    "generated/doic_rfc8581/",
-    "generated/.sh_inherited/",
-    "generated/.slg_inherited/",
+    "apps/stacks/necto_diameter/src/generated/",
     "test/fixtures/backend/generated/",
     "test/fixtures/s6a/generated/",
     "test/fixtures/cx/generated/"
@@ -483,8 +475,7 @@ generated_only(Status) ->
 generated_path(Path) ->
     Path =:= "_build/" orelse lists:any(
         fun(Allowed) ->
-            lists:prefix(Allowed, Path) orelse
-                (lists:prefix(Path, Allowed) andalso Path =:= "generated/")
+            lists:prefix(Allowed, Path)
         end,
         ?GENERATED_PATHS
     ).

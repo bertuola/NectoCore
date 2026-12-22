@@ -169,15 +169,7 @@ config/local.secret.exs
 test/fixtures/s6a/generated/
 test/fixtures/cx/generated/
 test/fixtures/backend/generated/
-/generated/s6a_r19/
-/generated/s13_r19/
-/generated/cx_r19/
-/generated/sh_r19/
-/generated/slg_r19/
-/generated/slh_r19/
-/generated/doic_rfc8581/
-/generated/.sh_inherited/
-/generated/.slg_inherited/
+/apps/stacks/necto_diameter/src/generated/
 
 # ============================================================
 # F7 interoperability lab (real identifiers and captures stay local)
