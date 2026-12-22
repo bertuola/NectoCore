@@ -1,15 +1,15 @@
 -module(opendsc_slg_backend_fixture).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Synthetic SLg backend fixture with request-local controlled outcomes.".
 
 -export([handle_request/3, originate/4]).
 
--spec originate(binary(), atom(), opendsc_backend:message(), opendsc:request_options()) ->
+-spec originate(binary(), atom(), necto_diameter_backend:message(), opendsc:request_options()) ->
     opendsc:request_result().
 originate(LocalIdentity, Command, Message, Options) ->
     opendsc:request(LocalIdentity, slg, Command, Message, Options).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request(Command, [Command | RequestAvps], Context) when
     Command =:= 'Provide-Location-Request'; Command =:= 'Location-Report-Request'
 ->

@@ -1,4 +1,4 @@
--module(opendsc_doic).
+-module(necto_diameter_doic).
 -moduledoc """
 Pure helpers for Diameter overload control.
 
@@ -332,7 +332,7 @@ report_target(_, _, _) -> error.
 report_identity(Scope, Code, Avps) ->
     case values(Code, Avps) of
         [Identity] when is_binary(Identity) ->
-            case opendsc_config_schema:valid_identity(Identity) of
+            case necto_diameter_identity:valid(Identity) of
                 true -> {ok, Scope, Identity};
                 false -> error
             end;
@@ -411,8 +411,8 @@ capability_vector(Vector, Children, Peer) ->
 peer_identity_matches(Children, Peer) ->
     case report_identity(peer, 649, Children) of
         {ok, peer, Source} ->
-            opendsc_config_schema:valid_identity(Peer) andalso
-                opendsc_routing:identity_key(Source) =:= opendsc_routing:identity_key(Peer);
+            necto_diameter_identity:valid(Peer) andalso
+                necto_diameter_identity:key(Source) =:= necto_diameter_identity:key(Peer);
         error ->
             false
     end.
@@ -473,7 +473,7 @@ Introduced in 0.1.0.
 advertise_request([#diameter_header{is_request = true} | Avps] = Request, Identity) when
     is_binary(Identity)
 ->
-    case opendsc_config_schema:valid_identity(Identity) of
+    case necto_diameter_identity:valid(Identity) of
         false -> {error, invalid_identity};
         true -> advertise_features(Request, Avps, Identity)
     end;
@@ -512,7 +512,7 @@ optional_feature_children(Children) ->
     case {unsigned(648, 64, Children, optional), values(649, Children)} of
         {{ok, Algorithm}, []} when Algorithm =/= 0 -> true;
         {{ok, Algorithm}, [Source]} when Algorithm =/= 0, is_binary(Source) ->
-            opendsc_config_schema:valid_identity(Source);
+            necto_diameter_identity:valid(Source);
         _ ->
             false
     end.
@@ -567,7 +567,7 @@ encode_local_peer_report(Sequence, Reduction, Validity, Identity) when
     is_integer(Validity, 0, 86400),
     is_binary(Identity)
 ->
-    case opendsc_config_schema:valid_identity(Identity) of
+    case necto_diameter_identity:valid(Identity) of
         true ->
             {ok, #diameter_avp{
                 code = 623,
@@ -650,7 +650,7 @@ Remove recognized DOIC fields from a locally generated map-format answer
 for an upstream that did not advertise support (RFC 7683 section 5.1.2).
 Vendor-specific and unrelated AVPs are preserved. Introduced in 0.1.0.
 """.
--spec strip_answer_message(opendsc_backend:message()) -> opendsc_backend:message().
+-spec strip_answer_message(necto_diameter_backend:message()) -> necto_diameter_backend:message().
 strip_answer_message([Name | Fields]) when is_atom(Name), is_map(Fields) ->
     Clean = maps:without(
         [
@@ -705,7 +705,7 @@ remove_decoded_report(Report, Application, Avps) ->
     end.
 
 upstream_features(Header, Avps, true, Identity) ->
-    case opendsc_config_schema:valid_identity(Identity) of
+    case necto_diameter_identity:valid(Identity) of
         true -> peer_answer_features(Header, Avps, Identity);
         false -> {error, invalid_identity}
     end;

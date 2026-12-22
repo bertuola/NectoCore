@@ -2,7 +2,7 @@
 -include_lib("eunit/include/eunit.hrl").
 
 tcp_records_use_synthetic_endpoints_and_valid_block_lengths_test() ->
-    {ok, Capture} = opendsc_capture_pcapng:encode(
+    {ok, Capture} = necto_diameter_capture_pcapng:encode(
         tcp, diameter_message(), ingress, <<"peer-a">>, 7
     ),
     Blocks = blocks(Capture),
@@ -29,7 +29,7 @@ tcp_records_use_synthetic_endpoints_and_valid_block_lengths_test() ->
     ?assertEqual(nomatch, binary:match(Capture, <<"subscriber-marker">>)).
 
 sctp_records_use_unordered_diameter_data_and_valid_crc32c_test() ->
-    {ok, Capture} = opendsc_capture_pcapng:encode(
+    {ok, Capture} = necto_diameter_capture_pcapng:encode(
         sctp, diameter_message(), ingress, <<"peer-a">>, 8
     ),
     Blocks = blocks(Capture),
@@ -49,15 +49,15 @@ sctp_records_use_unordered_diameter_data_and_valid_crc32c_test() ->
 invalid_transport_message_and_peer_comment_fail_closed_test() ->
     ?assertMatch(
         {error, _},
-        opendsc_capture_pcapng:encode(tls, diameter_message(), ingress, <<"peer-a">>, 1)
+        necto_diameter_capture_pcapng:encode(tls, diameter_message(), ingress, <<"peer-a">>, 1)
     ),
     ?assertMatch(
         {error, _},
-        opendsc_capture_pcapng:encode(tcp, <<1, 2, 3>>, ingress, <<"peer-a">>, 1)
+        necto_diameter_capture_pcapng:encode(tcp, <<1, 2, 3>>, ingress, <<"peer-a">>, 1)
     ),
     ?assertMatch(
         {error, _},
-        opendsc_capture_pcapng:encode(tcp, diameter_message(), ingress, <<"remote peer">>, 1)
+        necto_diameter_capture_pcapng:encode(tcp, diameter_message(), ingress, <<"remote peer">>, 1)
     ).
 
 diameter_message() ->

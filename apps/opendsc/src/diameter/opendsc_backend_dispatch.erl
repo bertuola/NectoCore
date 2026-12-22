@@ -13,14 +13,14 @@ This module reads no configuration.
 -export([invoke/5, invoke/6, reply/4]).
 
 -type invoke_result() ::
-    {ok, opendsc_backend:result()}
+    {ok, necto_diameter_backend:result()}
     | {error, timeout | invalid_backend_result | {backend_crashed, atom()}}.
 
 -doc """
 Invoke a backend callback under a bounded timeout. The worker is killed after
 the deadline and late results are discarded. Introduced in 0.1.0.
 """.
--spec invoke(module(), atom(), opendsc_backend:message(), map(), pos_integer()) ->
+-spec invoke(module(), atom(), necto_diameter_backend:message(), map(), pos_integer()) ->
     invoke_result().
 invoke(Module, Command, Message, Context, TimeoutMs) when
     is_atom(Module),
@@ -37,7 +37,7 @@ Invoke a backend callback and emit safe answer metrics when supplied a
 normalized internal observation context. The metric context is never passed
 to the backend callback. Introduced in 0.1.0.
 """.
--spec invoke(module(), atom(), opendsc_backend:message(), map(), pos_integer(), term()) ->
+-spec invoke(module(), atom(), necto_diameter_backend:message(), map(), pos_integer(), term()) ->
     invoke_result().
 invoke(Module, Command, Message, Context, TimeoutMs, MetricContext) when
     is_atom(Module),
@@ -120,8 +120,8 @@ backend_result_code(_) ->
 Convert a validated backend outcome into an OTP Diameter callback reply.
 Introduced in 0.1.0.
 """.
--spec reply(atom(), opendsc_backend:message(), invoke_result(), map()) ->
-    {reply, opendsc_backend:message()} | {answer_message, 3004 | 5012}.
+-spec reply(atom(), necto_diameter_backend:message(), invoke_result(), map()) ->
+    {reply, necto_diameter_backend:message()} | {answer_message, 3004 | 5012}.
 reply(_Command, _Request, {ok, {answer, Answer}}, _Context) ->
     {reply, Answer};
 reply(Command, Request, {ok, {result, Code}}, Context) ->
@@ -212,7 +212,7 @@ timeout_result_code([_Command | RequestAvps]) when is_map(RequestAvps) ->
 timeout_result_code(_) ->
     5012.
 
--spec diameter_message(atom(), map()) -> opendsc_backend:message().
+-spec diameter_message(atom(), map()) -> necto_diameter_backend:message().
 diameter_message(Name, Avps) ->
     [Name | Avps].
 
@@ -292,7 +292,7 @@ valid_s6a_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_s6a_validation:validate(Decoded, answer) =:= ok
+            necto_diameter_s6a_validation:validate(Decoded, answer) =:= ok
     catch
         error:badarg -> false;
         exit:{diameter_codec, encode, _} -> false;
@@ -303,7 +303,7 @@ valid_s13_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_s13_validation:validate(Decoded, answer) =:= ok
+            necto_diameter_s13_validation:validate(Decoded, answer) =:= ok
     catch
         _:_ -> false
     end.
@@ -312,7 +312,7 @@ valid_slg_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_slg_validation:validate(Decoded, answer) =:= ok
+            necto_diameter_slg_validation:validate(Decoded, answer) =:= ok
     catch
         _:_ -> false
     end.
@@ -321,7 +321,7 @@ valid_slh_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_slh_validation:validate(Decoded, answer) =:= ok
+            necto_diameter_slh_validation:validate(Decoded, answer) =:= ok
     catch
         _:_ -> false
     end.
@@ -330,7 +330,7 @@ valid_cx_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_cx_validation:validate(Decoded, answer, proxy) =:= ok
+            necto_diameter_cx_validation:validate(Decoded, answer, proxy) =:= ok
     catch
         _:_ -> false
     end.
@@ -339,7 +339,7 @@ valid_sh_answer(Answer, Dictionary) ->
     try diameter_codec:encode(Dictionary, Answer) of
         #diameter_packet{bin = Wire} when is_binary(Wire) ->
             Decoded = diameter_codec:decode(Dictionary, Wire),
-            opendsc_sh_validation:validate(Decoded, answer, proxy) =:= ok
+            necto_diameter_sh_validation:validate(Decoded, answer, proxy) =:= ok
     catch
         _:_ -> false
     end.

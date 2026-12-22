@@ -6,7 +6,7 @@ missing_and_duplicate_subscriber_never_validate_test() ->
     lists:foreach(
         fun(Avps) ->
             Packet = packet(true, Avps),
-            ?assertMatch({error, _}, opendsc_slh_validation:validate(Packet, request))
+            ?assertMatch({error, _}, necto_diameter_slh_validation:validate(Packet, request))
         end,
         [
             base_avps(),
@@ -20,10 +20,10 @@ missing_and_duplicate_subscriber_never_validate_test() ->
 mme_and_non_mme_serving_node_results_test() ->
     MME = packet(false, base_avps() ++ [avp(268, undefined, <<2001:32>>),
         grouped(2401, [avp(2402, 10415, <<"mme.example.net">>)])]),
-    ?assertEqual(ok, opendsc_slh_validation:validate(MME, answer)),
+    ?assertEqual(ok, necto_diameter_slh_validation:validate(MME, answer)),
     SGSN = packet(false, base_avps() ++ [avp(268, undefined, <<2001:32>>),
         grouped(2401, [avp(2409, 10415, <<"sgsn.example.net">>)])]),
-    ?assertMatch({error, #{result_code := 5004}}, opendsc_slh_validation:validate(SGSN, answer)).
+    ?assertMatch({error, #{result_code := 5004}}, necto_diameter_slh_validation:validate(SGSN, answer)).
 
 base_avps() ->
     [

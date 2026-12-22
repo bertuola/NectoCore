@@ -13,13 +13,13 @@ pnr_missing_destination_test() ->
         },
         avps = []
     },
-    ?assertMatch({error, _}, opendsc_sh_validation:validate(Packet, request)).
+    ?assertMatch({error, _}, necto_diameter_sh_validation:validate(Packet, request)).
 
 packets_without_wire_bytes_test() ->
     Packet = #diameter_packet{header = #diameter_header{application_id = 16777217}},
     ?assertEqual(
         {error, #{result_code => 5015}},
-        opendsc_sh_validation:validate(Packet, request)
+        necto_diameter_sh_validation:validate(Packet, request)
     ).
 
 missing_command_specific_avps_test() ->
@@ -30,7 +30,7 @@ missing_command_specific_avps_test() ->
                 Packet = packet(Command, Base ++ Extra),
                 ?assertMatch(
                     {error, #{result_code := 5005, failed_avp := #diameter_avp{code = Missing}}},
-                    opendsc_sh_validation:validate(Packet, request)
+                    necto_diameter_sh_validation:validate(Packet, request)
                 )
             end,
             [
@@ -60,10 +60,10 @@ conditional_access_keys_test() ->
                                 failed_avp := #diameter_avp{
                                     code = Missing, vendor_id = 10415
                                 }
-                            } = Error} = opendsc_sh_validation:validate(Packet, request, Role),
+                            } = Error} = necto_diameter_sh_validation:validate(Packet, request, Role),
                         ?assertMatch(
                             {ok, #diameter_avp{code = Missing, vendor_id = 10415}},
-                            opendsc_sh_validation:wire_failed_avp(Packet, Error)
+                            necto_diameter_sh_validation:wire_failed_avp(Packet, Error)
                         ),
                         Valid = packet(
                             Command,
@@ -72,7 +72,7 @@ conditional_access_keys_test() ->
                                     avp(Missing, 10415, <<0:32>>)
                                 ]
                         ),
-                        ?assertEqual(ok, opendsc_sh_validation:validate(Valid, request, Role))
+                        ?assertEqual(ok, necto_diameter_sh_validation:validate(Valid, request, Role))
                     end,
                     [relay, proxy]
                 )
@@ -96,10 +96,10 @@ location_selector_constraints_test() ->
                 lists:foreach(
                     fun(Role) ->
                         {error, #{result_code := 5004, failed_avp := #diameter_avp{code = Code}} =
-                            Error} = opendsc_sh_validation:validate(Packet, request, Role),
+                            Error} = necto_diameter_sh_validation:validate(Packet, request, Role),
                         ?assertMatch(
                             {ok, #diameter_avp{code = Code, vendor_id = 10415}},
-                            opendsc_sh_validation:wire_failed_avp(Packet, Error)
+                            necto_diameter_sh_validation:wire_failed_avp(Packet, Error)
                         )
                     end,
                     [relay, proxy]
@@ -109,14 +109,14 @@ location_selector_constraints_test() ->
         ),
         ?assertEqual(
             ok,
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 packet(306, Base ++ [avp(718, 10415, <<1:32>>)]), request
             )
         ),
         Passive = replace(707, avp(707, 10415, <<0:32>>), Base),
         ?assertEqual(
             ok,
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 packet(306, Passive ++ [avp(714, 10415, <<0:32>>), avp(718, 10415, <<0:32>>)]),
                 request
             )
@@ -146,14 +146,14 @@ repository_and_subscription_access_keys_test() ->
                                 failed_avp := #diameter_avp{
                                     code = Missing, vendor_id = 10415
                                 }
-                            } = Error} = opendsc_sh_validation:validate(Packet, request, Role),
+                            } = Error} = necto_diameter_sh_validation:validate(Packet, request, Role),
                         ?assertMatch(
                             {ok, #diameter_avp{code = Missing, vendor_id = 10415}},
-                            opendsc_sh_validation:wire_failed_avp(Packet, Error)
+                            necto_diameter_sh_validation:wire_failed_avp(Packet, Error)
                         ),
                         ?assertEqual(
                             ok,
-                            opendsc_sh_validation:validate(
+                            necto_diameter_sh_validation:validate(
                                 packet(Command, Base ++ [avp(Missing, 10415, Value)]), request, Role
                             )
                         )
@@ -182,7 +182,7 @@ mutually_exclusive_wildcards_test() ->
                 Packet = packet(Command, request_avps() ++ Extra ++ Wildcards),
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_sh_validation:validate(Packet, request)
+                    necto_diameter_sh_validation:validate(Packet, request)
                 )
             end,
             Cases
@@ -225,7 +225,7 @@ malformed_and_duplicate_request_avps_test() ->
                     fun(Role) ->
                         ?assertMatch(
                             {error, #{result_code := ResultCode}},
-                            opendsc_sh_validation:validate(Packet, request, Role)
+                            necto_diameter_sh_validation:validate(Packet, request, Role)
                         )
                     end,
                     [relay, proxy]
@@ -249,15 +249,15 @@ pnr_unknown_mandatory_avp_test() ->
                     Unknown
                 ]
         ),
-        Error = opendsc_sh_validation:validate(Packet, request, proxy),
+        Error = necto_diameter_sh_validation:validate(Packet, request, proxy),
         ?assertMatch({error, #{result_code := 5001}}, Error),
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), <<"private-marker">>)),
         {error, ErrorInfo} = Error,
         ?assertMatch(
             {ok, #diameter_avp{code = 999999, data = <<"private-marker">>}},
-            opendsc_sh_validation:wire_failed_avp(Packet, ErrorInfo)
+            necto_diameter_sh_validation:wire_failed_avp(Packet, ErrorInfo)
         ),
-        ?assertEqual(ok, opendsc_sh_validation:validate(Packet, request, relay))
+        ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, request, relay))
     end).
 
 unknown_mandatory_avp_handling_for_each_sh_command_test() ->
@@ -276,9 +276,9 @@ unknown_mandatory_avp_handling_for_each_sh_command_test() ->
                 Packet = packet(Command, request_avps() ++ Extra ++ [Unknown]),
                 ?assertMatch(
                     {error, #{result_code := 5001}},
-                    opendsc_sh_validation:validate(Packet, request, proxy)
+                    necto_diameter_sh_validation:validate(Packet, request, proxy)
                 ),
-                ?assertEqual(ok, opendsc_sh_validation:validate(Packet, request, relay))
+                ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, request, relay))
             end,
             Cases
         )
@@ -287,10 +287,10 @@ unknown_mandatory_avp_handling_for_each_sh_command_test() ->
 missing_avp_wire_example_test() ->
     with_diameter(fun() ->
         Packet = packet(309, request_avps() ++ [avp(293, undefined, <<"as.example.net">>)]),
-        {error, #{result_code := 5005} = Error} = opendsc_sh_validation:validate(Packet, request),
+        {error, #{result_code := 5005} = Error} = necto_diameter_sh_validation:validate(Packet, request),
         ?assertMatch(
             {ok, #diameter_avp{code = 702, vendor_id = 10415, is_mandatory = true}},
-            opendsc_sh_validation:wire_failed_avp(Packet, Error)
+            necto_diameter_sh_validation:wire_failed_avp(Packet, Error)
         )
     end).
 
@@ -312,9 +312,9 @@ nested_failed_avp_is_recovered_only_from_its_recorded_path_test() ->
                 ]
         ),
         {error, #{result_code := 5001, failed_avp_path := Path} = Error} =
-            opendsc_sh_validation:validate(Packet, request, proxy),
+            necto_diameter_sh_validation:validate(Packet, request, proxy),
         ?assertEqual(nomatch, binary:match(term_to_binary(Error), Secret)),
-        {ok, Failed} = opendsc_sh_validation:wire_failed_avp(Packet, Error),
+        {ok, Failed} = necto_diameter_sh_validation:wire_failed_avp(Packet, Error),
         ?assertMatch(
             #diameter_avp{code = 700, data = [#diameter_avp{code = 999999, data = Secret}]},
             Failed
@@ -341,7 +341,7 @@ nested_failed_avp_is_recovered_only_from_its_recorded_path_test() ->
         ),
         ?assertNotEqual(nomatch, binary:match(FailureWire, Secret)),
         ?assertEqual(nomatch, binary:match(FailureWire, <<"sip:test@example.net">>)),
-        ?assertEqual(ok, opendsc_sh_validation:validate(Packet, request, relay)),
+        ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, request, relay)),
         #diameter_packet{errors = DecodeErrors} = diameter_codec:decode(
             opendsc_sh_r19, Packet#diameter_packet.bin
         ),
@@ -351,7 +351,7 @@ nested_failed_avp_is_recovered_only_from_its_recorded_path_test() ->
         ),
         ?assertEqual(
             {error, unavailable},
-            opendsc_sh_validation:wire_failed_avp(Packet, Error#{failed_avp_path := [1]})
+            necto_diameter_sh_validation:wire_failed_avp(Packet, Error#{failed_avp_path := [1]})
         ),
         ?assert(length(Path) > 1)
     end).
@@ -373,11 +373,11 @@ answer_requires_one_result_test() ->
         Base = lists:sublist(request_avps(), 5),
         ?assertMatch(
             {error, #{result_code := 5005}},
-            opendsc_sh_validation:validate(answer(306, Base), answer)
+            necto_diameter_sh_validation:validate(answer(306, Base), answer)
         ),
         ?assertEqual(
             ok,
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 answer(306, Base ++ [avp(268, undefined, <<2001:32>>)]), answer
             )
         )
@@ -395,12 +395,12 @@ answer_result_values_test() ->
             avp(298, undefined, <<5001:32>>)
         ]),
         Packet = answer(306, Base ++ [Experimental]),
-        ?assertEqual(ok, opendsc_sh_validation:validate(Packet, answer)),
+        ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, answer)),
         lists:foreach(
             fun(Extra) ->
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_sh_validation:validate(answer(306, Base ++ Extra), answer)
+                    necto_diameter_sh_validation:validate(answer(306, Base ++ Extra), answer)
                 )
             end,
             [[avp(268, undefined, <<3004:32>>)], [BadVendor]]
@@ -423,20 +423,20 @@ answer_decoder_errors_for_all_commands_test() ->
                     fun(Role) ->
                         ?assertMatch(
                             {error, #{result_code := 5009}},
-                            opendsc_sh_validation:validate(Duplicate, answer, Role)
+                            necto_diameter_sh_validation:validate(Duplicate, answer, Role)
                         ),
                         ?assertMatch(
                             {error, #{result_code := 5014}},
-                            opendsc_sh_validation:validate(Malformed, answer, Role)
+                            necto_diameter_sh_validation:validate(Malformed, answer, Role)
                         )
                     end,
                     [relay, proxy]
                 ),
                 ?assertMatch(
                     {error, #{result_code := 5001}},
-                    opendsc_sh_validation:validate(WithUnknown, answer, proxy)
+                    necto_diameter_sh_validation:validate(WithUnknown, answer, proxy)
                 ),
-                ?assertEqual(ok, opendsc_sh_validation:validate(WithUnknown, answer, relay))
+                ?assertEqual(ok, necto_diameter_sh_validation:validate(WithUnknown, answer, relay))
             end,
             [306, 307, 308, 309]
         )
@@ -454,7 +454,7 @@ answer_proxiable_flag_test() ->
                     fun(Role) ->
                         ?assertMatch(
                             {error, #{result_code := 3008}},
-                            opendsc_sh_validation:validate(Packet, answer, Role)
+                            necto_diameter_sh_validation:validate(Packet, answer, Role)
                         )
                     end,
                     [relay, proxy]
@@ -485,11 +485,11 @@ protocol_error_answer_test() ->
         #diameter_packet{bin = Wire} = diameter_codec:encode(
             diameter_gen_base_rfc6733, [Header | Avps]
         ),
-        ?assertEqual(ok, opendsc_sh_validation:validate(#diameter_packet{bin = Wire}, answer)),
+        ?assertEqual(ok, necto_diameter_sh_validation:validate(#diameter_packet{bin = Wire}, answer)),
         <<Prefix:4/binary, Flags:8, Rest/binary>> = Wire,
         ?assertMatch(
             {error, #{result_code := 3008}},
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 #diameter_packet{bin = <<Prefix/binary, (Flags band 16#BF), Rest/binary>>},
                 answer
             )
@@ -519,7 +519,7 @@ protocol_error_answer_for_unsupported_command_is_rejected_test() ->
         ),
         ?assertEqual(
             {error, #{result_code => 5011}},
-            opendsc_sh_validation:validate(#diameter_packet{bin = Wire}, answer)
+            necto_diameter_sh_validation:validate(#diameter_packet{bin = Wire}, answer)
         )
     end).
 
@@ -536,13 +536,13 @@ wire_version_and_length_test() ->
             ),
         ?assertMatch(
             {error, _},
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 #diameter_packet{bin = <<2, Length:24, Rest/binary>>}, request
             )
         ),
         ?assertMatch(
             {error, _},
-            opendsc_sh_validation:validate(
+            necto_diameter_sh_validation:validate(
                 #diameter_packet{bin = <<1, (Length - 4):24, Rest/binary>>}, request
             )
         )
@@ -561,7 +561,7 @@ invalid_application_envelope_test() ->
             fun(Avps) ->
                 ?assertMatch(
                     {error, #{result_code := 5004}},
-                    opendsc_sh_validation:validate(packet(309, Avps ++ Extra), request)
+                    necto_diameter_sh_validation:validate(packet(309, Avps ++ Extra), request)
                 )
             end,
             [
@@ -582,7 +582,7 @@ empty_user_identity_is_rejected_test() ->
                     avp(702, 10415, <<"profile">>)
                 ]
         ),
-        ?assertMatch({error, _}, opendsc_sh_validation:validate(Packet, request))
+        ?assertMatch({error, _}, necto_diameter_sh_validation:validate(Packet, request))
     end).
 
 external_identifier_is_accepted_test() ->
@@ -600,7 +600,7 @@ external_identifier_is_accepted_test() ->
                     avp(702, 10415, <<"profile">>)
                 ]
         ),
-        ?assertEqual(ok, opendsc_sh_validation:validate(Packet, request))
+        ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, request))
     end).
 
 request_avps() ->

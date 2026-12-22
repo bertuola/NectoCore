@@ -5,22 +5,22 @@
 sequence_comparison_test() ->
     Max = 16#FFFFFFFFFFFFFFFF,
     OnePercent = Max div 100,
-    ?assert(opendsc_doic:sequence_newer(11, 10)),
-    ?assertNot(opendsc_doic:sequence_newer(10, 10)),
-    ?assertNot(opendsc_doic:sequence_newer(9, 10)),
-    ?assert(opendsc_doic:sequence_newer(0, Max)),
-    ?assert(opendsc_doic:sequence_newer(OnePercent, Max - OnePercent)),
-    ?assertNot(opendsc_doic:sequence_newer(OnePercent + 1, Max)),
-    ?assertNot(opendsc_doic:sequence_newer(0, Max - OnePercent - 1)).
+    ?assert(necto_diameter_doic:sequence_newer(11, 10)),
+    ?assertNot(necto_diameter_doic:sequence_newer(10, 10)),
+    ?assertNot(necto_diameter_doic:sequence_newer(9, 10)),
+    ?assert(necto_diameter_doic:sequence_newer(0, Max)),
+    ?assert(necto_diameter_doic:sequence_newer(OnePercent, Max - OnePercent)),
+    ?assertNot(necto_diameter_doic:sequence_newer(OnePercent + 1, Max)),
+    ?assertNot(necto_diameter_doic:sequence_newer(0, Max - OnePercent - 1)).
 
 received_validity_test() ->
-    ?assertEqual(30, opendsc_doic:received_validity(undefined)),
-    ?assertEqual(0, opendsc_doic:received_validity(0)),
-    ?assertEqual(86400, opendsc_doic:received_validity(86400)),
-    ?assertEqual(30, opendsc_doic:received_validity(86401)),
-    ?assertEqual(30, opendsc_doic:received_validity(16#FFFFFFFF)),
-    ?assertError(function_clause, opendsc_doic:received_validity(-1)),
-    ?assertError(function_clause, opendsc_doic:received_validity(16#100000000)).
+    ?assertEqual(30, necto_diameter_doic:received_validity(undefined)),
+    ?assertEqual(0, necto_diameter_doic:received_validity(0)),
+    ?assertEqual(86400, necto_diameter_doic:received_validity(86400)),
+    ?assertEqual(30, necto_diameter_doic:received_validity(86401)),
+    ?assertEqual(30, necto_diameter_doic:received_validity(16#FFFFFFFF)),
+    ?assertError(function_clause, necto_diameter_doic:received_validity(-1)),
+    ?assertError(function_clause, necto_diameter_doic:received_validity(16#100000000)).
 
 wire_reports_are_independent_test() ->
     Reports = [
@@ -58,7 +58,7 @@ wire_reports_are_independent_test() ->
             }},
             {error, invalid_report}
         ]},
-        opendsc_doic:decode_reports(Packet)
+        necto_diameter_doic:decode_reports(Packet)
     ).
 
 raw_peer_report_and_malformed_group_test() ->
@@ -88,21 +88,21 @@ raw_peer_report_and_malformed_group_test() ->
     Packet = #diameter_packet{header = Header, avps = [avp(623, Raw)]},
     ?assertMatch(
         {ok, [{ok, #{scope := peer, target := Peer, sequence := 9, reduction := 100}}]},
-        opendsc_doic:decode_reports(Packet)
+        necto_diameter_doic:decode_reports(Packet)
     ),
     ?assertEqual(
         {ok, [{error, invalid_report}]},
-        opendsc_doic:decode_reports(Packet#diameter_packet{avps = [avp(623, <<Raw/binary, 1>>)]})
+        necto_diameter_doic:decode_reports(Packet#diameter_packet{avps = [avp(623, <<Raw/binary, 1>>)]})
     ),
     ?assertEqual(
         {ok, [{error, invalid_report}]},
-        opendsc_doic:decode_reports(Packet#diameter_packet{
+        necto_diameter_doic:decode_reports(Packet#diameter_packet{
             avps = [avp(623, <<Raw/binary, 700:32, 16#40:8, 8:24>>)]
         })
     ),
     ?assertMatch(
         {ok, [{ok, #{scope := peer}}]},
-        opendsc_doic:decode_reports(Packet#diameter_packet{
+        necto_diameter_doic:decode_reports(Packet#diameter_packet{
             avps = [avp(623, <<Raw/binary, 700:32, 0:8, 8:24>>)]
         })
     ).
@@ -117,11 +117,11 @@ malformed_wire_reports_are_rejected_test() ->
     Packet = wire_answer([report(0, Children) || Children <- Cases]),
     ?assertEqual(
         {ok, lists:duplicate(length(Cases), {error, invalid_report})},
-        opendsc_doic:decode_reports(Packet)
+        necto_diameter_doic:decode_reports(Packet)
     ),
     ?assertMatch(
         {ok, [{error, invalid_report}]},
-        opendsc_doic:decode_reports(
+        necto_diameter_doic:decode_reports(
             wire_answer([
                 report(2, [avp(624, <<1:64>>), avp(627, <<1:32>>)])
             ])
@@ -129,7 +129,7 @@ malformed_wire_reports_are_rejected_test() ->
     ),
     ?assertMatch(
         {ok, [{error, invalid_report}]},
-        opendsc_doic:decode_reports(
+        necto_diameter_doic:decode_reports(
             wire_answer([
                 report(2, [
                     avp(624, <<1:64>>),
@@ -140,13 +140,13 @@ malformed_wire_reports_are_rejected_test() ->
             ])
         )
     ),
-    ?assertEqual({error, invalid_packet}, opendsc_doic:decode_reports(#diameter_packet{})).
+    ?assertEqual({error, invalid_packet}, necto_diameter_doic:decode_reports(#diameter_packet{})).
 
 answer_capabilities_are_transaction_scoped_test() ->
     Peer = <<"peer.example">>,
     ?assertEqual(
         {ok, #{loss => true, peer_report => true}},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<17:64>>), avp(648, <<1:64>>), avp(649, Peer)])
             ]),
@@ -155,7 +155,7 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {ok, #{loss => true, peer_report => false}},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<17:64>>), avp(648, <<1:64>>), avp(649, <<"other.example">>)])
             ]),
@@ -164,11 +164,11 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {ok, #{loss => true, peer_report => false}},
-        opendsc_doic:decode_capabilities(wire_answer([features([])]), Peer)
+        necto_diameter_doic:decode_capabilities(wire_answer([features([])]), Peer)
     ),
     ?assertEqual(
         {ok, #{loss => true, peer_report => true}},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<17:64>>), avp(648, <<1:64>>), avp(649, <<"PEER.example">>)])
             ]),
@@ -177,7 +177,7 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {ok, #{loss => true, peer_report => false}},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<17:64>>), avp(648, <<2:64>>), avp(649, Peer)])
             ]),
@@ -186,7 +186,7 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {ok, #{loss => false, peer_report => false}},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<2:64>>)])
             ]),
@@ -195,15 +195,15 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:decode_capabilities(wire_answer([features([avp(622, <<0:64>>)])]), Peer)
+        necto_diameter_doic:decode_capabilities(wire_answer([features([avp(622, <<0:64>>)])]), Peer)
     ),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:decode_capabilities(wire_answer([features([]), features([])]), Peer)
+        necto_diameter_doic:decode_capabilities(wire_answer([features([]), features([])]), Peer)
     ),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             wire_answer([
                 features([avp(622, <<1:64>>), avp(622, <<1:64>>)])
             ]),
@@ -212,7 +212,7 @@ answer_capabilities_are_transaction_scoped_test() ->
     ),
     ?assertEqual(
         {error, missing_capabilities},
-        opendsc_doic:decode_capabilities(wire_answer([]), Peer)
+        necto_diameter_doic:decode_capabilities(wire_answer([]), Peer)
     ).
 
 request_capabilities_replace_source_and_preserve_extensions_test() ->
@@ -222,7 +222,7 @@ request_capabilities_replace_source_and_preserve_extensions_test() ->
         ])
     ]),
     Request = [Header#diameter_header{is_request = true} | Avps],
-    {ok, Updated} = opendsc_doic:advertise_request(Request, <<"agent.example">>),
+    {ok, Updated} = necto_diameter_doic:advertise_request(Request, <<"agent.example">>),
     #diameter_packet{avps = Decoded} = decode_wire(Updated),
     [[_ | Children]] = [Group || Group = [#diameter_avp{code = 621} | _] <- Decoded],
     ?assertMatch(
@@ -252,27 +252,27 @@ request_capabilities_reject_malformed_input_test() ->
     ]),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:advertise_request(
+        necto_diameter_doic:advertise_request(
             [Header#diameter_header{is_request = true} | Avps], <<"agent.example">>
         )
     ),
     ?assertEqual(
         {error, invalid_packet},
-        opendsc_doic:advertise_request([Header | Avps], <<"agent.example">>)
+        necto_diameter_doic:advertise_request([Header | Avps], <<"agent.example">>)
     ).
 
 request_capabilities_are_added_when_absent_test() ->
     #diameter_packet{header = Header, avps = Avps} = wire_answer([]),
     Request = [Header#diameter_header{is_request = true} | Avps],
-    {ok, Updated} = opendsc_doic:advertise_request(Request, <<"agent.example">>),
+    {ok, Updated} = necto_diameter_doic:advertise_request(Request, <<"agent.example">>),
     Decoded = decode_wire(Updated),
     ?assertEqual(
         {ok, #{doic => true, loss => true, peer_report => true}},
-        opendsc_doic:request_capabilities(Decoded, <<"agent.example">>)
+        necto_diameter_doic:request_capabilities(Decoded, <<"agent.example">>)
     ),
     ?assertEqual(
         {error, invalid_identity},
-        opendsc_doic:advertise_request(Request, <<"not a valid identity">>)
+        necto_diameter_doic:advertise_request(Request, <<"not a valid identity">>)
     ).
 
 incoming_request_capabilities_check_ingress_identity_test() ->
@@ -282,19 +282,19 @@ incoming_request_capabilities_check_ingress_identity_test() ->
     Request = #diameter_packet{header = Header#diameter_header{is_request = true}, avps = Avps},
     ?assertEqual(
         {ok, #{doic => true, loss => true, peer_report => true}},
-        opendsc_doic:request_capabilities(Request, <<"ingress.example">>)
+        necto_diameter_doic:request_capabilities(Request, <<"ingress.example">>)
     ),
     ?assertEqual(
         {ok, #{doic => true, loss => true, peer_report => false}},
-        opendsc_doic:request_capabilities(Request, <<"other.example">>)
+        necto_diameter_doic:request_capabilities(Request, <<"other.example">>)
     ),
     ?assertEqual(
         {ok, #{doic => false, loss => false, peer_report => false}},
-        opendsc_doic:request_capabilities(Request#diameter_packet{avps = []}, <<"ingress.example">>)
+        necto_diameter_doic:request_capabilities(Request#diameter_packet{avps = []}, <<"ingress.example">>)
     ),
     ?assertEqual(
         {error, invalid_packet},
-        opendsc_doic:request_capabilities(
+        necto_diameter_doic:request_capabilities(
             Request#diameter_packet{header = Header}, <<"ingress.example">>
         )
     ).
@@ -308,22 +308,22 @@ raw_capabilities_are_validated_for_both_sides_test() ->
     Answer = Packet#diameter_packet{avps = [avp(621, Raw)]},
     ?assertEqual(
         {ok, #{loss => true, peer_report => true}},
-        opendsc_doic:decode_capabilities(Answer, Peer)
+        necto_diameter_doic:decode_capabilities(Answer, Peer)
     ),
     Request = Answer#diameter_packet{header = Header#diameter_header{is_request = true}},
     ?assertEqual(
         {ok, #{doic => true, loss => true, peer_report => true}},
-        opendsc_doic:request_capabilities(Request, Peer)
+        necto_diameter_doic:request_capabilities(Request, Peer)
     ),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:request_capabilities(
+        necto_diameter_doic:request_capabilities(
             Request#diameter_packet{avps = [avp(621, <<Raw/binary, 1>>)]}, Peer
         )
     ),
     ?assertEqual(
         {error, invalid_capabilities},
-        opendsc_doic:decode_capabilities(
+        necto_diameter_doic:decode_capabilities(
             Answer#diameter_packet{
                 avps = [avp(621, <<Raw/binary, 700:32, 16#40:8, 8:24>>)]
             },
@@ -336,19 +336,19 @@ raw_capabilities_and_host_report_survive_base_relay_test() ->
     RawHost = raw_group([{624, <<1:64>>}, {626, <<0:32>>}, {627, <<25:32>>}]),
     #diameter_packet{avps = Avps} = Packet = wire_answer([]),
     RawPacket = Packet#diameter_packet{avps = Avps ++ [avp(621, RawFeatures), avp(623, RawHost)]},
-    {ok, Relayed} = opendsc_doic:relay_answer(
+    {ok, Relayed} = necto_diameter_doic:relay_answer(
         RawPacket, #{doic => true, peer_report => false}, <<"agent.example">>
     ),
     Reencoded = decode_wire([Relayed#diameter_packet.header | Relayed#diameter_packet.avps]),
-    ?assertMatch({ok, [{ok, #{scope := host}}]}, opendsc_doic:decode_reports(Reencoded)),
+    ?assertMatch({ok, [{ok, #{scope := host}}]}, necto_diameter_doic:decode_reports(Reencoded)),
     ?assertEqual(
         {ok, #{loss => true, peer_report => false}},
-        opendsc_doic:decode_capabilities(Reencoded, <<"agent.example">>)
+        necto_diameter_doic:decode_capabilities(Reencoded, <<"agent.example">>)
     ),
     RawPeer = raw_group([
         {624, <<1:64>>}, {626, <<2:32>>}, {627, <<25:32>>}, {649, <<"peer.example">>}
     ]),
-    {ok, PeerRelayed} = opendsc_doic:relay_answer(
+    {ok, PeerRelayed} = necto_diameter_doic:relay_answer(
         RawPacket#diameter_packet{avps = Avps ++ [avp(621, RawFeatures), avp(623, RawPeer)]},
         #{doic => true, peer_report => true},
         <<"agent.example">>
@@ -356,10 +356,10 @@ raw_capabilities_and_host_report_survive_base_relay_test() ->
     PeerReencoded = decode_wire([
         PeerRelayed#diameter_packet.header | PeerRelayed#diameter_packet.avps
     ]),
-    ?assertEqual({ok, []}, opendsc_doic:decode_reports(PeerReencoded)),
+    ?assertEqual({ok, []}, necto_diameter_doic:decode_reports(PeerReencoded)),
     ?assertEqual(
         {ok, #{loss => true, peer_report => true}},
-        opendsc_doic:decode_capabilities(PeerReencoded, <<"agent.example">>)
+        necto_diameter_doic:decode_capabilities(PeerReencoded, <<"agent.example">>)
     ).
 
 raw_group(Entries) ->
@@ -395,14 +395,14 @@ local_answer_strips_doic_but_preserves_unrelated_values_test() ->
                 'User-Name' => <<"user">>
             }
         ],
-        opendsc_doic:strip_answer_message(Message)
+        necto_diameter_doic:strip_answer_message(Message)
     ).
 
 local_peer_report_wire_roundtrip_test() ->
     Identity = <<"agent.example">>,
     lists:foreach(
         fun({Sequence, Reduction, Validity}) ->
-            {ok, Report} = opendsc_doic:encode_local_peer_report(
+            {ok, Report} = necto_diameter_doic:encode_local_peer_report(
                 Sequence, Reduction, Validity, Identity
             ),
             #diameter_packet{header = Header, avps = Avps} = wire_answer([]),
@@ -418,7 +418,7 @@ local_peer_report_wire_roundtrip_test() ->
                         validity := Validity
                     }}
                 ]},
-                opendsc_doic:decode_reports(Decoded)
+                necto_diameter_doic:decode_reports(Decoded)
             )
         end,
         [{0, 25, 30}, {16#FFFFFFFFFFFFFFFF, 100, 86400}, {1, 25, 0}]
@@ -430,7 +430,7 @@ local_peer_report_rejects_invalid_values_test() ->
         fun({Sequence, Reduction, Validity, Source}) ->
             ?assertEqual(
                 {error, invalid_report},
-                opendsc_doic:encode_local_peer_report(Sequence, Reduction, Validity, Source)
+                necto_diameter_doic:encode_local_peer_report(Sequence, Reduction, Validity, Source)
             )
         end,
         [
@@ -450,7 +450,7 @@ relay_answer_strips_doic_for_unsupported_upstream_test() ->
         report(0, [avp(624, <<2:64>>), avp(627, <<50:32>>)]),
         avp(7000, <<1, 2, 3>>)
     ]),
-    {ok, Clean} = opendsc_doic:relay_answer(
+    {ok, Clean} = necto_diameter_doic:relay_answer(
         Packet, #{doic => false, peer_report => false}, <<"agent.example">>
     ),
     #diameter_packet{avps = Avps, header = Header, bin = Bin} = Clean,
@@ -471,14 +471,14 @@ relay_answer_advertises_only_upstream_capabilities_test() ->
     ]),
     lists:foreach(
         fun(PeerSupported) ->
-            {ok, Clean} = opendsc_doic:relay_answer(
+            {ok, Clean} = necto_diameter_doic:relay_answer(
                 Packet, #{doic => true, peer_report => PeerSupported}, <<"agent.example">>
             ),
             #diameter_packet{avps = Avps} =
                 Reencoded = decode_wire([
                     Clean#diameter_packet.header | Clean#diameter_packet.avps
                 ]),
-            ?assertMatch({ok, [{ok, #{scope := host}}]}, opendsc_doic:decode_reports(Reencoded)),
+            ?assertMatch({ok, [{ok, #{scope := host}}]}, necto_diameter_doic:decode_reports(Reencoded)),
             [[_ | Children]] = [Group || Group = [#diameter_avp{code = 621} | _] <- Avps],
             case PeerSupported of
                 true ->
@@ -504,7 +504,7 @@ relay_answer_advertises_only_upstream_capabilities_test() ->
 
 relay_answer_preserves_selected_base_algorithm_test() ->
     Packet = wire_answer([features([avp(622, <<2:64>>)])]),
-    {ok, Clean} = opendsc_doic:relay_answer(
+    {ok, Clean} = necto_diameter_doic:relay_answer(
         Packet, #{doic => true, peer_report => true}, <<"agent.example">>
     ),
     #diameter_packet{avps = Avps} = decode_wire([
@@ -523,14 +523,14 @@ relay_answer_drops_malformed_base_reports_test() ->
         report(1, [avp(624, <<2:64>>), avp(627, <<50:32>>)]),
         report(3, [avp(624, <<3:64>>), avp(627, <<50:32>>)])
     ]),
-    {ok, Clean} = opendsc_doic:relay_answer(
+    {ok, Clean} = necto_diameter_doic:relay_answer(
         Packet, #{doic => true, peer_report => false}, <<"agent.example">>
     ),
     #diameter_packet{avps = Avps} =
         Reencoded = decode_wire([
             Clean#diameter_packet.header | Clean#diameter_packet.avps
         ]),
-    ?assertMatch({ok, [{ok, #{scope := realm}}]}, opendsc_doic:decode_reports(Reencoded)),
+    ?assertMatch({ok, [{ok, #{scope := realm}}]}, necto_diameter_doic:decode_reports(Reencoded)),
     ?assertEqual(1, length([Group || Group = [#diameter_avp{code = 623} | _] <- Avps])).
 
 avp(Code, Data) ->

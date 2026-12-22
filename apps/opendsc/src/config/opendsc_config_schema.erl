@@ -194,7 +194,7 @@
     port => 1..65535,
     bind_device => binary(),
     sctp_parameters => binary(),
-    sctp_params => opendsc_sctp_params:params(),
+    sctp_params => necto_diameter_sctp_params:params(),
     local_identity => host(),
     diameter_timer_set => binary()
 }.
@@ -4160,11 +4160,11 @@ sctp_parameters(E, Transport, Sets, P) ->
         {error, tcp} ->
             P;
         {error, sctp} ->
-            Params = opendsc_sctp_params:default(),
+            Params = necto_diameter_sctp_params:default(),
             P#{sctp_params => Params};
         {{ok, Name}, sctp} ->
             ensure(is_binary(Name) andalso Name =/= <<>>, sctp_parameters, invalid_string),
-            case maps:find(Name, Sets#{<<"default">> => {ok, opendsc_sctp_params:default()}}) of
+            case maps:find(Name, Sets#{<<"default">> => {ok, necto_diameter_sctp_params:default()}}) of
                 {ok, {ok, Params}} ->
                     P#{sctp_parameters => Name, sctp_params => Params};
                 {ok, {error, _}} ->
@@ -4252,7 +4252,7 @@ set_diagnostics(Raw, Sets) when is_map(Raw) ->
 
 parameter_sets(Sets) when is_map(Sets) ->
     lists:foreach(fun(Name) -> _ = nonempty(Name, sctp_parameter_sets) end, maps:keys(Sets)),
-    maps:map(fun(_, V) -> opendsc_sctp_params:validate(V) end, maps:remove(<<"default">>, Sets));
+    maps:map(fun(_, V) -> necto_diameter_sctp_params:validate(V) end, maps:remove(<<"default">>, Sets));
 parameter_sets(_) ->
     invalid(sctp_parameter_sets, invalid_type).
 

@@ -187,7 +187,7 @@ malformed_doic_inputs(_) ->
                 ]
             ]
         },
-        opendsc_doic:decode_reports(Packet) =:= {ok, [{error, invalid_report}]}
+        necto_diameter_doic:decode_reports(Packet) =:= {ok, [{error, invalid_report}]}
     end),
     run_property(Property, 5000, malformed_doic_inputs),
     RawProperty = proper:forall(proper_types:binary(), fun(Data) ->
@@ -195,7 +195,7 @@ malformed_doic_inputs(_) ->
             header = #diameter_header{application_id = 16777251, is_request = false},
             avps = [doic_avp(264, <<"target.example.net">>), doic_avp(623, Data)]
         },
-        case opendsc_doic:decode_reports(Packet) of
+        case necto_diameter_doic:decode_reports(Packet) of
             {ok, [{error, invalid_report}]} -> true;
             {ok, [{ok, #{scope := Scope}}]} -> lists:member(Scope, [host, realm, peer]);
             _ -> false
@@ -206,8 +206,8 @@ malformed_doic_inputs(_) ->
         Header = #diameter_header{application_id = 16777251, is_request = false},
         Packet = #diameter_packet{header = Header, avps = [doic_avp(621, Data)]},
         Request = Packet#diameter_packet{header = Header#diameter_header{is_request = true}},
-        AnswerResult = opendsc_doic:decode_capabilities(Packet, ?HOST),
-        RequestResult = opendsc_doic:request_capabilities(Request, ?HOST),
+        AnswerResult = necto_diameter_doic:decode_capabilities(Packet, ?HOST),
+        RequestResult = necto_diameter_doic:request_capabilities(Request, ?HOST),
         valid_capability_result(AnswerResult) andalso valid_capability_result(RequestResult)
     end),
     run_property(FeaturesProperty, 5000, malformed_doic_inputs).
@@ -465,7 +465,7 @@ malformed_sh_inputs(_) ->
         Property = proper:forall(Generator, fun({Command, Direction, Role, Mutation}) ->
             Wire = sh_wire(Command, Direction),
             Invalid = malformed_sh_wire(Wire, Mutation),
-            case opendsc_sh_validation:validate(#diameter_packet{bin = Invalid}, Direction, Role) of
+            case necto_diameter_sh_validation:validate(#diameter_packet{bin = Invalid}, Direction, Role) of
                 {error, #{result_code := Code}} = Error when Code >= 3000, Code =< 5999 ->
                     binary:match(term_to_binary(Error), ?SECRET) =:= nomatch;
                 _ ->
@@ -562,7 +562,7 @@ enumerated_value_property() ->
                 }
             ]
         },
-        case opendsc_s6a_validation:validate(Packet, request) of
+        case necto_diameter_s6a_validation:validate(Packet, request) of
             {error, #{result_code := 5004, failed_avp := #diameter_avp{code = 277}}} ->
                 true;
             _ ->
@@ -590,7 +590,7 @@ grouped_avp_wire(Payload) ->
     >>.
 
 malformed_s6a_result(Wire) ->
-    case opendsc_s6a_validation:validate(#diameter_packet{bin = Wire}, request) of
+    case necto_diameter_s6a_validation:validate(#diameter_packet{bin = Wire}, request) of
         {error, #{result_code := Code}} when Code >= 3000, Code =< 5999 ->
             true;
         Other ->

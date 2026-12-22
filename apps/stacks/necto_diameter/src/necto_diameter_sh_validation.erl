@@ -1,4 +1,4 @@
--module(opendsc_sh_validation).
+-module(necto_diameter_sh_validation).
 -moduledoc """
 Validate Sh application messages for TS 29.328 / TS 29.329.
 

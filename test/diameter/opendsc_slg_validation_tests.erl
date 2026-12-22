@@ -34,14 +34,14 @@ peer_fixture_identity_test() ->
     end.
 
 valid_plr_and_lrr_requests_test() ->
-    ?assertEqual(ok, opendsc_slg_validation:validate(request(8388620, plr_avps()), request)),
-    ?assertEqual(ok, opendsc_slg_validation:validate(request(8388621, lrr_avps()), request)).
+    ?assertEqual(ok, necto_diameter_slg_validation:validate(request(8388620, plr_avps()), request)),
+    ?assertEqual(ok, necto_diameter_slg_validation:validate(request(8388621, lrr_avps()), request)).
 
 missing_required_request_avp_test() ->
     Packet = request(8388620, lists:keydelete(293, #diameter_avp.code, plr_avps())),
     ?assertMatch(
         {error, #{result_code := 5005, failed_avp := #diameter_avp{code = 293, data = <<>>}}},
-        opendsc_slg_validation:validate(Packet, request)
+        necto_diameter_slg_validation:validate(Packet, request)
     ).
 
 duplicate_singleton_request_avp_test() ->
@@ -49,7 +49,7 @@ duplicate_singleton_request_avp_test() ->
     Duplicate = avp(293, undefined, <<"other-mme.example.net">>),
     ?assertMatch(
         {error, #{result_code := 5009, failed_avp := #diameter_avp{code = 293, data = <<>>}}},
-        opendsc_slg_validation:validate(request(8388620, Avps ++ [Duplicate]), request)
+        necto_diameter_slg_validation:validate(request(8388620, Avps ++ [Duplicate]), request)
     ).
 
 unsupported_mandatory_avp_is_reported_without_value_test() ->
@@ -58,7 +58,7 @@ unsupported_mandatory_avp_is_reported_without_value_test() ->
     },
     ?assertMatch(
         {error, #{result_code := 5001, failed_avp := #diameter_avp{data = <<>>}}},
-        opendsc_slg_validation:validate(Packet, request)
+        necto_diameter_slg_validation:validate(Packet, request)
     ).
 
 wrong_application_or_command_header_test() ->
@@ -69,19 +69,19 @@ wrong_application_or_command_header_test() ->
     WrongCommand = Packet#diameter_packet{
         header = (Packet#diameter_packet.header)#diameter_header{cmd_code = 4}
     },
-    ?assertMatch({error, #{result_code := 3001}}, opendsc_slg_validation:validate(WrongApplication, request)),
-    ?assertMatch({error, #{result_code := 3008}}, opendsc_slg_validation:validate(WrongCommand, request)).
+    ?assertMatch({error, #{result_code := 3001}}, necto_diameter_slg_validation:validate(WrongApplication, request)),
+    ?assertMatch({error, #{result_code := 3008}}, necto_diameter_slg_validation:validate(WrongCommand, request)).
 
 malformed_wire_packet_test() ->
     Packet = (request(8388620, plr_avps()))#diameter_packet{bin = <<1, 2, 3>>},
     ?assertMatch(
         {error, #{result_code := 5004}},
-        opendsc_slg_validation:validate(Packet, request)
+        necto_diameter_slg_validation:validate(Packet, request)
     ).
 
 valid_pla_and_lra_answers_test() ->
-    ?assertEqual(ok, opendsc_slg_validation:validate(answer(8388620, result_avps()), answer)),
-    ?assertEqual(ok, opendsc_slg_validation:validate(answer(8388621, result_avps()), answer)).
+    ?assertEqual(ok, necto_diameter_slg_validation:validate(answer(8388620, result_avps()), answer)),
+    ?assertEqual(ok, necto_diameter_slg_validation:validate(answer(8388621, result_avps()), answer)).
 
 answer_requires_exactly_one_result_test() ->
     Missing = answer(8388620, []),
@@ -89,27 +89,27 @@ answer_requires_exactly_one_result_test() ->
     Both = answer(8388620, result_avps() ++ [experimental_result()]),
     ?assertMatch(
         {error, #{result_code := 5005}},
-        opendsc_slg_validation:validate(Missing, answer)
+        necto_diameter_slg_validation:validate(Missing, answer)
     ),
     ?assertMatch(
         {error, #{result_code := 5009}},
-        opendsc_slg_validation:validate(Duplicate, answer)
+        necto_diameter_slg_validation:validate(Duplicate, answer)
     ),
     ?assertMatch(
         {error, #{result_code := 5004}},
-        opendsc_slg_validation:validate(Both, answer)
+        necto_diameter_slg_validation:validate(Both, answer)
     ).
 
 result_error_flag_must_match_test() ->
     Packet = answer(8388620, [avp(268, undefined, <<3002:32>>)]),
     ?assertMatch(
         {error, #{result_code := 5004}},
-        opendsc_slg_validation:validate(Packet, answer)
+        necto_diameter_slg_validation:validate(Packet, answer)
     ).
 
 valid_experimental_result_test() ->
     Packet = answer(8388620, [experimental_result()]),
-    ?assertEqual(ok, opendsc_slg_validation:validate(Packet, answer)).
+    ?assertEqual(ok, necto_diameter_slg_validation:validate(Packet, answer)).
 
 malformed_experimental_result_test() ->
     Packet = answer(8388620, [
@@ -120,7 +120,7 @@ malformed_experimental_result_test() ->
     ]),
     ?assertMatch(
         {error, #{result_code := 5004}},
-        opendsc_slg_validation:validate(Packet, answer)
+        necto_diameter_slg_validation:validate(Packet, answer)
     ).
 
 request(Command, Avps) ->

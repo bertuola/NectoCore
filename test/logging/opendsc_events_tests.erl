@@ -408,7 +408,7 @@ screening_event_privacy_and_fields_test() ->
     ).
 
 sctp_parameter_event_contract_test() ->
-    Params = opendsc_sctp_params:default(),
+    Params = necto_diameter_sctp_params:default(),
     Fields = Params#{sctp_parameter_set => <<"default">>, path_count => 2},
     lists:foreach(
         fun(Name) ->

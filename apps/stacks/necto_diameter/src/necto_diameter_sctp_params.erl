@@ -1,4 +1,4 @@
--module(opendsc_sctp_params).
+-module(necto_diameter_sctp_params).
 -moduledoc """
 SCTP parameter sets: built-in default, validation, consistency rule, mapping to
 `gen_sctp`/`inet` socket options and the runtime availability probe.
@@ -27,8 +27,14 @@ This module reads no configuration.
 -include_lib("kernel/include/inet_sctp.hrl").
 
 -export([
-    default/0, validate/1, consistent/2, socket_options/2, available/0, availability/0,
-    runtime_eligible/0, event_fields/3
+    default/0,
+    validate/1,
+    consistent/2,
+    socket_options/2,
+    available/0,
+    availability/0,
+    runtime_eligible/0,
+    event_fields/3
 ]).
 -ifdef(TEST).
 -export([test_availability/1, test_runtime/1, runtime_eligible/2]).

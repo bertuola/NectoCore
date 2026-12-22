@@ -1893,7 +1893,7 @@ doic_report_key(
     of
         true ->
             {ok, {Application, Scope, opendsc_routing:identity_key(Target)}, Sequence, Reduction,
-                opendsc_doic:received_validity(Validity)};
+                necto_diameter_doic:received_validity(Validity)};
         false ->
             error
     end;
@@ -1929,7 +1929,7 @@ store_valid_doic_report(
                 false ->
                     {error, invalid_doic_record};
                 true ->
-                    case opendsc_doic:sequence_newer(Sequence, Previous) of
+                    case necto_diameter_doic:sequence_newer(Sequence, Previous) of
                         true ->
                             put_doic_report(
                                 Key,
@@ -2129,7 +2129,7 @@ valid_doic_pool_entry(_) ->
     false.
 
 select_doic_filtered(Pool, Snapshot, Draws, S) ->
-    case opendsc_doic:filter_candidates(Snapshot, Draws) of
+    case necto_diameter_doic:filter_candidates(Snapshot, Draws) of
         {ok, #{eligible := Eligible} = Filtered} ->
             Ids = lists:usort([Id || {_, Id} <- Eligible]),
             Total = opendsc_routing:weight_total(Pool, Ids),
@@ -3434,7 +3434,7 @@ sctp_log_fields(C) ->
     Parameters =
         case C of
             #{peer := #{sctp_params := Params} = Peer} ->
-                opendsc_sctp_params:event_fields(
+                necto_diameter_sctp_params:event_fields(
                     Params,
                     maps:get(sctp_parameters, Peer, <<"default">>),
                     length(maps:get(addresses, Peer))

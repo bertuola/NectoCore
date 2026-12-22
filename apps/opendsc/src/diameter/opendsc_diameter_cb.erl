@@ -502,7 +502,7 @@ doic_outgoing_packet(
     #diameter_packet{msg = [#diameter_header{} | _] = Request} = Packet,
     #{doic_transaction := #{local_identity := Identity}}
 ) ->
-    case opendsc_doic:advertise_request(Request, Identity) of
+    case necto_diameter_doic:advertise_request(Request, Identity) of
         {ok, Rewritten} ->
             {ok, Packet#diameter_packet{msg = Rewritten, bin = undefined}};
         {error, _} = Error ->
@@ -572,12 +572,12 @@ process_correlated_doic_answer(
         undefined ->
             Packet;
         _ ->
-            case opendsc_doic:relay_answer(Packet, Upstream, Identity) of
+            case necto_diameter_doic:relay_answer(Packet, Upstream, Identity) of
                 {ok, Answer} ->
                     Answer;
                 {error, _} ->
                     doic_boundary_error(doic_answer_rewrite_failed, Owner, Context),
-                    case opendsc_doic:relay_answer(Packet, #{doic => false}, Identity) of
+                    case necto_diameter_doic:relay_answer(Packet, #{doic => false}, Identity) of
                         {ok, Safe} ->
                             Safe;
                         {error, _} ->
@@ -590,11 +590,11 @@ process_correlated_doic_answer(
 apply_correlated_reports(
     Packet, Owner, PeerId, #diameter_caps{origin_host = {_, PeerHost}}, Context
 ) when is_binary(PeerHost) ->
-    case opendsc_doic:decode_reports(Packet) of
+    case necto_diameter_doic:decode_reports(Packet) of
         {ok, []} ->
             ok;
         {ok, Reports} ->
-            case opendsc_doic:decode_capabilities(Packet, PeerHost) of
+            case necto_diameter_doic:decode_capabilities(Packet, PeerHost) of
                 {ok, Capabilities} ->
                     lists:foreach(
                         fun(Report) ->
@@ -1058,7 +1058,7 @@ handle_admitted_request(
     end.
 
 cx_validation_answer(Packet, Caps, Owner, #{result_code := Code, failed_avp := _} = Error) ->
-    case opendsc_cx_validation:wire_failed_avp(Packet, Error) of
+    case necto_diameter_cx_validation:wire_failed_avp(Packet, Error) of
         {ok, Avp} ->
             request_answer(validation_error_packet(Packet, Code, Avp), Caps, Code, Owner);
         {error, unavailable} ->
@@ -1068,7 +1068,7 @@ cx_validation_answer(Packet, Caps, Owner, #{result_code := Code}) ->
     request_answer(validation_error_packet(Packet, Code, undefined), Caps, Code, Owner).
 
 sh_validation_answer(Packet, Caps, Owner, #{result_code := Code, failed_avp := _} = Error) ->
-    case opendsc_sh_validation:wire_failed_avp(Packet, Error) of
+    case necto_diameter_sh_validation:wire_failed_avp(Packet, Error) of
         {ok, Avp} ->
             request_answer(validation_error_packet(Packet, Code, Avp), Caps, Code, Owner);
         {error, unavailable} ->
@@ -1129,7 +1129,7 @@ peer_validation_modes(Peers) ->
     ]).
 
 relay_protocol_errors(Errors, opendsc_sh_r19, relay) ->
-    [Error || Error <- Errors, not opendsc_sh_validation:relay_ignorable_error(Error)];
+    [Error || Error <- Errors, not necto_diameter_sh_validation:relay_ignorable_error(Error)];
 relay_protocol_errors(Errors, opendsc_cx_r19, relay) ->
     [
         Error
@@ -1200,7 +1200,7 @@ validate_application_request(
     _,
     _
 ) ->
-    case opendsc_s6a_validation:validate(Packet, request, NodeType) of
+    case necto_diameter_s6a_validation:validate(Packet, request, NodeType) of
         ok ->
             ok;
         {error, #{result_code := Code} = Error} ->
@@ -1213,7 +1213,7 @@ validate_application_request(
     _,
     _
 ) ->
-    case opendsc_s13_validation:validate(Packet, request) of
+    case necto_diameter_s13_validation:validate(Packet, request) of
         ok ->
             ok;
         {error, #{result_code := Code} = Error} ->
@@ -1226,7 +1226,7 @@ validate_application_request(
     _,
     _
 ) ->
-    case opendsc_slg_validation:validate(Packet, request) of
+    case necto_diameter_slg_validation:validate(Packet, request) of
         ok ->
             ok;
         {error, #{result_code := Code} = Error} ->
@@ -1239,7 +1239,7 @@ validate_application_request(
     _,
     _
 ) ->
-    case opendsc_slh_validation:validate(Packet, request) of
+    case necto_diameter_slh_validation:validate(Packet, request) of
         ok ->
             ok;
         {error, #{result_code := Code} = Error} ->
@@ -1252,7 +1252,7 @@ validate_application_request(
     _,
     Role
 ) ->
-    case opendsc_sh_validation:validate(Packet, request, Role) of
+    case necto_diameter_sh_validation:validate(Packet, request, Role) of
         ok ->
             ok;
         {error, #{result_code := _} = Error} ->
@@ -1267,7 +1267,7 @@ validate_application_request(
 ) ->
     case maps:get(ApplicationId, Modules, undefined) of
         #{dictionary := opendsc_cx_r19} ->
-            case opendsc_cx_validation:validate(Packet, request, Role) of
+            case necto_diameter_cx_validation:validate(Packet, request, Role) of
                 ok -> ok;
                 {error, Error} -> {cx_error, Error}
             end;
@@ -1939,14 +1939,14 @@ backend_reply(
     {reply, Message}
 ) when is_list(Message) ->
     SafeMessage =
-        case opendsc_doic:request_capabilities(Packet, Peer) of
+        case necto_diameter_doic:request_capabilities(Packet, Peer) of
             {ok, #{doic := true}} ->
                 Message;
             {ok, #{doic := false}} ->
-                opendsc_doic:strip_answer_message(Message);
+                necto_diameter_doic:strip_answer_message(Message);
             {error, _} ->
                 doic_boundary_error(doic_capabilities_rejected),
-                opendsc_doic:strip_answer_message(Message)
+                necto_diameter_doic:strip_answer_message(Message)
         end,
     Answer = #diameter_packet{
         header = Header#diameter_header{is_request = false, is_retransmitted = false},
@@ -2266,7 +2266,7 @@ forward(
         reauthorize_attempt => ReauthorizeAttempt,
         ingress_origin_realm => OriginRealm,
         doic_target_host => TargetHost,
-        doic_ingress_capabilities => opendsc_doic:request_capabilities(Packet, Sender),
+        doic_ingress_capabilities => necto_diameter_doic:request_capabilities(Packet, Sender),
         doic_local_identity => LocalIdentity,
         hosted_service => true,
         ingress => Owner,
@@ -2361,7 +2361,7 @@ validate_modified_request(Packet, Header, Avps, RouteRecord, _Removed) ->
     Candidate = [Header | Avps ++ [RouteRecord]],
     try diameter_codec:encode(opendsc_s6a_r19, Candidate) of
         #diameter_packet{bin = Bin} when is_binary(Bin) ->
-            opendsc_s6a_validation:validate(
+            necto_diameter_s6a_validation:validate(
                 Packet#diameter_packet{avps = Avps, bin = Bin},
                 request
             )
@@ -2839,7 +2839,7 @@ validate_doic_aware_answer(
 validate_doic_aware_answer(
     #diameter_packet{} = Answer, #{doic_transaction := _} = Context, Request
 ) ->
-    case opendsc_doic:relay_answer(Answer, #{doic => false}, <<>>) of
+    case necto_diameter_doic:relay_answer(Answer, #{doic => false}, <<>>) of
         {ok, ValidationAnswer} ->
             case validate_application_answer(ValidationAnswer, Context, Request) of
                 #diameter_packet{} -> Answer;
@@ -2868,14 +2868,14 @@ validate_application_answer(
         {16777252, _, _} ->
             validate_s13_answer(Answer);
         {16777255, _, _} ->
-            case opendsc_slg_validation:validate(Answer, answer) of
+            case necto_diameter_slg_validation:validate(Answer, answer) of
                 ok ->
                     Answer;
                 {error, #{result_code := Code} = Error} ->
                     {error, {malformed_slg_answer, Code, maps:get(failed_avp, Error, undefined)}}
             end;
         {16777291, _, _} ->
-            case opendsc_slh_validation:validate(Answer, answer) of
+            case necto_diameter_slh_validation:validate(Answer, answer) of
                 ok ->
                     Answer;
                 {error, #{result_code := Code} = Error} ->
@@ -2883,7 +2883,7 @@ validate_application_answer(
             end;
         {16777217, _, opendsc_sh_r19} ->
             case
-                opendsc_sh_validation:validate(
+                necto_diameter_sh_validation:validate(
                     Answer, answer, maps:get(role, Context, proxy)
                 )
             of
@@ -2894,7 +2894,7 @@ validate_application_answer(
             end;
         {_, _, opendsc_cx_r19} ->
             case
-                opendsc_cx_validation:validate(
+                necto_diameter_cx_validation:validate(
                     Answer, answer, maps:get(role, Context, proxy)
                 )
             of
@@ -2924,7 +2924,7 @@ validate_s6a_answer(
     Context
 ) ->
     Request = #diameter_packet{header = Header, avps = Avps},
-    case opendsc_s6a_validation:validate_answer(Answer, Request) of
+    case necto_diameter_s6a_validation:validate_answer(Answer, Request) of
         ok ->
             Answer;
         {error, #{result_code := Code} = Error} ->
@@ -2949,7 +2949,7 @@ validate_s6a_answer(Result, _, _) ->
     Result.
 
 validate_s13_answer(#diameter_packet{} = Answer) ->
-    case opendsc_s13_validation:validate(Answer, answer) of
+    case necto_diameter_s13_validation:validate(Answer, answer) of
         ok ->
             Answer;
         {error, #{result_code := Code} = Error} ->

@@ -1015,7 +1015,7 @@ live_cx_capture_masks_sctp_traffic(Config) ->
             binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)
         ]),
         {ok, Capture} = file:read_file(CapturePath),
-        ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+        ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
         CapturedPackets = decode_captured_diameter(Capture),
         ?assertMatch(
             [
@@ -1077,7 +1077,7 @@ live_cx_capture_masks_sctp_traffic(Config) ->
             binary_to_list(<<"capture-", ExpiringId/binary, ".pcapng">>)
         ]),
         {ok, ExpiringCapture} = file:read_file(ExpiringPath),
-        ?assert(byte_size(ExpiringCapture) > byte_size(opendsc_capture_pcapng:header())),
+        ?assert(byte_size(ExpiringCapture) > byte_size(necto_diameter_capture_pcapng:header())),
         ?assertMatch(
             [
                 #diameter_packet{
@@ -1377,7 +1377,7 @@ is_decoded_mar_maa(_) ->
     false.
 
 decode_captured_diameter(Capture) ->
-    HeaderSize = byte_size(opendsc_capture_pcapng:header()),
+    HeaderSize = byte_size(necto_diameter_capture_pcapng:header()),
     <<_:HeaderSize/binary, Blocks/binary>> = Capture,
     lists:flatmap(
         fun

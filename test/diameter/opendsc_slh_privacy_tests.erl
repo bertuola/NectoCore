@@ -43,7 +43,7 @@ topology_and_subscriber_markers_are_redacted_test() ->
     lists:foreach(
         fun(Mode) ->
             {ok, Output} =
-                opendsc_capture_redactor:redact(opendsc_slh_r19, Wire, Mode),
+                necto_diameter_capture_redactor:redact(opendsc_slh_r19, Wire, Mode),
             ?assertEqual(nomatch, binary:match(Output, <<"mme-secret.example.net">>)),
             case Mode of
                 masked ->
@@ -90,7 +90,7 @@ unknown_topology_avp_fails_closed_test() ->
             fun(Mode) ->
                 ?assertEqual(
                     {error, unclassifiable_avp},
-                    opendsc_capture_redactor:redact(opendsc_slh_r19, Wire, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_slh_r19, Wire, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]
@@ -104,7 +104,7 @@ malformed_capture_input_fails_closed_test() ->
         fun(Mode) ->
             ?assertEqual(
                 {error, invalid_input},
-                opendsc_capture_redactor:redact(opendsc_slh_r19, <<1, 2, 3>>, Mode)
+                necto_diameter_capture_redactor:redact(opendsc_slh_r19, <<1, 2, 3>>, Mode)
             )
         end,
         [masked, unmasked_subscriber_ids]

@@ -10,7 +10,7 @@ every_required_request_avp_is_enforced_test() ->
                     Mutated = lists:keydelete(Code, #diameter_avp.code, Avps),
                     ?assertMatch(
                         {error, #{result_code := 5005}},
-                        opendsc_slg_validation:validate(packet(Command, Mutated), request)
+                        necto_diameter_slg_validation:validate(packet(Command, Mutated), request)
                     )
                 end,
                 Required
@@ -30,7 +30,7 @@ every_singleton_duplicate_is_rejected_test() ->
                     Existing = hd([Avp || #diameter_avp{code = AvpCode} = Avp <- Avps, AvpCode =:= Code]),
                     ?assertMatch(
                         {error, #{result_code := 5009}},
-                        opendsc_slg_validation:validate(
+                        necto_diameter_slg_validation:validate(
                             packet(Command, Avps ++ [Existing]), request
                         )
                     )

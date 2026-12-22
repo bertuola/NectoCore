@@ -3,7 +3,7 @@
 -include_lib("diameter/include/diameter.hrl").
 
 valid_backend_module_test() ->
-    ?assertEqual(ok, opendsc_backend:validate(opendsc_backend_fixture)).
+    ?assertEqual(ok, necto_diameter_backend:validate(opendsc_backend_fixture)).
 
 hosted_service_outbound_callback_export_test() ->
     {module, opendsc_diameter_cb} = code:ensure_loaded(opendsc_diameter_cb),
@@ -12,13 +12,13 @@ hosted_service_outbound_callback_export_test() ->
 unavailable_backend_module_test() ->
     ?assertMatch(
         {error, {module_unavailable, _}},
-        opendsc_backend:validate(opendsc_backend_missing_f13_fixture)
+        necto_diameter_backend:validate(opendsc_backend_missing_f13_fixture)
     ).
 
 module_without_backend_behaviour_test() ->
     ?assertEqual(
         {error, missing_backend_behaviour},
-        opendsc_backend:validate(opendsc_config)
+        necto_diameter_backend:validate(opendsc_config)
     ).
 
 unsupported_backend_application_test() ->
@@ -297,12 +297,12 @@ backend_behaviour_without_callback_test() ->
     Module = opendsc_backend_incomplete_fixture,
     Forms = [
         {attribute, 1, module, Module},
-        {attribute, 1, behaviour, opendsc_backend}
+        {attribute, 1, behaviour, necto_diameter_backend}
     ],
     {ok, Module, Binary, _Warnings} = compile:forms(Forms, [binary, return_warnings]),
     {module, Module} = code:load_binary(Module, "opendsc_backend_incomplete_fixture.erl", Binary),
     try
-        ?assertEqual({error, missing_handle_request}, opendsc_backend:validate(Module))
+        ?assertEqual({error, missing_handle_request}, necto_diameter_backend:validate(Module))
     after
         _ = code:delete(Module),
         _ = code:purge(Module)

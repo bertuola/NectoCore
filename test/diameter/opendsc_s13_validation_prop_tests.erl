@@ -8,7 +8,7 @@ equipment_status_domain_property_test() ->
         Valid = valid_success_answer(),
         Property = proper:forall(proper_types:integer(0, 15), fun(Status) ->
             Packet = replace_status(Valid, Status),
-            Result = opendsc_s13_validation:validate(Packet, answer),
+            Result = necto_diameter_s13_validation:validate(Packet, answer),
             case Status =< 2 of
                 true -> Result =:= ok;
                 false ->

@@ -35,7 +35,7 @@
 -doc "Options accepted by `request/5`; timeout is bounded to 100-300000 milliseconds.".
 -type request_options() :: [{timeout, pos_integer()}].
 -doc "Successful request answer or an explicit failure reason.".
--type request_result() :: {ok, opendsc_backend:message()} | {error, term()}.
+-type request_result() :: {ok, necto_diameter_backend:message()} | {error, term()}.
 -doc "Capture mode accepted by the audited capture provider.".
 -type capture_mode() :: masked | unmasked_subscriber_ids.
 
@@ -380,7 +380,7 @@ configured application and routes. Caller-provided Origin-Host and
 Origin-Realm are replaced with the configured local identity and realm.
 Introduced in 0.1.0.
 """.
--spec request(binary(), atom(), atom(), opendsc_backend:message(), request_options()) ->
+-spec request(binary(), atom(), atom(), necto_diameter_backend:message(), request_options()) ->
     request_result().
 request(LocalIdentity, Application, Command, [Command | Avps], Opts) when
     is_binary(LocalIdentity), is_atom(Application), is_atom(Command), is_map(Avps)
@@ -589,17 +589,17 @@ encode_application_request_message(Dictionary, ApplicationId, Message) ->
                 true ->
                     case ApplicationId of
                         16777251 ->
-                            case opendsc_s6a_validation:validate(Packet, request) of
+                            case necto_diameter_s6a_validation:validate(Packet, request) of
                                 ok -> {ok, Packet};
                                 {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
                             end;
                         16777216 ->
-                            case opendsc_cx_validation:validate(Packet, request, proxy) of
+                            case necto_diameter_cx_validation:validate(Packet, request, proxy) of
                                 ok -> {ok, Packet};
                                 {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
                             end;
                         16777255 ->
-                            case opendsc_slg_validation:validate(Packet, request) of
+                            case necto_diameter_slg_validation:validate(Packet, request) of
                                 ok -> {ok, Packet};
                                 {error, #{result_code := Code}} -> {error, {invalid_message, Code}}
                             end;
@@ -692,7 +692,7 @@ outbound_outcome({ok, _Answer}) ->
 outbound_outcome({error, _Reason}) ->
     error.
 
--spec diameter_message(atom(), map()) -> opendsc_backend:message().
+-spec diameter_message(atom(), map()) -> necto_diameter_backend:message().
 diameter_message(Name, Avps) ->
     [Name | Avps].
 

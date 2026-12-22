@@ -16,7 +16,7 @@ authentication_material_is_zeroed_with_same_length_in_every_mode_test() ->
                         ])
                     ])
                 ]),
-                {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, Mode),
+                {ok, Redacted} = necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, Mode),
                 ?assertEqual(byte_size(Wire), byte_size(Redacted)),
                 #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Redacted),
                 [AuthInfo] = avp_values(1413, Redacted),
@@ -42,9 +42,9 @@ authentication_material_is_zeroed_with_same_length_in_every_mode_test() ->
 default_mode_masks_subscriber_ids_and_unmasked_mode_preserves_them_test() ->
     with_diameter(fun() ->
         Wire = ulr_wire(<<"001010123456789">>),
-        {ok, Masked} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        {ok, Masked} = necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, masked),
         {ok, Unmasked} =
-            opendsc_capture_redactor:redact(opendsc_s6a, Wire, unmasked_subscriber_ids),
+            necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, unmasked_subscriber_ids),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Masked),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Unmasked),
         [MaskedUser] = avp_values(1, Masked),
@@ -77,7 +77,7 @@ proxy_state_is_redacted_in_captured_relay_packets_test() ->
             is_mandatory = false
         },
         Wire = ulr_wire(<<"001010123456789">>, [ProxyInfo]),
-        {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        {ok, Redacted} = necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, masked),
         ?assertEqual(nomatch, binary:match(Redacted, <<"001010123456789">>)),
         ?assertEqual(nomatch, binary:match(Redacted, <<"proxy-state-marker">>)),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Redacted)
@@ -93,9 +93,9 @@ profile_location_and_ue_network_data_remain_masked_in_unmasked_mode_test() ->
             ]),
             avp(30000, <<192, 0, 2, 88>>)
         ]),
-        {ok, Masked} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        {ok, Masked} = necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, masked),
         {ok, Unmasked} =
-            opendsc_capture_redactor:redact(opendsc_s6a, Wire, unmasked_subscriber_ids),
+            necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, unmasked_subscriber_ids),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Masked),
         #diameter_packet{errors = []} = diameter_codec:decode(opendsc_s6a, Unmasked),
         [MaskedMsisdn] = avp_values(701, Masked),
@@ -130,11 +130,11 @@ unknown_malformed_and_unclassifiable_messages_fail_closed_test() ->
         ]),
         ?assertMatch(
             {error, _},
-            opendsc_capture_redactor:redact(opendsc_s6a, UnknownWire, masked)
+            necto_diameter_capture_redactor:redact(opendsc_s6a, UnknownWire, masked)
         ),
         ?assertMatch(
             {error, _},
-            opendsc_capture_redactor:redact(opendsc_s6a, <<1, 2, 3>>, masked)
+            necto_diameter_capture_redactor:redact(opendsc_s6a, <<1, 2, 3>>, masked)
         )
     end).
 
@@ -145,7 +145,7 @@ known_but_unclassified_avps_fail_closed_in_both_modes_test() ->
             fun(Mode) ->
                 ?assertEqual(
                     {error, unclassifiable_avp},
-                    opendsc_capture_redactor:redact(opendsc_s6a, Wire, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]
@@ -169,7 +169,7 @@ proxy_state_is_redacted_inside_proxy_info_test() ->
             ]
         },
         Wire = aia_wire([ProxyInfo]),
-        {ok, Redacted} = opendsc_capture_redactor:redact(opendsc_s6a, Wire, masked),
+        {ok, Redacted} = necto_diameter_capture_redactor:redact(opendsc_s6a, Wire, masked),
         ?assertEqual(byte_size(Wire), byte_size(Redacted)),
         ?assertEqual(
             [binary:copy(<<0>>, byte_size(ProxyState))],
@@ -182,9 +182,9 @@ sh_profile_and_identifiers_follow_capture_policy_test() ->
         lists:foreach(
             fun({Code, Identifier}) ->
                 Wire = sh_pnr_wire(Code, Identifier, []),
-                {ok, Masked} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, masked),
+                {ok, Masked} = necto_diameter_capture_redactor:redact(opendsc_sh_r19, Wire, masked),
                 {ok, Unmasked} =
-                    opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, unmasked_subscriber_ids),
+                    necto_diameter_capture_redactor:redact(opendsc_sh_r19, Wire, unmasked_subscriber_ids),
                 lists:foreach(
                     fun(Output) ->
                         ?assertEqual(nomatch, binary:match(Output, <<"private-profile">>)),
@@ -213,7 +213,7 @@ sh_unclassified_optional_avp_fails_closed_test() ->
             fun(Mode) ->
                 ?assertEqual(
                     {error, unclassifiable_avp},
-                    opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode)
+                    necto_diameter_capture_redactor:redact(opendsc_sh_r19, Wire, Mode)
                 )
             end,
             [masked, unmasked_subscriber_ids]
@@ -267,7 +267,7 @@ sh_standard_extensions_are_classified_safely_test() ->
         #diameter_packet{bin = AnswerWire} = diameter_codec:encode(opendsc_sh_r19, Answer),
         lists:foreach(
             fun(Mode) ->
-                {ok, Output} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
+                {ok, Output} = necto_diameter_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
                 lists:foreach(
                     fun(Secret) -> ?assertEqual(nomatch, binary:match(Output, Secret)) end,
                     [<<"private-dsai">>, <<"private-call-reference">>, <<"private-as-number">>]
@@ -275,7 +275,7 @@ sh_standard_extensions_are_classified_safely_test() ->
                 ?assertMatch(
                     #diameter_packet{errors = []}, diameter_codec:decode(opendsc_sh_r19, Output)
                 ),
-                {ok, AnswerOutput} = opendsc_capture_redactor:redact(
+                {ok, AnswerOutput} = necto_diameter_capture_redactor:redact(
                     opendsc_sh_r19, AnswerWire, Mode
                 ),
                 ?assertEqual(nomatch, binary:match(AnswerOutput, <<"private-source.example.net">>)),
@@ -320,7 +320,7 @@ sh_reviewed_grammar_has_complete_capture_classification_test() ->
                         {Code, _, Vendor, Type} = sh_capture_metadata(Name),
                         ?assertNotEqual(
                             unclassified,
-                            opendsc_capture_sh:classify(
+                            necto_diameter_capture_sh:classify(
                                 opendsc_sh_r19, Parent, Code, Vendor, Name, Type
                             )
                         )
@@ -361,7 +361,7 @@ sh_reviewed_optional_data_is_protected_in_both_modes_test() ->
         #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Message),
         lists:foreach(
             fun(Mode) ->
-                {ok, Output} = opendsc_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
+                {ok, Output} = necto_diameter_capture_redactor:redact(opendsc_sh_r19, Wire, Mode),
                 ?assertEqual(nomatch, binary:match(Output, <<"private-service">>)),
                 case Mode of
                     masked ->
@@ -418,9 +418,9 @@ slg_location_and_subscriber_markers_follow_capture_policy_test() ->
         lists:foreach(
             fun(Mode) ->
                 {ok, RedactedRequest} =
-                    opendsc_capture_redactor:redact(opendsc_slg_r19, Plr, Mode),
+                    necto_diameter_capture_redactor:redact(opendsc_slg_r19, Plr, Mode),
                 {ok, RedactedAnswer} =
-                    opendsc_capture_redactor:redact(opendsc_slg_r19, Pla, Mode),
+                    necto_diameter_capture_redactor:redact(opendsc_slg_r19, Pla, Mode),
                 ?assertEqual(byte_size(Plr), byte_size(RedactedRequest)),
                 ?assertEqual(byte_size(Pla), byte_size(RedactedAnswer)),
                 ?assertMatch(

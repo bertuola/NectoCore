@@ -1,4 +1,4 @@
--module(opendsc_slg_validation).
+-module(necto_diameter_slg_validation).
 -moduledoc """
 Validate decoded 3GPP TS 29.172 SLg PLR/PLA and LRR/LRA envelopes.
 
@@ -104,7 +104,8 @@ grammar_error([{Name, Cardinality} | Rest], Avps) ->
             validation_error(5004, hd(Entries))
     end.
 
-cardinality_error(1, 0) -> missing;
+cardinality_error(1, 0) ->
+    missing;
 cardinality_error(1, Count) when Count > 1 -> duplicate;
 cardinality_error({0, 1}, Count) when Count > 1 -> duplicate;
 cardinality_error({Min, Max}, Count) when is_integer(Min), is_integer(Max), Count < Min ->

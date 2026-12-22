@@ -1,4 +1,4 @@
--module(opendsc_capture_redactor).
+-module(necto_diameter_capture_redactor).
 -moduledoc """
 Redact sensitive AVPs before Diameter packets enter the capture writer.
 
@@ -184,9 +184,9 @@ rewrite_classified(Dictionary, Code, VendorId, Name, Type, Data, Mode, ForceMask
     Class =
         case Policy of
             {cx, Parent} ->
-                opendsc_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+                necto_diameter_capture_cx:classify(Dictionary, Parent, Code, VendorId, Name, Type);
             {sh, Parent} ->
-                opendsc_capture_sh:classify(Dictionary, Parent, Code, VendorId, Name, Type);
+                necto_diameter_capture_sh:classify(Dictionary, Parent, Code, VendorId, Name, Type);
             {slh, Parent} ->
                 slh_sensitivity(Dictionary, Parent, Code, VendorId, Name, Type);
             {slg, Parent} ->

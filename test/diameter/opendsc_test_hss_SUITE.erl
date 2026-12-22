@@ -95,4 +95,4 @@ invocation_counter(_Config) ->
     ?assertEqual(1, opendsc_test_hss_counter:count()).
 
 backend_behavior(_Config) ->
-    ?assertEqual(ok, opendsc_backend:validate(opendsc_test_hss)).
+    ?assertEqual(ok, necto_diameter_backend:validate(opendsc_test_hss)).

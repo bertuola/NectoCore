@@ -16,7 +16,7 @@ request_builders_cover_all_procedures_test() ->
                 Message = opendsc_sh_peer:request_message(Peer, Command, <<"target.example.net">>),
                 #diameter_packet{bin = Wire} = diameter_codec:encode(opendsc_sh_r19, Message),
                 Packet = diameter_codec:decode(opendsc_sh_r19, Wire),
-                ?assertEqual(ok, opendsc_sh_validation:validate(Packet, request))
+                ?assertEqual(ok, necto_diameter_sh_validation:validate(Packet, request))
             end,
             ['UDR', 'PUR', 'SNR', 'PNR']
         )
@@ -38,14 +38,14 @@ tcp_peers_exchange_sh_requests_test_() ->
                 fun(Command) ->
                     Answer = opendsc_sh_peer:call(Connected, Command, maps:get(identity, Hss)),
                     ?assertMatch(#diameter_packet{}, Answer),
-                    ?assertEqual(ok, opendsc_sh_validation:validate(Answer, answer)),
+                    ?assertEqual(ok, necto_diameter_sh_validation:validate(Answer, answer)),
                     assert_correlated(hss, Answer)
                 end,
                 ['UDR', 'PUR', 'SNR']
             ),
             Notification = opendsc_sh_peer:call(Listener, 'PNR', maps:get(identity, As)),
             ?assertMatch(#diameter_packet{}, Notification),
-            ?assertEqual(ok, opendsc_sh_validation:validate(Notification, answer)),
+            ?assertEqual(ok, necto_diameter_sh_validation:validate(Notification, answer)),
             assert_correlated(application_server, Notification),
             ?assertEqual(3, opendsc_sh_peer:request_count(Hss)),
             ?assertEqual(1, opendsc_sh_peer:request_count(As))

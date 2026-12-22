@@ -140,7 +140,7 @@ periodic_cleanup_does_not_remove_active_capture_test() ->
 quota_exhaustion_stops_without_writing_the_over_limit_record_test() ->
     with_diameter(fun() ->
         with_capture(
-            #{quota => byte_size(opendsc_capture_pcapng:header()) + 1024},
+            #{quota => byte_size(necto_diameter_capture_pcapng:header()) + 1024},
             fun(Directory) ->
                 {ok, Started} =
                     opendsc_capture:start_capture(<<"peer-a">>, <<"operator-a">>, masked, 10000),
@@ -151,7 +151,7 @@ quota_exhaustion_stops_without_writing_the_over_limit_record_test() ->
                     Directory, binary_to_list(<<"capture-", CaptureId/binary, ".pcapng">>)
                 ),
                 {ok, #file_info{size = Size}} = file:read_file_info(CapturePath),
-                ?assert(Size =< byte_size(opendsc_capture_pcapng:header()) + 1024),
+                ?assert(Size =< byte_size(necto_diameter_capture_pcapng:header()) + 1024),
                 {ok, Sidecar} = file:read_file(
                     filename:join(
                         Directory, binary_to_list(<<"capture-", CaptureId/binary, ".meta">>)

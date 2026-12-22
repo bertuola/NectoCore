@@ -475,7 +475,7 @@ start_files(PeerId, OwnerId, Mode, DurationMs, Peer, State) ->
         tcp_sequences => #{ingress => 1, egress => 1},
         timer => undefined
     },
-    Header = opendsc_capture_pcapng:header(),
+    Header = necto_diameter_capture_pcapng:header(),
     Sidecar = sidecar(Capture, active),
     case quota_available(maps:get(quota, State), State, byte_size(Header) + byte_size(Sidecar)) of
         ok ->
@@ -561,13 +561,13 @@ cleanup_artifacts_result(Capture, _OriginalError) ->
     end.
 
 record_packet(Capture, Dictionary, Packet, Direction, State) ->
-    case opendsc_capture_redactor:redact(Dictionary, Packet, maps:get(masking_mode, Capture)) of
+    case necto_diameter_capture_redactor:redact(Dictionary, Packet, maps:get(masking_mode, Capture)) of
         {ok, Sanitized} ->
             Sequence = maps:get(sequence, Capture) + 1,
             TcpSequences = maps:get(tcp_sequences, Capture),
             TcpSequence = maps:get(Direction, TcpSequences, 0),
             case
-                opendsc_capture_pcapng:packet(
+                necto_diameter_capture_pcapng:packet(
                     maps:get(transport, Capture),
                     Sanitized,
                     Direction,

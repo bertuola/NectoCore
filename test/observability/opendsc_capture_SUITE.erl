@@ -103,7 +103,7 @@ callback_handoff_preserves_live_packet(Config) ->
     {ok, Started} = opendsc_capture:start_capture(PeerId, <<"operator-a">>, masked, 10000),
     Packet = synthetic_ulr(),
     ?assertMatch(
-        {ok, _}, opendsc_capture_redactor:redact(opendsc_s6a, Packet#diameter_packet.bin, masked)
+        {ok, _}, necto_diameter_capture_redactor:redact(opendsc_s6a, Packet#diameter_packet.bin, masked)
     ),
     Caps = #diameter_caps{},
     Result =
@@ -118,7 +118,7 @@ callback_handoff_preserves_live_packet(Config) ->
     ),
     File = capture_file(Directory, maps:get(capture_id, Started)),
     {ok, Capture} = file:read_file(File),
-    ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+    ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
     ?assertEqual(nomatch, binary:match(Capture, <<"001010123456789">>)),
     ?assertNotEqual(nomatch, binary:match(Capture, <<"capture-test-session">>)).
 
@@ -138,7 +138,7 @@ callback_uses_configured_dictionary(Config) ->
         opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
     ),
     {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
-    ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+    ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
     ?assertEqual(nomatch, binary:match(Capture, <<"001010123456789">>)).
 
 cx_capture_preserves_wire_and_protects_data(Config) ->
@@ -165,7 +165,7 @@ cx_capture_preserves_wire_and_protects_data(Config) ->
                 opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
             ),
             {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
-            ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+            ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
             lists:foreach(
                 fun(Marker) -> ?assertEqual(nomatch, binary:match(Capture, Marker)) end,
                 [<<"cx-session-marker">>, <<"cx-auth-secret">>, <<"cx-proxy-state">>]
@@ -257,7 +257,7 @@ sh_capture_protects_profile_and_identifiers(Config) ->
                 opendsc_capture:stop_capture(CaptureId, <<"operator-a">>, false)
             ),
             {ok, Capture} = file:read_file(capture_file(Directory, CaptureId)),
-            ?assert(byte_size(Capture) > byte_size(opendsc_capture_pcapng:header())),
+            ?assert(byte_size(Capture) > byte_size(necto_diameter_capture_pcapng:header())),
             ?assertEqual(nomatch, binary:match(Capture, <<"sh-capture-profile">>)),
             lists:foreach(
                 fun({_Name, Identifier}) ->
@@ -365,7 +365,7 @@ expiry_and_quota_are_bounded(Config) ->
     ?assertMatch({ok, #{state := stopped, retention_until_ms := _}}, safe_metadata(Sidecar)),
     ?assertEqual({error, not_found}, opendsc_capture:capture_info(CaptureId)),
     stop_capture_service(),
-    Quota = byte_size(opendsc_capture_pcapng:header()) + 1024,
+    Quota = byte_size(necto_diameter_capture_pcapng:header()) + 1024,
     {ok, Pid} = opendsc_capture:test_start_link(options(Directory, #{quota => Quota})),
     unlink(Pid),
     {ok, QuotaStarted} =

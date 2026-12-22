@@ -1,10 +1,10 @@
 -module(opendsc_s13_backend_fixture).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Synthetic S13 backend outcomes for F18 dispatch tests.".
 
 -export([handle_request/3, clear/0, count/0, reset/0, set_outcome/1]).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request('ECR', ['ECR' | RequestAvps], Context) ->
     ok = increment(),
     Outcome = maps:get(outcome, Context, persistent_term:get(outcome_key(), {status, 0})),

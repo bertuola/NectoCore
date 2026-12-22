@@ -58,7 +58,7 @@ init_per_suite(Config) ->
     ].
 
 end_per_suite(Config) ->
-    ok = opendsc_sctp_params:test_availability(undefined),
+    ok = necto_diameter_sctp_params:test_availability(undefined),
     ok = gen_server:stop(proplists:get_value(lifecycle, Config)),
     lists:foreach(
         fun(App) -> _ = application:stop(App) end,
@@ -177,31 +177,31 @@ schema1_outbound_source_ports(_Config) ->
     end.
 
 schema1_sctp_inbound(_Config) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run_schema1_sctp_inbound();
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
 
 schema1_sctp_multihomed_inbound(_Config) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run_schema1_sctp_multihomed_inbound();
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
 
 schema1_sctp_occupied_endpoint_fails(_Config) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run_schema1_sctp_occupied_endpoint_fails();
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
 
 schema1_sctp_listener_replacement(_Config) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run_schema1_sctp_listener_replacement();
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
 
 schema1_sctp_outbound_source_ports(_Config) ->
-    case opendsc_sctp_params:availability() of
+    case necto_diameter_sctp_params:availability() of
         ok -> run_schema1_sctp_outbound_source_ports();
         {error, Reason} -> {skip, {sctp_unavailable, Reason}}
     end.
@@ -211,7 +211,7 @@ run_schema1_sctp_occupied_endpoint_fails() ->
     ok = gen_sctp:listen(Occupied, true),
     {ok, Port} = inet:port(Occupied),
     Peer = (schema1_inbound(<<"a">>, Port))#{
-        transport => sctp, sctp_params => opendsc_sctp_params:default()
+        transport => sctp, sctp_params => necto_diameter_sctp_params:default()
     },
     Bootstrap = maps:remove(listener_catalogue, startup_config(#{}, unused_port())),
     {ok, Registry} = opendsc_registry:start_link({Bootstrap, [Peer]}),
@@ -240,7 +240,7 @@ run_schema1_sctp_occupied_endpoint_fails() ->
 run_schema1_sctp_listener_replacement() ->
     [OldPort, NewPort] = distinct_ports(2),
     Old = (schema1_inbound(<<"a">>, OldPort))#{
-        transport => sctp, sctp_params => opendsc_sctp_params:default()
+        transport => sctp, sctp_params => necto_diameter_sctp_params:default()
     },
     New = Old#{local_port => NewPort},
     Bootstrap = maps:remove(listener_catalogue, startup_config(#{}, unused_port())),
@@ -273,7 +273,7 @@ run_schema1_sctp_multihomed_inbound() ->
         addresses => Remotes,
         local_address => hd(Locals),
         local_addresses => Locals,
-        sctp_params => opendsc_sctp_params:default()
+        sctp_params => necto_diameter_sctp_params:default()
     },
     Bootstrap = maps:remove(listener_catalogue, startup_config(#{}, unused_port())),
     {ok, Registry} = opendsc_registry:start_link({Bootstrap, [Peer]}),
@@ -326,7 +326,7 @@ run_schema1_sctp_outbound_source_ports() ->
         {ok, Probe} = gen_sctp:open([{ip, ?IP}, {port, 0}, {active, false}, binary]),
         {ok, FixedPort} = inet:port(Probe),
         ok = gen_sctp:close(Probe),
-        Params = opendsc_sctp_params:default(),
+        Params = necto_diameter_sctp_params:default(),
         Fixed = (schema1_outbound(<<"fixed">>, FixedTargetPort, FixedPort))#{
             transport => sctp, sctp_params => Params
         },
@@ -368,7 +368,7 @@ run_schema1_sctp_inbound() ->
     {ok, Port} = inet:port(Probe),
     ok = gen_sctp:close(Probe),
     Peer = (schema1_inbound(<<"a">>, Port))#{
-        transport => sctp, sctp_params => opendsc_sctp_params:default()
+        transport => sctp, sctp_params => necto_diameter_sctp_params:default()
     },
     Bootstrap = maps:remove(listener_catalogue, startup_config(#{}, unused_port())),
     {ok, Registry} = opendsc_registry:start_link({Bootstrap, [Peer]}),
@@ -626,13 +626,13 @@ unavailable_sctp_rejects_complete_startup(_Config) ->
         local_address => ?IP,
         local_addresses => [?IP],
         port => Port,
-        sctp_params => opendsc_sctp_params:default()
+        sctp_params => necto_diameter_sctp_params:default()
     },
     Inbound = (inbound_peer(<<"sctp-in">>, <<"sctp-listener">>))#{
         transport => sctp,
         addresses => [?IP],
         local_addresses => [?IP],
-        sctp_params => opendsc_sctp_params:default()
+        sctp_params => necto_diameter_sctp_params:default()
     },
     TcpCatalogue = #{
         <<"tcp-listener">> => #{
@@ -644,13 +644,13 @@ unavailable_sctp_rejects_complete_startup(_Config) ->
             id => <<"sctp-listener">>, transport => sctp, addresses => [?IP], port => Port
         }
     },
-    ok = opendsc_sctp_params:test_availability(false),
+    ok = necto_diameter_sctp_params:test_availability(false),
     try
         assert_unavailable_start([Tcp, Outbound], TcpCatalogue, Port),
         assert_unavailable_start([Inbound], SctpCatalogue, Port),
         assert_tcp_start([Tcp], TcpCatalogue, Port)
     after
-        ok = opendsc_sctp_params:test_availability(undefined)
+        ok = necto_diameter_sctp_params:test_availability(undefined)
     end.
 
 unassigned_sctp_spare_remains_inactive(_Config) ->
@@ -664,7 +664,7 @@ unassigned_sctp_spare_remains_inactive(_Config) ->
         }
     },
     Tcp = inbound_peer(<<"tcp">>, <<"tcp-listener">>),
-    ok = opendsc_sctp_params:test_availability(false),
+    ok = necto_diameter_sctp_params:test_availability(false),
     try
         lists:foreach(
             fun({Peers, Expected}) ->
@@ -690,7 +690,7 @@ unassigned_sctp_spare_remains_inactive(_Config) ->
             [{[], []}, {[Tcp], [<<"tcp-listener">>]}]
         )
     after
-        ok = opendsc_sctp_params:test_availability(undefined)
+        ok = necto_diameter_sctp_params:test_availability(undefined)
     end.
 
 assert_unavailable_start(Peers, Catalogue, Port) ->

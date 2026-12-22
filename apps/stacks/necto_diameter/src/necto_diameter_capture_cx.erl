@@ -1,4 +1,4 @@
--module(opendsc_capture_cx).
+-module(necto_diameter_capture_cx).
 -moduledoc """
 Cx capture classification by wire identity and enclosing dictionary grammar.
 

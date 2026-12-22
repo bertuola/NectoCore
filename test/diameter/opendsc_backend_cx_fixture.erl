@@ -1,10 +1,10 @@
 -module(opendsc_backend_cx_fixture).
--behaviour(opendsc_backend).
+-behaviour(necto_diameter_backend).
 -moduledoc "Synthetic Cx backend fixture for backend dispatch tests.".
 
 -export([handle_request/3]).
 
--spec handle_request(atom(), opendsc_backend:message(), map()) -> opendsc_backend:result().
+-spec handle_request(atom(), necto_diameter_backend:message(), map()) -> necto_diameter_backend:result().
 handle_request('UAR', ['UAR' | RequestAvps], Context) ->
     SessionId = maps:get('Session-Id', RequestAvps),
     AnswerSessionId =
