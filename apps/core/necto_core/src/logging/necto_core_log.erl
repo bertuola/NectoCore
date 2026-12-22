@@ -26,27 +26,27 @@
 -doc "Publish an already validated staging handoff and event table atomically. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec publish_table(map(), map()) -> ok.
 publish_table(#{version := 1, sealed := true} = Staging, #{version := 1, sealed := true} = Table) ->
-    opendsc_catalogue_coordinator:publish_table(Staging, Table).
+    necto_catalogue_coordinator:publish_table(Staging, Table).
 
 -doc "Remove the published catalogue snapshot. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec clear_table() -> ok.
 clear_table() ->
-    opendsc_catalogue_coordinator:clear().
+    necto_catalogue_coordinator:clear().
 
 -doc "Return whether a complete event table is published. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec registered() -> boolean().
 registered() ->
-    opendsc_catalogue_coordinator:registered().
+    necto_catalogue_coordinator:registered().
 
 -doc "Return the published staging handoff and event table or an explicit error. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec registered_snapshot() -> {ok, map()} | {error, not_registered}.
 registered_snapshot() ->
-    opendsc_catalogue_coordinator:snapshot().
+    necto_catalogue_coordinator:snapshot().
 
 -doc "Validate and atomically replace an owner's registered contribution. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec replace_owner(platform | diameter, map()) -> ok | {error, term()}.
 replace_owner(Owner, Contribution) ->
-    opendsc_catalogue_coordinator:replace_owner(Owner, Contribution).
+    necto_catalogue_coordinator:replace_owner(Owner, Contribution).
 
 -doc "Return the registered event input allowlist. Introduced in 0.1.0. Unreleased P1 addition.".
 -spec allowed_fields() -> [atom()].
