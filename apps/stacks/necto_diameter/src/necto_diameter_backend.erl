@@ -15,6 +15,9 @@ This module reads no configuration.
 -export([validate/1]).
 -export_type([message/0, result/0]).
 
+%% opendsc_backend is the public name documented in docs/backends.md; kept until C2
+-define(BACKEND_BEHAVIOURS, [necto_diameter_backend, opendsc_backend]).
+
 -doc "An OTP Diameter map-format message: a message-name atom followed by an AVP map.".
 -type message() :: nonempty_improper_list(atom(), map()).
 
@@ -46,7 +49,11 @@ validate(Module) when is_atom(Module) ->
         {module, Module} ->
             Attributes = Module:module_info(attributes),
             Behaviours = proplists:get_value(behaviour, Attributes, []),
-            case lists:member(?MODULE, Behaviours) of
+            case
+                lists:any(
+                    fun(Behaviour) -> lists:member(Behaviour, Behaviours) end, ?BACKEND_BEHAVIOURS
+                )
+            of
                 false ->
                     {error, missing_backend_behaviour};
                 true ->
