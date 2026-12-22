@@ -743,7 +743,7 @@ managed_vm_exit() ->
     opendsc_alarm_disk_test_support:with_lock(fun({History, Release}) ->
         {ok, Lock} = necto_alarm_disk_lock:prepare(History, Release),
         Erl = os:find_executable("erl"),
-        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"),
+        BeamDir = filename:join(code:lib_dir(opendsc), "ebin"), CoreEbin = code:lib_dir(necto_core, ebin),
         Eval =
             "Parent=self(), Lock=os:getenv(\"F5_TEST_LOCK\"), "
             "spawn(fun()->necto_alarm_disk_command:run_managed("
@@ -754,7 +754,7 @@ managed_vm_exit() ->
         Port = open_port(
             {spawn_executable, Erl},
             [
-                {args, ["-noshell", "-pa", BeamDir, "-eval", Eval]},
+                {args, ["-noshell", "-pa", BeamDir, "-pa", CoreEbin, "-eval", Eval]},
                 {env, [{"F5_TEST_LOCK", Lock}]},
                 binary,
                 exit_status
