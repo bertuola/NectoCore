@@ -72,6 +72,7 @@ to `opendsc_config_schema:schema/0`.
 """.
 
 -behaviour(gen_server).
+-behaviour(necto_config_provider).
 
 -compile({no_auto_import, [apply/2]}).
 
@@ -104,6 +105,8 @@ to `opendsc_config_schema:schema/0`.
     bootstrap/1,
     prepare_bootstrap/2,
     alarm_history/2,
+    open_audit_sequence/3,
+    reserve_audit_sequence/2,
     prepare_snapshot/4,
     format_status/1,
     snapshot/0,
@@ -5614,6 +5617,17 @@ prepare_bootstrap(Environment, Store) ->
 -doc "Validate F5 history paths against the actual release root. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec alarm_history(map(), file:filename_all() | undefined) -> {ok, map()} | {error, map()}.
 alarm_history(Input, Root) -> opendsc_config_schema:alarm_history(Input, Root).
+
+-doc "Open and recover the durable audit sequence from the configuration store.".
+-spec open_audit_sequence(file:filename_all(), file:filename_all(), non_neg_integer()) ->
+    {ok, non_neg_integer(), map()} | {error, map()}.
+open_audit_sequence(Directory, Release, JournalHigh) ->
+    opendsc_config_store:open_audit_sequence(Directory, Release, JournalHigh).
+
+-doc "Durably reserve the next audit sequence through the configuration store.".
+-spec reserve_audit_sequence(map(), pos_integer()) -> {ok, map()} | {error, map()}.
+reserve_audit_sequence(Store, Sequence) ->
+    opendsc_config_store:reserve_audit_sequence(Store, Sequence).
 
 -doc "Strictly decode peer-local endpoint definitions; no separate inbound listener catalogue is required. Introduced in 0.1.0. Unreleased F10 addition.".
 -spec decode(binary() | iolist() | map()) -> {ok, [peer()], []} | {error, map()}.
