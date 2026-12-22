@@ -716,10 +716,11 @@ standalone_sampler(Config) ->
             Boot = filename:join([Root, "releases", "test", "start_clean.boot"]),
             Platform = filename:join([Root, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Root, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Root, "lib", "necto_core-test", "ebin"]),
+            Core = filename:join([Root, "lib", "necto_core-test", "ebin"]),
+            Logging = filename:join([Root, "lib", "necto_log-test", "ebin"]),
             Crypto = filename:join([Root, "lib", "crypto-test", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Script, Erl, Boot, Platform, Diameter, Logging, Crypto
+                Script, Erl, Boot, Platform, Diameter, Core, Logging, Crypto
             ]),
             {ok, _} = file:copy(
                 filename:join(
@@ -733,7 +734,8 @@ standalone_sampler(Config) ->
             ),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Core),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_log), "ebin"), Logging),
             ok = file:make_symlink(filename:join(code:lib_dir(crypto), "ebin"), Crypto),
             Port = open_port({spawn_executable, "/bin/sh"}, [
                 binary,
@@ -785,14 +787,16 @@ standalone_backup_cli(Config) ->
             Release = filename:join(Root, "release"),
             Platform = filename:join([Release, "lib", "opendsc-test", "ebin"]),
             Diameter = filename:join([Release, "lib", "opendsc_diameter-test", "ebin"]),
-            Logging = filename:join([Release, "lib", "necto_core-test", "ebin"]),
+            Core = filename:join([Release, "lib", "necto_core-test", "ebin"]),
+            Logging = filename:join([Release, "lib", "necto_log-test", "ebin"]),
             Support = filename:join([Release, "lib", "test-support", "ebin"]),
             lists:foreach(fun(Path) -> ok = filelib:ensure_dir(Path) end, [
-                Platform, Diameter, Logging, Support
+                Platform, Diameter, Core, Logging, Support
             ]),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc), "ebin"), Platform),
             ok = file:make_symlink(filename:join(code:lib_dir(opendsc_diameter), "ebin"), Diameter),
-            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Logging),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_core), "ebin"), Core),
+            ok = file:make_symlink(filename:join(code:lib_dir(necto_log), "ebin"), Logging),
             ok = file:make_symlink(filename:dirname(code:which(opendsc_test_hook)), Support),
             {ok, Store0} = opendsc_config_store:prepare(Fixture#{release_root => Release}),
             {ok, Operational, _} = opendsc_config_schema:decode(
@@ -1253,7 +1257,7 @@ catalogue_generator_fixture(Root) ->
     Repo = opendsc_config_test_support:repository_root(),
     Paths = [
         "scripts/gen_catalogues.escript",
-        "apps/core/necto_core/src/necto_log_catalogue.erl",
+        "apps/core/necto_log/src/necto_log_catalogue.erl",
         "apps/opendsc/src/opendsc.app.src",
         "apps/core/necto_core/src/necto_log_events.erl",
         "apps/core/necto_core/src/necto_alarm_defs.erl",

@@ -77,6 +77,13 @@ set -- "$release_root"/lib/necto_core-*/ebin
 }
 core_ebin=$1
 
+set -- "$release_root"/lib/necto_log-*/ebin
+[ "$#" -eq 1 ] && [ -d "$1" ] || {
+    emit_failure application_unavailable
+    exit 1
+}
+log_ebin=$1
+
 eval_code='Load = fun(App) ->
     case application:load(App) of
         ok -> ok;
@@ -113,4 +120,4 @@ case {Load(opendsc), Load(opendsc_diameter)} of
 end.'
 
 export OPENDSC_ALARM_HISTORY_PATH=$history_path
-exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$diameter_ebin" -pa "$core_ebin" -pa "$crypto_ebin" -eval "$eval_code"
+exec "$erl" -boot "$boot" -noshell -pa "$app_ebin" -pa "$diameter_ebin" -pa "$core_ebin" -pa "$log_ebin" -pa "$crypto_ebin" -eval "$eval_code"

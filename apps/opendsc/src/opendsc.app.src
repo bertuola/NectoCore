@@ -21,6 +21,7 @@
         kernel,
         stdlib,
         necto_core,
+        necto_log,
         crypto,
         public_key,
         ssl,

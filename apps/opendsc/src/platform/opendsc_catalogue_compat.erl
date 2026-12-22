@@ -1,4 +1,4 @@
--module(necto_catalogue_compat).
+-module(opendsc_catalogue_compat).
 -moduledoc "Generated immutable compatibility catalogue; do not edit by hand.".
 -export([snapshot/0]).
 -doc "Return the generated merged owner catalogue. Introduced in 0.1.0. Unreleased P1 addition.".

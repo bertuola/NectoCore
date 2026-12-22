@@ -64,7 +64,8 @@ source_path(Root, Module) ->
     SourceRoots = [
         filename:join([Root, "apps", "opendsc", "src"]),
         filename:join([Root, "apps", "opendsc_diameter", "src"]),
-        filename:join([Root, "apps", "core", "necto_core", "src"])
+        filename:join([Root, "apps", "core", "necto_core", "src"]),
+        filename:join([Root, "apps", "core", "necto_log", "src"])
     ],
     Matches = [
         Path
@@ -228,7 +229,7 @@ write_compat(ScriptRoot, Root, Data) ->
         {error, _} -> fail(2, "Cannot load erlfmt from ~ts; prepare the locked build tools", [Formatter])
     end,
     Source = io_lib:format(
-        "-module(necto_catalogue_compat).~n"
+        "-module(opendsc_catalogue_compat).~n"
         "-moduledoc \"Generated immutable compatibility catalogue; do not edit by hand.\".~n"
         "-export([snapshot/0]).~n"
         "-doc \"Return the generated merged owner catalogue. Introduced in 0.1.0. Unreleased P1 addition.\".~n"
@@ -241,7 +242,7 @@ write_compat(ScriptRoot, Root, Data) ->
             {ok, Text, []} -> unicode:characters_to_binary(Text);
             Error -> fail(2, "Cannot format compatibility catalogue: ~tp", [Error])
         end,
-    Path = filename:join([Root, "apps", "core", "necto_core", "src", "platform", "necto_catalogue_compat.erl"]),
+    Path = filename:join([Root, "apps", "opendsc", "src", "platform", "opendsc_catalogue_compat.erl"]),
     ok = filelib:ensure_dir(Path),
     write_output(Path, Formatted).
 

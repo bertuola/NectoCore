@@ -72,7 +72,7 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
 valid_details(_) ->
     false.
 
-alarms() -> maps:get(alarms, necto_catalogue_compat:snapshot()).
+alarms() -> maps:get(alarms, opendsc_catalogue_compat:snapshot()).
 
 find_alarm(Type) ->
     case [Alarm || #{type := T} = Alarm <- alarms(), T =:= Type] of

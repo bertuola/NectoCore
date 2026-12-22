@@ -40,7 +40,7 @@ declared_logging_runtime(Config) ->
         not lists:prefix(OtpLib, Directory)
     ],
     Eval =
-        "case {application:load(necto_core), code:which(necto_log_catalogue)} of "
+        "case {application:load(necto_log), code:which(necto_log_catalogue)} of "
         "{ok, Path} when is_list(Path) -> "
         "{ok, Cwd} = file:get_cwd(), "
         "case lists:prefix(Cwd ++ \"/\", filename:absname(Path)) of "

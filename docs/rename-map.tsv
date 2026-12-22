@@ -1,4 +1,4 @@
-plat_log	necto_core
+plat_log	necto_log
 plat_log_catalogue	necto_log_catalogue
 plat_log_event	necto_log_event
 plat_log_json_formatter	necto_log_json_formatter
@@ -7,7 +7,7 @@ nexgen_alarm_defs	necto_alarm_defs
 nexgen_catalogue_loader	necto_catalogue_loader
 nexgen_catalogue_staging	necto_catalogue_staging
 nexgen_log_events	necto_log_events
-apps/plat_log/src/plat_log_catalogue.erl	apps/core/necto_core/src/necto_log_catalogue.erl
+apps/plat_log/src/plat_log_catalogue.erl	apps/core/necto_log/src/necto_log_catalogue.erl
 apps/opendsc/src/platform/nexgen_log_events.erl	apps/core/necto_core/src/necto_log_events.erl
 apps/opendsc/src/platform/nexgen_alarm_defs.erl	apps/core/necto_core/src/necto_alarm_defs.erl
 apps/opendsc/src/platform/nexgen_catalogue_staging.erl	apps/core/necto_core/src/necto_catalogue_staging.erl
@@ -59,7 +59,6 @@ opendsc_audit_handler	necto_audit_handler
 opendsc_audit_reader	necto_audit_reader
 opendsc_audit_sup	necto_audit_sup
 opendsc_audit_sync	necto_audit_sync
-opendsc_catalogue_compat	necto_catalogue_compat
 opendsc_json_formatter	necto_json_formatter
 opendsc_log	necto_log
 opendsc_log_events	necto_log_events_compat

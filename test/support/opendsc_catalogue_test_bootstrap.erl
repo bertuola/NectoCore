@@ -84,7 +84,7 @@ configure_probe_path(Module, Previous) when
     Support = filename:dirname(code:which(?MODULE)),
     Platform = filename:join(code:lib_dir(opendsc), "ebin"),
     Diameter = filename:join(code:lib_dir(opendsc_diameter), "ebin"),
-    Logging = filename:join(code:lib_dir(necto_core), "ebin"),
+    Logging = filename:join(code:lib_dir(necto_log), "ebin"),
     Flags =
         case Previous of
             false -> "";
