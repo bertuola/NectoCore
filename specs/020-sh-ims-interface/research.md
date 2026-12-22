@@ -111,7 +111,7 @@ expected inherited AVP metadata. The generation test must compile on pinned
 OTP 29.1.2, load the dictionary, and compare
 `avp_header/1`, `avp_name/2`, message header/grammar metadata, and encode /
 decode behavior for the selected AVPs and all four command pairs. The
-[`dia/ts29329_sh.dia`](../../dia/ts29329_sh.dia) was reviewed against the
+[`ts29329_sh.dia`](../../apps/stacks/necto_diameter/dia/ts29329_sh.dia) was reviewed against the
 pinned edition; T030 and T031 record the dictionary and compiler evidence.
 
 The local TS 29.329 §6.1 command grammars include the IETF DRMP and
@@ -259,7 +259,7 @@ The ingress path rejects non-proxiable requests; Sh answer validation rejects
 a cleared P bit, including protocol-error answers, before forwarding.
 
 Repository prior art for selective Cx imports is
-[`dia/ts29214_rx.dia`](../../dia/ts29214_rx.dia), which inherits an explicit
+[`ts29214_rx.dia`](../../apps/stacks/necto_diameter/dia/ts29214_rx.dia), which inherits an explicit
 AVP list from `ts29229_cx`. Apply the same selective approach to Sh, while
 excluding the colliding Cx User-Data definition.
 

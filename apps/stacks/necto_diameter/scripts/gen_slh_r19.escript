@@ -1,14 +1,17 @@
 #!/usr/bin/env escript
 -mode(compile).
 
+-define(DIA, "apps/stacks/necto_diameter/dia").
+-define(GENERATED, "apps/stacks/necto_diameter/src/generated").
+
 main([]) ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        Out = filename:join(["generated", "slh_r19"]),
+        Out = filename:join([?GENERATED, "slh_r19"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         load_s6a_dictionary(),
         case diameter_make:codec(
-            filename:join(["dia", "ts29173_slh_r19.dia"]),
+            filename:join([?DIA, "ts29173_slh_r19.dia"]),
             [{outdir, Out}, {name, "opendsc_slh_r19"}, {prefix, "opendsc_slh_r19"},
                 indirect_inherits]
         ) of
@@ -23,7 +26,7 @@ main([]) ->
     end.
 
 load_s6a_dictionary() ->
-    Out = filename:join(["generated", "s6a_r19"]),
+    Out = filename:join([?GENERATED, "s6a_r19"]),
     lists:foreach(
         fun(ModuleName) ->
             load_generated_dictionary(ModuleName, Out)

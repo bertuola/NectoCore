@@ -74,7 +74,7 @@ The application scope is Application-Id `16777251` and TS 29.272 V19.6.0
 (Release 19). The primary 3GPP archive entry is
 [29272-j60.zip](https://www.3gpp.org/ftp/Specs/archive/29_series/29.272/29272-j60.zip).
 The repository's production grammar is
-[ts29272_s6a_s13_r19.dia](../../dia/ts29272_s6a_s13_r19.dia); its dictionary
+[ts29272_s6a_s13_r19.dia](../../apps/stacks/necto_diameter/dia/ts29272_s6a_s13_r19.dia); its dictionary
 traceability source is
 [s6a-avp-traceability.csv](../012-s6a-proxy-screening/s6a-avp-traceability.csv).
 The table below records host-bearing leaves and the host component of URI

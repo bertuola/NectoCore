@@ -66,14 +66,14 @@ way and prove that S6a is unchanged. Record the full audit in a reviewed
 traceability artifact; name matching and successful compilation are not
 sufficient.
 
-**Evidence:** [`dia/ts29272_s6a_s13_r19.dia`](../../dia/ts29272_s6a_s13_r19.dia)
+**Evidence:** [`ts29272_s6a_s13_r19.dia`](../../apps/stacks/necto_diameter/dia/ts29272_s6a_s13_r19.dia)
 declares application 16777251 and contains shared Terminal-Information,
 IMEI, Software-Version, MEID and Equipment-Status definitions.
 [F12 research](../012-s6a-proxy-screening/research.md) records that the mixed
 draft is rejected for the S13 header. OTP 29.1.2's
 [`diameter_make:codec/2` documentation](https://www.erlang.org/doc/apps/diameter/diameter_make.html#codec/2)
 describes `indirect_inherits` as recursive inheritance.
-[`scripts/gen_s6a_s13_r19.escript`](../../scripts/gen_s6a_s13_r19.escript)
+[`gen_s6a_s13_r19.escript`](../../apps/stacks/necto_diameter/scripts/gen_s6a_s13_r19.escript)
 now generates S13 after loading the generated S6a dictionary. The S13
 dictionary inherits the shared IMEI, Software-Version and DRMP definitions
 from F12, while inheriting base RFC 6733 AVPs and applying local S13

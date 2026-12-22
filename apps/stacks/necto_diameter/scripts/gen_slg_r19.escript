@@ -1,16 +1,19 @@
 #!/usr/bin/env escript
 -mode(compile).
 
+-define(DIA, "apps/stacks/necto_diameter/dia").
+-define(GENERATED, "apps/stacks/necto_diameter/src/generated").
+
 main([]) ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        Out = filename:join(["generated", "slg_r19"]),
-        Temp = filename:join(["generated", ".slg_inherited"]),
+        Out = filename:join([?GENERATED, "slg_r19"]),
+        Temp = filename:join([?GENERATED, ".slg_inherited"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         ok = filelib:ensure_dir(filename:join(Temp, "owner")),
-        load_inherited_dictionary("dia/rfc7944.dia", Temp),
+        load_inherited_dictionary(filename:join(?DIA, "rfc7944.dia"), Temp),
         case diameter_make:codec(
-            filename:join(["dia", "ts29172_slg_r19.dia"]),
+            filename:join([?DIA, "ts29172_slg_r19.dia"]),
             [
                 {outdir, Out},
                 {name, "opendsc_slg_r19"},

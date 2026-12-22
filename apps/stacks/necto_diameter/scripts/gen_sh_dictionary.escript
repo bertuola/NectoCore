@@ -1,18 +1,21 @@
 #!/usr/bin/env escript
 -mode(compile).
 
+-define(DIA, "apps/stacks/necto_diameter/dia").
+-define(GENERATED, "apps/stacks/necto_diameter/src/generated").
+
 main([]) ->
     {ok, Started} = application:ensure_all_started(diameter),
     try
-        Out = filename:join(["generated", "sh_r19"]),
-        Temp = filename:join(["generated", ".sh_inherited"]),
-        CxOut = filename:join(["generated", "cx_r19"]),
+        Out = filename:join([?GENERATED, "sh_r19"]),
+        Temp = filename:join([?GENERATED, ".sh_inherited"]),
+        CxOut = filename:join([?GENERATED, "cx_r19"]),
         ok = filelib:ensure_dir(filename:join(Out, "owner")),
         ok = filelib:ensure_dir(filename:join(Temp, "owner")),
         ok = filelib:ensure_dir(filename:join(CxOut, "owner")),
         load_inherited_dictionaries(Temp, CxOut),
         case diameter_make:codec(
-            filename:join(["dia", "ts29329_sh.dia"]),
+            filename:join([?DIA, "ts29329_sh.dia"]),
             [{outdir, Out}, {name, "opendsc_sh_r19"}, {prefix, "opendsc_sh_r19"}]
         ) of
             ok ->
@@ -27,24 +30,24 @@ main([]) ->
 
 load_inherited_dictionaries(Temp, CxOut) ->
     Files = [
-        "dia/rfc7683_oc.dia",
-        "dia/rfc7944.dia",
-        "dia/rfc8583.dia",
-        "dia/etsi.dia",
-        "dia/ts29229_cx.dia"
+        filename:join(?DIA, "rfc7683_oc.dia"),
+        filename:join(?DIA, "rfc7944.dia"),
+        filename:join(?DIA, "rfc8583.dia"),
+        filename:join(?DIA, "etsi.dia"),
+        filename:join(?DIA, "ts29229_cx.dia")
     ],
     lists:foreach(
         fun(File) ->
             OutputDir =
-                case File of
-                    "dia/ts29229_cx.dia" -> CxOut;
+                case filename:basename(File) of
+                    "ts29229_cx.dia" -> CxOut;
                     _ -> Temp
                 end,
             case diameter_make:codec(File, [{outdir, OutputDir}, indirect_inherits]) of
                 ok ->
                     ModuleName =
-                        case File of
-                            "dia/ts29229_cx.dia" -> "ts29229_cx";
+                        case filename:basename(File) of
+                            "ts29229_cx.dia" -> "ts29229_cx";
                             _ -> filename:basename(File, ".dia")
                         end,
                     load_generated_dictionary(ModuleName, OutputDir);
