@@ -35,6 +35,7 @@ defmodule OpenDSC.Management.MixProject do
   defp deps do
     [
       {:necto_core, path: "../apps/core/necto_core", manager: :rebar3, override: true},
+      {:necto_diameter, path: "../apps/stacks/necto_diameter", manager: :rebar3, override: true},
       {:necto_log, path: "../apps/core/necto_log", manager: :rebar3, override: true},
       {:opendsc, path: "../apps/opendsc", manager: :rebar3, override: true},
       {:opendsc_diameter, path: "../apps/opendsc_diameter", manager: :rebar3, runtime: false},

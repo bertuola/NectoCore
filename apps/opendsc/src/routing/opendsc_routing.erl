@@ -98,7 +98,7 @@ sh_pnr_destination(_) ->
 -doc "Normalize ASCII Diameter identity bytes for case-insensitive exact matching. Introduced in 0.1.0. Unreleased F12 addition.".
 -spec identity_key(binary()) -> binary().
 identity_key(Identity) when is_binary(Identity) ->
-    ascii_lower(Identity).
+    necto_diameter_identity:key(Identity).
 
 -doc """
 Build the built-in RFC 6733 dictionary descriptors used by the pure routing

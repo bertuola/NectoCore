@@ -107,8 +107,9 @@ allowed(Apps, From, To) ->
     case {maps:find(From, Apps), maps:find(To, Apps)} of
         {{ok, core}, {ok, core}} -> true;
         {{ok, core}, _} -> false;
-        {{ok, stacks}, {ok, nf}} -> false;
-        {{ok, stacks}, {ok, _}} -> true;
+        {{ok, stacks}, {ok, core}} -> true;
+        {{ok, stacks}, {ok, stacks}} -> true;
+        {{ok, stacks}, _} -> false;
         {{ok, nf}, {ok, nf}} -> false;
         {{ok, nf}, {ok, _}} -> true;
         _ -> true

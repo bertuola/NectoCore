@@ -284,9 +284,12 @@ def erlang(host, erl, ebin, expression, data=None, boot="start_clean"):
     core_ebins = sorted(lib_dir.glob("necto_core*/ebin"))
     if len(core_ebins) != 1 or not core_ebins[0].is_dir():
         raise InstallError("Incomplete release: expected exactly one necto_core ebin")
+    diameter_ebins = sorted(lib_dir.glob("necto_diameter*/ebin"))
+    if len(diameter_ebins) != 1 or not diameter_ebins[0].is_dir():
+        raise InstallError("Incomplete release: expected exactly one necto_diameter ebin")
     return host.run(
         [erl, "+S", "2:2", "+A", "1", "-noshell", "-boot", boot,
-         "-pa", ebin, core_ebins[0], "-eval", expression], data=data,
+         "-pa", ebin, core_ebins[0], diameter_ebins[0], "-eval", expression], data=data,
     )
 
 
