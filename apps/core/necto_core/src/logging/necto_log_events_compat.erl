@@ -7,7 +7,9 @@ views.
 
 ## Configuration
 
-This module reads no configuration.
+| Parameter | Source | Default | Effect |
+| --- | --- | --- | --- |
+| catalogue_compat | necto_core application environment | opendsc_catalogue_compat | Selects the legacy catalogue snapshot module |
 """.
 -export([
     definitions/0,
@@ -32,7 +34,7 @@ This module reads no configuration.
 
 -doc "Return the legacy ordered merged event catalogue. Introduced in 0.1.0.".
 -spec events() -> [event()].
-events() -> maps:get(events, opendsc_catalogue_compat:snapshot()).
+events() -> maps:get(events, snapshot()).
 
 -doc "Look up a registered event by stable binary name. Introduced in 0.1.0.".
 -spec lookup(binary()) -> {ok, event()} | error.
@@ -48,11 +50,11 @@ common_fields() -> [Field || {Field, _} <- common_field_definitions()].
 
 -doc "Return the common context fields and meanings. Introduced in 0.1.0.".
 -spec common_field_definitions() -> [{atom(), binary()}].
-common_field_definitions() -> maps:get(common_fields, opendsc_catalogue_compat:snapshot()).
+common_field_definitions() -> maps:get(common_fields, snapshot()).
 
 -doc "Return the scalar field inventory, paths, meanings and sensitivities. Introduced in 0.1.0.".
 -spec field_definitions() -> [{atom(), binary(), binary(), atom()}].
-field_definitions() -> maps:get(fields, opendsc_catalogue_compat:snapshot()).
+field_definitions() -> maps:get(fields, snapshot()).
 
 -doc "Return the nested JSON path for a field. Introduced in 0.1.0.".
 -spec field_path(atom()) -> binary().
@@ -72,16 +74,20 @@ sensitivity(Field) ->
 
 -doc "Return the legacy input field allowlist. Introduced in 0.1.0.".
 -spec allowed_fields() -> [atom()].
-allowed_fields() -> maps:get(allowed_fields, opendsc_catalogue_compat:snapshot()).
+allowed_fields() -> maps:get(allowed_fields, snapshot()).
 
 -doc "Return the event-specific level, including conditional policies. Introduced in 0.1.0.".
 -spec level(binary(), map()) -> error | warning | info | debug.
 level(Name, Fields) ->
-    Policies = maps:get(policies, opendsc_catalogue_compat:snapshot()),
+    Policies = maps:get(policies, snapshot()),
     case maps:find(Name, Policies) of
         {ok, #{default := Default, rules := Rules}} -> policy_level(Rules, Fields, Default);
         error -> info
     end.
+
+snapshot() ->
+    Compat = application:get_env(necto_core, catalogue_compat, opendsc_catalogue_compat),
+    Compat:snapshot().
 
 policy_level([{Field, Value, Level} | Rest], Fields, Default) when is_map(Fields) ->
     case maps:find(Field, Fields) of

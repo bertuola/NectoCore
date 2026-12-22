@@ -7,7 +7,9 @@ compatibility views.
 
 ## Configuration
 
-This module reads no configuration.
+| Parameter | Source | Default | Effect |
+| --- | --- | --- | --- |
+| catalogue_compat | necto_core application environment | opendsc_catalogue_compat | Selects the legacy catalogue snapshot module |
 """.
 -export([definitions/0, catalogue/0, lookup/1, valid/3, valid_details/1]).
 
@@ -72,7 +74,9 @@ valid_details(#{reason := Reason} = Details) when map_size(Details) =:= 1 ->
 valid_details(_) ->
     false.
 
-alarms() -> maps:get(alarms, opendsc_catalogue_compat:snapshot()).
+alarms() ->
+    Compat = application:get_env(necto_core, catalogue_compat, opendsc_catalogue_compat),
+    maps:get(alarms, Compat:snapshot()).
 
 find_alarm(Type) ->
     case [Alarm || #{type := T} = Alarm <- alarms(), T =:= Type] of
