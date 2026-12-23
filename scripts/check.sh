@@ -11,8 +11,8 @@
 # for one run with EUNIT_DIRS=... or CT_DIRS=... in the environment.
 set -euo pipefail
 
-EUNIT_DIRS="${EUNIT_DIRS:-test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport}"
-CT_DIRS="${CT_DIRS:-test/peer,test/diameter,test/config,test/lifecycle,test/observability,test/routing,test/transport}"
+EUNIT_DIRS="${EUNIT_DIRS:-test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport,apps/core/necto_core/test/alarms/core,apps/core/necto_core/test/alarms/disk,apps/core/necto_core/test/alarms/history,apps/core/necto_core/test/logging,apps/core/necto_core/test/observability,apps/core/necto_log/test/logging}"
+CT_DIRS="${CT_DIRS:-test/peer,test/diameter,test/config,test/lifecycle,test/observability,test/routing,test/transport,apps/core/necto_core/test/lifecycle}"
 
 mode="${1:-default}"
 
@@ -43,6 +43,25 @@ if [ -f scripts/check_layers.escript ]; then
 fi
 
 [ "$mode" = "quick" ] && { step "Quick checks passed"; exit 0; }
+
+# Rebar retains old extra-source copies and beams after a test moves. Leaving
+# them in a selected root directory runs the same test a second time.
+while IFS=$'\t' read -r source destination _; do
+  case "$destination" in
+    core) app=necto_core ;;
+    log) app=necto_log ;;
+    *) continue ;;
+  esac
+  case "$source" in
+    test/*.erl) ;;
+    *) echo "Invalid test map path: $source" >&2; exit 1 ;;
+  esac
+  [[ "$source" != *".."* ]] || { echo "Invalid test map path: $source" >&2; exit 1; }
+  if [[ ! -e "$source" && -f "apps/core/$app/test/${source#test/}" ]]; then
+    rm -f -- "${REBAR_BASE_DIR:-_build}/test/extras/$source" \
+      "${REBAR_BASE_DIR:-_build}/test/extras/${source%.erl}.beam"
+  fi
+done < docs/inputs/m2-8-test-map.tsv
 
 rm -rf _build/plat-log-synthetic
 step "EUnit ($EUNIT_DIRS)"
