@@ -38,6 +38,7 @@ reading and validate the encoded archive before publication.
 | pseudonym_active_key_id | bootstrap | DNS-safe key identifier |  | Lower-case DNS-safe pseudonym key identifier | cold | startup failure |
 | pseudonym_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | startup failure |
 | pseudonym_key_files | bootstrap | Map of DNS-safe key identifiers to absolute key-file paths | #{} | At most 11 protected 32-byte key files with mode 0600; the active ID must be present | cold | startup failure |
+| pseudonym_store_file | opendsc application environment | Filesystem path | config_state_dir/pseudonym-mappings.dets | Binary or list path; other values use the default | runtime | Selects the mapping backup source or destination |
 """.
 
 -export([

@@ -4,6 +4,9 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| owner | opendsc application environment | Atom | platform | platform | code | Invalid owner rejects catalogue registration |\n",
+    "| event_providers | opendsc application environment | List of modules | [necto_log_events_compat] | Valid event catalogue providers | code | Invalid providers reject catalogue registration |\n",
+    "| alarm_providers | opendsc application environment | List of modules | [necto_alarm_defs_compat] | Valid alarm catalogue providers | code | Invalid providers reject catalogue registration |\n",
     "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| drain_timeout_ms | bootstrap | Integer (ms) | 30000 | 1000 through 300000 | cold | startup failure |\n"

@@ -8,6 +8,7 @@ Durable partner-scoped pseudonym mapping namespace.
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
+| pseudonym_store_file | opendsc application environment | Filesystem path | config_state_dir/pseudonym-mappings.dets | Binary or list path | runtime | Selects the mapping file; other configured types return an error |
 
 The store is backed by the state-store abstraction. Production persists under
 the protected configuration-state directory.

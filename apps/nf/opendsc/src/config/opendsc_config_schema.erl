@@ -9,6 +9,8 @@
     "## Configuration\n\n",
     "| Parameter | Source | Type | Default | Valid values | Change class | Effect |\n",
     "| --- | --- | --- | --- | --- | --- | --- |\n",
+    "| system_memory_high_watermark | os_mon application environment | Number | 0.8 | 0 through 1 | runtime | Must exceed the memory clear threshold at validation |\n",
+    "| disk_almost_full_threshold | os_mon application environment | Number | 0.8 | 0 through 1 | runtime | Must exceed the disk clear threshold at validation |\n",
     "| global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |\n",
     "| diameter_file | bootstrap | Nonempty filesystem path | required | Nonempty path without NUL; unreadable or invalid sources fail explicitly | cold | startup failure |\n",
