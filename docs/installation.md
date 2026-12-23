@@ -1309,7 +1309,10 @@ On Linux, `alarm_history_path` is required by F5 startup. Configure an absolute
 file path outside the release, and provision its parent directory for the
 OpenDSC effective user with mode `0700` before starting the application. The
 history file and its sampler lock are private files in that directory. The
-path is validated against the OTP/release roots and Linux mount topology.
+path is validated against the OTP/release roots and Linux mount topology. For
+development runs, the project root is also protected: it must contain a regular
+`rebar.config` and an `apps/core` directory. Legacy development trees without
+both markers are not recognised and alarm startup fails closed.
 The independently supervised sampler user service must already be installed
 and running with the settings described in [deployment](#deployment-reference);
 startup fails closed if the history path or service is unavailable. F5 does

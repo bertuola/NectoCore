@@ -877,6 +877,7 @@ project_root_markers(Config) ->
                     filename:join(filename:dirname(Manifest), "opendsc.erl"), <<>>
                 ),
                 ok = file:write_file(filename:join(Project, "rebar.config"), <<>>),
+                ok = filelib:ensure_dir(filename:join([Project, "apps", "core", "placeholder"])),
                 ?assert(opendsc_config_test_support:has_source_root(Project)),
                 ?assertEqual(Manifest, opendsc_config_test_support:application_manifest(Project)),
                 SourceDirs =
