@@ -2,14 +2,11 @@
 %%! -noshell
 %% NectoCore layer check (constitution principles I and II).
 %% Applications under apps/core may call only core; apps/stacks may call
-%% stacks and core; apps/nf may call stacks and core, never another nf.
-%% Applications outside apps/{core,stacks,nf} are included as legacy applications.
+%% stacks and core; apps/nf may call stacks, core and applications in the same NF.
 %% Run after `rebar3 compile` (needs debug_info, set in erl_opts).
 -mode(compile).
 
 main(_) ->
-    [io:format("Layer exception: ~s -> ~s (~s)~n", [From, To, Reason])
-     || {From, To, Reason} <- exceptions()],
     Apps = applications(),
     case maps:size(Apps) of
         0 ->
@@ -30,7 +27,7 @@ layer(Path) ->
         ["apps", "core" | _] -> core;
         ["apps", "stacks" | _] -> stacks;
         ["apps", "nf" | _] -> nf;
-        _ -> legacy
+        _ -> error({unclassified_application, Path})
     end.
 
 check(Apps) ->
@@ -58,8 +55,7 @@ check(Apps) ->
               {ok, FromApp} <- [maps:find(From, Modules)],
               {ok, ToApp} <- [maps:find(To, Modules)],
               FromApp =/= ToApp,
-              not allowed(Apps, FromApp, ToApp),
-              not excepted(From, To)],
+              not allowed(Apps, FromApp, ToApp)],
     xref:stop(necto_layers),
     case Bad of
         [] ->
@@ -71,11 +67,6 @@ check(Apps) ->
              || {F, T, FA, TA} <- Bad],
             halt(1)
     end.
-
-exceptions() ->
-    [{opendsc_config_schema, opendsc_roles, "removed by C2"},
-     {opendsc_config_schema, necto_diameter_sctp_params, "removed by C2"},
-     {opendsc_config_store, opendsc_doic_sequence_store, "removed by C2"}].
 
 ebin(App) ->
     filename:join(["_build", "default", "lib", atom_to_list(App), "ebin"]).
@@ -99,9 +90,8 @@ application_modules(Apps) ->
         end,
         #{}, Ordered).
 
-excepted(From, To) ->
-    lists:any(fun({Caller, Callee, _}) -> Caller =:= From andalso Callee =:= To end,
-              exceptions()).
+nf_group(App) ->
+    maps:get(App, #{opendsc => dra, opendsc_diameter => dra}, {application, App}).
 
 allowed(Apps, From, To) ->
     case {maps:find(From, Apps), maps:find(To, Apps)} of
@@ -110,7 +100,7 @@ allowed(Apps, From, To) ->
         {{ok, stacks}, {ok, core}} -> true;
         {{ok, stacks}, {ok, stacks}} -> true;
         {{ok, stacks}, _} -> false;
-        {{ok, nf}, {ok, nf}} -> false;
+        {{ok, nf}, {ok, nf}} -> nf_group(From) =:= nf_group(To);
         {{ok, nf}, {ok, _}} -> true;
         _ -> true
     end.

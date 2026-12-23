@@ -63,7 +63,7 @@ inventory_manifest_layout_test() ->
         {module, Subject} = code:load_binary(Subject, Source, Beam),
         try
             Legacy = filename:join([Root, "src", "opendsc.app.src"]),
-            Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+            Relocated = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
             ok = filelib:ensure_dir(Legacy),
             ok = file:write_file(Legacy, <<>>),
             ?assertEqual(Legacy, Subject:application_manifest_path(Root)),
@@ -130,7 +130,7 @@ manifest_layout_contract(Subject) ->
     opendsc_config_test_support:with_fixture([], fun(Fixture) ->
         Root = maps:get(directory, Fixture),
         Legacy = filename:join([Root, "src", "opendsc.app.src"]),
-        Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+        Relocated = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
         ok = filelib:ensure_dir(Legacy),
         ok = file:write_file(Legacy, <<"{application, opendsc, [{vsn, \"1.0.0\"}]}.\n">>),
         ?assertEqual(Legacy, Subject:application_manifest_path(Root)),

@@ -288,7 +288,7 @@ validate_reachability(Revision0, TagCommit0, MainReachable, RemoteTagCommit0) ->
     end.
 
 application_manifest_path(Root) ->
-    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    Relocated = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
     case file:read_file_info(Relocated) of
         {ok, #file_info{type = regular}} -> Relocated;
         {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);

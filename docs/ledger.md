@@ -18,13 +18,13 @@ the lines it closes to `moved`, `split` or `retired`.
 
 | OpenDSC path | Destination | Increment | Status |
 | --- | --- | --- | --- |
-| apps/opendsc_diameter/rebar.config | | | open |
-| apps/opendsc_diameter/src/opendsc_diameter_alarms.erl | | | open |
-| apps/opendsc_diameter/src/opendsc_diameter.app.src | | | open |
-| apps/opendsc_diameter/src/opendsc_diameter_events.erl | | | open |
-| apps/opendsc_diameter/src/opendsc_diameter_sup.erl | | | open |
-| apps/opendsc/rebar.config | | | open |
-| apps/opendsc/rebar.config.script | | | open |
+| apps/opendsc_diameter/rebar.config | apps/nf/opendsc_diameter/rebar.config | M2.7b | moved |
+| apps/opendsc_diameter/src/opendsc_diameter_alarms.erl | apps/nf/opendsc_diameter/src/opendsc_diameter_alarms.erl | M2.7b | moved |
+| apps/opendsc_diameter/src/opendsc_diameter.app.src | apps/nf/opendsc_diameter/src/opendsc_diameter.app.src | M2.7b | moved |
+| apps/opendsc_diameter/src/opendsc_diameter_events.erl | apps/nf/opendsc_diameter/src/opendsc_diameter_events.erl | M2.7b | moved |
+| apps/opendsc_diameter/src/opendsc_diameter_sup.erl | apps/nf/opendsc_diameter/src/opendsc_diameter_sup.erl | M2.7b | moved |
+| apps/opendsc/rebar.config | apps/nf/opendsc/rebar.config | M2.7b | moved |
+| apps/opendsc/rebar.config.script | apps/nf/opendsc/rebar.config.script | M2.7b | moved |
 | apps/opendsc/src/alarms/disk/opendsc_alarm_disk_cgroup.erl | | | open |
 | apps/opendsc/src/alarms/disk/opendsc_alarm_disk_client.erl | | | open |
 | apps/opendsc/src/alarms/disk/opendsc_alarm_disk_command.erl | | | open |
@@ -64,48 +64,48 @@ the lines it closes to `moved`, `split` or `retired`.
 | apps/opendsc/src/alarms/opendsc_alarm_store.erl | | | open |
 | apps/opendsc/src/alarms/opendsc_alarm_sup.erl | | | open |
 | apps/opendsc/src/alarms/opendsc_pseudonym_health.erl | | | open |
-| apps/opendsc/src/assembly/opendsc_assembly_app.erl | | | open |
-| apps/opendsc/src/assembly/opendsc_assembly_guard.erl | | | open |
-| apps/opendsc/src/assembly/opendsc_assembly_ready.erl | | | open |
-| apps/opendsc/src/assembly/opendsc_assembly_sup.erl | | | open |
+| apps/opendsc/src/assembly/opendsc_assembly_app.erl | apps/nf/opendsc/src/assembly/opendsc_assembly_app.erl | M2.7b | moved |
+| apps/opendsc/src/assembly/opendsc_assembly_guard.erl | apps/nf/opendsc/src/assembly/opendsc_assembly_guard.erl | M2.7b | moved |
+| apps/opendsc/src/assembly/opendsc_assembly_ready.erl | apps/nf/opendsc/src/assembly/opendsc_assembly_ready.erl | M2.7b | moved |
+| apps/opendsc/src/assembly/opendsc_assembly_sup.erl | apps/nf/opendsc/src/assembly/opendsc_assembly_sup.erl | M2.7b | moved |
 | apps/opendsc/src/assembly/opendsc_catalogue_coordinator.erl | | | open |
 | apps/opendsc/src/capture/opendsc_capture_cx.erl | | | open |
-| apps/opendsc/src/capture/opendsc_capture.erl | | | open |
+| apps/opendsc/src/capture/opendsc_capture.erl | apps/nf/opendsc/src/capture/opendsc_capture.erl | M2.7b | moved |
 | apps/opendsc/src/capture/opendsc_capture_pcapng.erl | | | open |
 | apps/opendsc/src/capture/opendsc_capture_redactor.erl | | | open |
 | apps/opendsc/src/capture/opendsc_capture_sh.erl | | | open |
 | apps/opendsc/src/config/opendsc_config_credentials.erl | | | open |
 | apps/opendsc/src/config/opendsc_config_guard.erl | | | open |
-| apps/opendsc/src/config/opendsc_config_migration.erl | | | open |
-| apps/opendsc/src/config/opendsc_config_schema.erl | | | open |
-| apps/opendsc/src/config/opendsc_config_store.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_backend_dispatch.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_backend.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_backend_health.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_backend_store.erl | | | open |
+| apps/opendsc/src/config/opendsc_config_migration.erl | apps/nf/opendsc/src/config/opendsc_config_migration.erl | M2.7b | moved |
+| apps/opendsc/src/config/opendsc_config_schema.erl | apps/nf/opendsc/src/config/opendsc_config_schema.erl | M2.7b | moved |
+| apps/opendsc/src/config/opendsc_config_store.erl | apps/nf/opendsc/src/config/opendsc_config_store.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_backend_dispatch.erl | apps/nf/opendsc/src/diameter/opendsc_backend_dispatch.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_backend.erl | apps/nf/opendsc/src/diameter/opendsc_backend.erl; apps/stacks/necto_diameter/src/necto_diameter_backend.erl | M2.6c, M2.7a–b | split |
+| apps/opendsc/src/diameter/opendsc_backend_health.erl | apps/nf/opendsc/src/diameter/opendsc_backend_health.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_backend_store.erl | apps/nf/opendsc/src/diameter/opendsc_backend_store.erl | M2.7b | moved |
 | apps/opendsc/src/diameter/opendsc_cx_validation.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_diameter_cb.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_authority.erl | | | open |
+| apps/opendsc/src/diameter/opendsc_diameter_cb.erl | apps/nf/opendsc/src/diameter/opendsc_diameter_cb.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_authority.erl | apps/nf/opendsc/src/diameter/opendsc_doic_authority.erl | M2.7b | moved |
 | apps/opendsc/src/diameter/opendsc_doic.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_evidence.erl | | | open |
+| apps/opendsc/src/diameter/opendsc_doic_evidence.erl | apps/nf/opendsc/src/diameter/opendsc_doic_evidence.erl | M2.7b | moved |
 | apps/opendsc/src/diameter/opendsc_doic_local.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_lock.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_reservation.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_sequence_owner.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_sequence_store.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_startup.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_doic_tls.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_pseudonym.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_pseudonym_keys.erl | | | open |
+| apps/opendsc/src/diameter/opendsc_doic_lock.erl | apps/nf/opendsc/src/diameter/opendsc_doic_lock.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_reservation.erl | apps/nf/opendsc/src/diameter/opendsc_doic_reservation.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_sequence_owner.erl | apps/nf/opendsc/src/diameter/opendsc_doic_sequence_owner.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_sequence_store.erl | apps/nf/opendsc/src/diameter/opendsc_doic_sequence_store.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_startup.erl | apps/nf/opendsc/src/diameter/opendsc_doic_startup.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_doic_tls.erl | apps/nf/opendsc/src/diameter/opendsc_doic_tls.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_pseudonym.erl | apps/nf/opendsc/src/diameter/opendsc_pseudonym.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_pseudonym_keys.erl | apps/nf/opendsc/src/diameter/opendsc_pseudonym_keys.erl | M2.7b | moved |
 | apps/opendsc/src/diameter/opendsc_s13_validation.erl | | | open |
 | apps/opendsc/src/diameter/opendsc_s6a_validation.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_screening.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_service.erl | | | open |
+| apps/opendsc/src/diameter/opendsc_screening.erl | apps/nf/opendsc/src/diameter/opendsc_screening.erl | M2.7b | moved |
+| apps/opendsc/src/diameter/opendsc_service.erl | apps/nf/opendsc/src/diameter/opendsc_service.erl | M2.7b | moved |
 | apps/opendsc/src/diameter/opendsc_sh_validation.erl | | | open |
 | apps/opendsc/src/diameter/opendsc_slg_validation.erl | | | open |
 | apps/opendsc/src/diameter/opendsc_slh_validation.erl | | | open |
-| apps/opendsc/src/diameter/opendsc_topology_hiding.erl | | | open |
-| apps/opendsc/src/lifecycle/opendsc_backup.erl | | | open |
+| apps/opendsc/src/diameter/opendsc_topology_hiding.erl | apps/nf/opendsc/src/diameter/opendsc_topology_hiding.erl | M2.7b | moved |
+| apps/opendsc/src/lifecycle/opendsc_backup.erl | apps/nf/opendsc/src/lifecycle/opendsc_backup.erl | M2.7b | moved |
 | apps/opendsc/src/lifecycle/opendsc_lifecycle.erl | | | open |
 | apps/opendsc/src/lifecycle/opendsc_systemd.erl | | | open |
 | apps/opendsc/src/logging/opendsc_audit_codec.erl | | | open |
@@ -122,28 +122,28 @@ the lines it closes to `moved`, `split` or `retired`.
 | apps/opendsc/src/observability/opendsc_metrics.erl | | | open |
 | apps/opendsc/src/observability/opendsc_trace.erl | | | open |
 | apps/opendsc/src/observability/opendsc_trace_exporter.erl | | | open |
-| apps/opendsc/src/opendsc_app.erl | | | open |
-| apps/opendsc/src/opendsc.app.src | | | open |
-| apps/opendsc/src/opendsc_config.erl | | | open |
-| apps/opendsc/src/opendsc.erl | | | open |
-| apps/opendsc/src/opendsc_runtime_sup.erl | | | open |
-| apps/opendsc/src/opendsc_sup.erl | | | open |
-| apps/opendsc/src/peer/opendsc_registry.erl | | | open |
+| apps/opendsc/src/opendsc_app.erl | apps/nf/opendsc/src/opendsc_app.erl | M2.7b | moved |
+| apps/opendsc/src/opendsc.app.src | apps/nf/opendsc/src/opendsc.app.src | M2.7b | moved |
+| apps/opendsc/src/opendsc_config.erl | apps/nf/opendsc/src/opendsc_config.erl | M2.7b | moved |
+| apps/opendsc/src/opendsc.erl | apps/nf/opendsc/src/opendsc.erl | M2.7b | moved |
+| apps/opendsc/src/opendsc_runtime_sup.erl | apps/nf/opendsc/src/opendsc_runtime_sup.erl | M2.7b | moved |
+| apps/opendsc/src/opendsc_sup.erl | apps/nf/opendsc/src/opendsc_sup.erl | M2.7b | moved |
+| apps/opendsc/src/peer/opendsc_registry.erl | apps/nf/opendsc/src/peer/opendsc_registry.erl | M2.7b | moved |
 | apps/opendsc/src/platform/nexgen_alarm_catalogue.erl | | | open |
 | apps/opendsc/src/platform/nexgen_alarm_defs.erl | | | open |
 | apps/opendsc/src/platform/nexgen_catalogue_loader.erl | | | open |
 | apps/opendsc/src/platform/nexgen_catalogue_staging.erl | | | open |
 | apps/opendsc/src/platform/nexgen_log_events.erl | | | open |
-| apps/opendsc/src/platform/opendsc_catalogue_compat.erl | | | open |
-| apps/opendsc/src/routing/opendsc_roles.erl | | | open |
-| apps/opendsc/src/routing/opendsc_routing.erl | | | open |
-| apps/opendsc/src/state/opendsc_pseudonym_store.erl | | | open |
+| apps/opendsc/src/platform/opendsc_catalogue_compat.erl | apps/nf/opendsc/src/platform/opendsc_catalogue_compat.erl | M2.7b | moved |
+| apps/opendsc/src/routing/opendsc_roles.erl | apps/nf/opendsc/src/routing/opendsc_roles.erl | M2.7b | moved |
+| apps/opendsc/src/routing/opendsc_routing.erl | apps/nf/opendsc/src/routing/opendsc_routing.erl | M2.7b | moved |
+| apps/opendsc/src/state/opendsc_pseudonym_store.erl | apps/nf/opendsc/src/state/opendsc_pseudonym_store.erl | M2.7b | moved |
 | apps/opendsc/src/state/opendsc_state_store.erl | | | open |
 | apps/opendsc/src/state/opendsc_state_store_ets.erl | | | open |
 | apps/opendsc/src/transport/opendsc_sctp_params.erl | | | open |
-| apps/opendsc/src/transport/opendsc_sctp_transport.erl | | | open |
-| apps/opendsc/src/transport/opendsc_socket.erl | | | open |
-| apps/opendsc/src/transport/opendsc_transport.erl | | | open |
+| apps/opendsc/src/transport/opendsc_sctp_transport.erl | apps/nf/opendsc/src/transport/opendsc_sctp_transport.erl | M2.7b | moved |
+| apps/opendsc/src/transport/opendsc_socket.erl | apps/nf/opendsc/src/transport/opendsc_socket.erl | M2.7b | moved |
+| apps/opendsc/src/transport/opendsc_transport.erl | apps/nf/opendsc/src/transport/opendsc_transport.erl | M2.7b | moved |
 | apps/plat_log/rebar.config | | | open |
 | apps/plat_log/src/plat_log.app.src | | | open |
 | apps/plat_log/src/plat_log_catalogue.erl | | | open |
@@ -790,7 +790,7 @@ the lines it closes to `moved`, `split` or `retired`.
 | specs/034-extract-platform-logging/research.md | | | open |
 | specs/034-extract-platform-logging/spec.md | | | open |
 | specs/034-extract-platform-logging/tasks.md | | | open |
-| src | | | open |
+| src | src -> apps/nf/opendsc/src | M2.7b | moved |
 | test/alarms/core/opendsc_alarm_adapter_tests.erl | | | open |
 | test/alarms/core/opendsc_alarm_conditions_tests.erl | | | open |
 | test/alarms/core/opendsc_alarm_defs_tests.erl | | | open |
@@ -1181,5 +1181,21 @@ the lines it closes to `moved`, `split` or `retired`.
 ## M2.6b
 
 test release fixtures link necto_diameter ebin (dictionaries moved); no assertion changes
+
+## M2.7b
+
+Path-only test and fixture updates:
+
+- `management/test/dependency_inventory_test.exs`
+- `test/diameter/opendsc_catalogue_registration_SUITE.erl`
+- `test/fixtures/platform_baseline/run.sh`
+- `test/governance/interop_local_tests.sh`
+- `test/governance/opendsc_coverage_tests.erl`
+- `test/governance/opendsc_docs_SUITE.erl`
+- `test/governance/opendsc_management_inventory_tests.erl`
+- `test/governance/opendsc_release_inventory_tests.erl`
+- `test/governance/opendsc_release_tests.erl`
+- `test/governance/opendsc_update_tests.erl`
+- `test/support/opendsc_config_test_support.erl`
 Known flaky: opendsc_sh_requests_SUITE:invalid_location_selector_relay — bootstrap `global` read invalid during init_per_testcase; seen once in CI on M2.6b, passed on rerun and 5/5 locally. Harden after M2.
 M2.6c renamed necto_diameter_backend, which changed its behaviour check (?MODULE) from opendsc_backend to necto_diameter_backend; M2.7a accepts both names until C2 and adds the opendsc_backend compatibility module.

@@ -1325,7 +1325,7 @@ load_application() ->
         {error, {already_loaded, opendsc}} -> ok;
         {error, Reason} -> ct:fail({application_load_failed, Reason})
     end,
-    Manifest = filename:join([source_root(), "apps", "opendsc_diameter", "src",
+    Manifest = filename:join([source_root(), "apps", "nf", "opendsc_diameter", "src",
         "opendsc_diameter.app.src"]),
     case filelib:is_regular(Manifest) of
         true ->

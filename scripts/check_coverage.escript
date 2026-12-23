@@ -225,12 +225,12 @@ source_modules(Root) ->
     end.
 
 source_directories(Root) ->
-    Manifest = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    Manifest = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
     case file:read_file_info(Manifest) of
         {ok, #file_info{type = regular}} ->
             {ok, [
-                filename:join([Root, "apps", "opendsc", "src"]),
-                filename:join([Root, "apps", "opendsc_diameter", "src"])
+                filename:join([Root, "apps", "nf", "opendsc", "src"]),
+                filename:join([Root, "apps", "nf", "opendsc_diameter", "src"])
             ]};
         {error, enoent} ->
             {ok, [filename:join(Root, "src")]};

@@ -3563,7 +3563,7 @@ cyclonedx_specification_lock(_) ->
 management_lock(
     #{
         lockfile := "management/mix.lock",
-        core_dependency := #{name := opendsc, path := "../apps/opendsc", manager := rebar3},
+        core_dependency := #{name := opendsc, path := "../apps/nf/opendsc", manager := rebar3},
         application := #{name := opendsc_management, version := "0.1.0"},
         elixir_runtime := #{
             version := "1.20.5",
@@ -3620,7 +3620,7 @@ management_lock_inventory(Lock) ->
             <<"core_dependency">> :=
                 #{
                     <<"name">> := <<"opendsc">>,
-                    <<"path">> := <<"../apps/opendsc">>,
+                    <<"path">> := <<"../apps/nf/opendsc">>,
                     <<"manager">> := <<"rebar3">>
                 }
         } ->
@@ -7703,7 +7703,7 @@ validate_complete_inventory(Graph, Profile) ->
     Names = [maps:get(name, C) || C <- Components],
     ensure(
         maps:get(management_core, Graph, undefined) =:=
-            #{name => opendsc, path => "../apps/opendsc", manager => rebar3},
+            #{name => opendsc, path => "../apps/nf/opendsc", manager => rebar3},
         "Complete release inventory is missing the management path-core identity",
         []
     ),
@@ -7913,7 +7913,7 @@ terms(Path) ->
     end.
 
 application_manifest_path(Root) ->
-    Relocated = filename:join([Root, "apps", "opendsc", "src", "opendsc.app.src"]),
+    Relocated = filename:join([Root, "apps", "nf", "opendsc", "src", "opendsc.app.src"]),
     case file:read_file_info(Relocated) of
         {ok, #file_info{type = regular}} -> Relocated;
         {error, enoent} -> filename:join([Root, "src", "opendsc.app.src"]);

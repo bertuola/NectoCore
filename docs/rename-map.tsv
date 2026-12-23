@@ -94,3 +94,7 @@ opendsc_sctp_params	necto_diameter_sctp_params
 opendsc_sh_validation	necto_diameter_sh_validation
 opendsc_slg_validation	necto_diameter_slg_validation
 opendsc_slh_validation	necto_diameter_slh_validation
+apps/opendsc	apps/nf/opendsc
+apps/opendsc_diameter	apps/nf/opendsc_diameter
+"apps", "opendsc"	"apps", "nf", "opendsc"
+"apps", "opendsc_diameter"	"apps", "nf", "opendsc_diameter"

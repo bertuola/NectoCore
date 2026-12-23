@@ -1,4 +1,4 @@
-RootConfig = filename:join([filename:dirname(SCRIPT), "..", "..", "rebar.config"]),
+RootConfig = filename:join([filename:dirname(SCRIPT), "..", "..", "..", "rebar.config"]),
 {ok, Root} = file:consult(RootConfig),
 WithDeps = lists:keystore(deps, 1, CONFIG, {
     deps, [necto_core, necto_diameter, necto_log | proplists:get_value(deps, Root)]
