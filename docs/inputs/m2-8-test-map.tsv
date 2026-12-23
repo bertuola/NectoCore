@@ -1,0 +1,246 @@
+file	destination	reason
+test/alarms/core/opendsc_alarm_adapter_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_conditions_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_defs_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_environment_recovery_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_environment_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_handler_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_log_tests.erl	root	opendsc
+test/alarms/core/opendsc_alarm_marker_tests.erl	root	shared support opendsc_capture_handler
+test/alarms/core/opendsc_alarm_memory_discovery_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_memory_snapshot_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_memory_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_query_tests.erl	core	only core modules
+test/alarms/core/opendsc_alarm_roots_tests.erl	root	opendsc
+test/alarms/core/opendsc_alarm_sup_tests.erl	root	opendsc
+test/alarms/core/opendsc_alarm_tests.erl	root	opendsc
+test/alarms/core/opendsc_backend_health_tests.erl	root	opendsc_backend_health
+test/alarms/core/opendsc_pseudonym_health_tests.erl	core	only core modules
+test/alarms/disk/opendsc_alarm_disk_cgroup_tests.erl	core	only core modules
+test/alarms/disk/opendsc_alarm_disk_client_tests.erl	root	opendsc
+test/alarms/disk/opendsc_alarm_disk_command_tests.erl	root	opendsc
+test/alarms/disk/opendsc_alarm_disk_discovery_tests.erl	root	opendsc
+test/alarms/disk/opendsc_alarm_disk_ipc_tests.erl	core	only core modules
+test/alarms/disk/opendsc_alarm_disk_lock_tests.erl	core	only core modules
+test/alarms/disk/opendsc_alarm_disk_protocol_tests.erl	core	only core modules
+test/alarms/disk/opendsc_alarm_disk_service_tests.erl	root	opendsc
+test/alarms/disk/opendsc_alarm_disk_snapshot_tests.erl	root	opendsc
+test/alarms/disk/opendsc_alarm_disk_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_codec_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_compact_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_file_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_frame_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_fuzz_tests.erl	root	fuzz
+test/alarms/history/opendsc_alarm_history_install_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_mount_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_page_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_path_tests.erl	root	opendsc_config
+test/alarms/history/opendsc_alarm_history_pending_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_record_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_replay_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_retry_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_scan_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_stream_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_history_worker_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_store_codec_tests.erl	core	only core modules
+test/alarms/history/opendsc_alarm_store_history_tests.erl	root	shared support opendsc_capture_handler
+test/config/opendsc_advertised_applications_tests.erl	root	opendsc_config_schema
+test/config/opendsc_config_SUITE.erl	root	opendsc
+test/config/opendsc_config_guard_tests.erl	root	opendsc_config_store
+test/config/opendsc_config_manager_tests.erl	root	opendsc_config
+test/config/opendsc_config_schema_tests.erl	root	opendsc_config_schema
+test/config/opendsc_config_snapshot_tests.erl	root	opendsc
+test/config/opendsc_config_store_tests.erl	root	opendsc_config_store
+test/config/opendsc_config_test_support_tests.erl	root	opendsc_config
+test/config/opendsc_config_tests.erl	root	opendsc_config
+test/config/opendsc_cx_transit_tests.erl	root	opendsc_config_schema
+test/config/opendsc_doic_authority_tests.erl	root	opendsc_doic_sequence_store
+test/config/opendsc_doic_config_tests.erl	root	opendsc_config
+test/config/opendsc_doic_lock_tests.erl	root	opendsc_doic_lock
+test/config/opendsc_doic_tls_tests.erl	root	opendsc_doic_tls
+test/config/opendsc_f12_policy_prop_tests.erl	root	opendsc_config_schema
+test/config/opendsc_s13_config_tests.erl	root	opendsc_config
+test/cx_property/opendsc_cx_capture_fuzz_tests.erl	root	fuzz
+test/cx_property/opendsc_cx_routing_prop_tests.erl	root	opendsc_cx_r19
+test/cx_property/opendsc_cx_screening_prop_tests.erl	root	opendsc_screening
+test/cx_property/opendsc_cx_validation_prop_tests.erl	root	opendsc_cx_r19
+test/diameter/opendsc_backend_SUITE.erl	root	opendsc_test_hss
+test/diameter/opendsc_backend_cx_fixture.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_backend_fixture.erl	root	opendsc_config
+test/diameter/opendsc_backend_generic_fixture.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_backend_store_tests.erl	root	opendsc_backend_store
+test/diameter/opendsc_backend_tests.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_catalogue_registration_SUITE.erl	root	opendsc_diameter_events
+test/diameter/opendsc_compat_SUITE.erl	root	opendsc
+test/diameter/opendsc_cx_SUITE.erl	root	opendsc_test_cx_hss
+test/diameter/opendsc_cx_config_SUITE.erl	root	opendsc_test_cx_hss
+test/diameter/opendsc_cx_dictionary_tests.erl	root	opendsc_cx_r19
+test/diameter/opendsc_cx_peer.erl	root	opendsc_cx_r19
+test/diameter/opendsc_cx_peer_tests.erl	root	opendsc_cx_r19
+test/diameter/opendsc_cx_privacy_SUITE.erl	root	opendsc_test_cx_hss
+test/diameter/opendsc_cx_push_SUITE.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_cx_routing_tests.erl	root	opendsc_roles
+test/diameter/opendsc_cx_validation_tests.erl	root	opendsc_cx_r19
+test/diameter/opendsc_diameter_cb_tests.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_doic_dictionary_tests.erl	root	opendsc_doic_rfc8581
+test/diameter/opendsc_doic_local_tests.erl	stack	necto_diameter_doic_local
+test/diameter/opendsc_doic_tests.erl	root	opendsc_routing
+test/diameter/opendsc_otp_proxy_spike_SUITE.erl	root	opendsc_routing
+test/diameter/opendsc_pseudonym_keys_tests.erl	root	opendsc_pseudonym_keys
+test/diameter/opendsc_pseudonym_tests.erl	root	opendsc_pseudonym_store
+test/diameter/opendsc_s13_SUITE.erl	root	opendsc
+test/diameter/opendsc_s13_backend_SUITE.erl	root	opendsc_test_eir
+test/diameter/opendsc_s13_backend_fixture.erl	root	opendsc_backend_dispatch
+test/diameter/opendsc_s13_backend_tests.erl	root	opendsc_backend_dispatch
+test/diameter/opendsc_s13_config_SUITE.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_s13_dictionary_tests.erl	root	opendsc_s13_r19
+test/diameter/opendsc_s13_peer.erl	root	opendsc_s13_r19
+test/diameter/opendsc_s13_peer_tests.erl	root	opendsc_s13_r19
+test/diameter/opendsc_s13_privacy_SUITE.erl	root	opendsc
+test/diameter/opendsc_s13_privacy_tests.erl	root	opendsc_s13_r19
+test/diameter/opendsc_s13_routing_tests.erl	root	opendsc_routing
+test/diameter/opendsc_s13_validation_prop_tests.erl	stack	necto_diameter_s13_validation
+test/diameter/opendsc_s13_validation_tests.erl	root	opendsc_routing
+test/diameter/opendsc_s6a_dictionary_tests.erl	root	opendsc_s6a_r19
+test/diameter/opendsc_s6a_optional_avps_tests.erl	root	test/fixtures
+test/diameter/opendsc_s6a_validation_tests.erl	root	opendsc_s6a_r19
+test/diameter/opendsc_screening_prop_tests.erl	root	opendsc_screening
+test/diameter/opendsc_screening_tests.erl	root	opendsc_screening
+test/diameter/opendsc_sh_backend_fixture.erl	root	opendsc
+test/diameter/opendsc_sh_dictionary_tests.erl	root	opendsc_sh_r19
+test/diameter/opendsc_sh_middleware_SUITE.erl	root	opendsc
+test/diameter/opendsc_sh_notifications_SUITE.erl	root	opendsc_diameter_cb
+test/diameter/opendsc_sh_peer_tests.erl	root	opendsc_sh_r19
+test/diameter/opendsc_sh_privacy_SUITE.erl	root	opendsc
+test/diameter/opendsc_sh_requests_SUITE.erl	root	opendsc
+test/diameter/opendsc_sh_telemetry_tests.erl	root	opendsc_sh_r19
+test/diameter/opendsc_sh_validation_tests.erl	root	opendsc_sh_r19
+test/diameter/opendsc_slg_SUITE.erl	root	opendsc
+test/diameter/opendsc_slg_backend_SUITE.erl	root	opendsc
+test/diameter/opendsc_slg_backend_fixture.erl	root	opendsc
+test/diameter/opendsc_slg_backend_tests.erl	root	opendsc_backend_dispatch
+test/diameter/opendsc_slg_dictionary_tests.erl	root	opendsc_slg_r19
+test/diameter/opendsc_slg_peer.erl	root	opendsc_slg_r19
+test/diameter/opendsc_slg_privacy_SUITE.erl	root	opendsc_capture
+test/diameter/opendsc_slg_privacy_tests.erl	root	opendsc_slg_r19
+test/diameter/opendsc_slg_validation_prop_tests.erl	stack	necto_diameter_slg_validation
+test/diameter/opendsc_slg_validation_tests.erl	root	opendsc_slg_r19
+test/diameter/opendsc_slh_SUITE.erl	root	opendsc
+test/diameter/opendsc_slh_backend_SUITE.erl	root	opendsc_slh_r19
+test/diameter/opendsc_slh_backend_fixture.erl	root	opendsc
+test/diameter/opendsc_slh_backend_tests.erl	root	opendsc_backend_dispatch
+test/diameter/opendsc_slh_dictionary_tests.erl	root	opendsc_slh_r19
+test/diameter/opendsc_slh_peer.erl	root	opendsc_slh_r19
+test/diameter/opendsc_slh_privacy_SUITE.erl	root	opendsc_capture
+test/diameter/opendsc_slh_privacy_tests.erl	root	opendsc_slh_r19
+test/diameter/opendsc_slh_validation_prop_tests.erl	stack	necto_diameter_slh_validation
+test/diameter/opendsc_slh_validation_tests.erl	stack	necto_diameter_slh_validation
+test/diameter/opendsc_state_store_tests.erl	root	opendsc_pseudonym_store
+test/diameter/opendsc_test_hss_SUITE.erl	root	opendsc
+test/diameter/opendsc_topology_hiding_SUITE.erl	root	opendsc
+test/diameter/opendsc_topology_hiding_fixtures.erl	root	unused support opendsc_topology_hiding_fixtures
+test/diameter/opendsc_topology_hiding_live_SUITE.erl	root	opendsc
+test/diameter/opendsc_topology_hiding_tests.erl	root	opendsc_topology_hiding
+test/fixtures/backend/generated/opendsc_backend_test.erl	root	test/fixtures
+test/fixtures/cx/generated/ts29229_cx.erl	root	test/fixtures
+test/fixtures/f11/online_rpc/opendsc_backup.erl	root	test/fixtures
+test/fixtures/s6a/generated/opendsc_s6a.erl	root	test/fixtures
+test/fuzz/opendsc_doic_bootstrap_fuzz_SUITE.erl	root	opendsc_config
+test/fuzz/opendsc_doic_evidence_fuzz_SUITE.erl	root	opendsc_doic_evidence
+test/fuzz/opendsc_doic_ledger_fuzz_SUITE.erl	root	opendsc_doic_sequence_store
+test/fuzz/opendsc_doic_properties_SUITE.erl	root	fuzz
+test/fuzz/opendsc_doic_validation_properties_SUITE.erl	root	opendsc_registry
+test/fuzz/opendsc_fuzz_SUITE.erl	root	opendsc
+test/governance/opendsc_coverage_tests.erl	root	governance
+test/governance/opendsc_dependency_tests.erl	root	opendsc
+test/governance/opendsc_devcontainer_tests.erl	root	governance
+test/governance/opendsc_docs_SUITE.erl	root	opendsc
+test/governance/opendsc_doctest_tests.erl	root	governance
+test/governance/opendsc_ex_doc_tests.erl	root	governance
+test/governance/opendsc_examples_tests.erl	root	opendsc
+test/governance/opendsc_governance_tests.erl	root	opendsc
+test/governance/opendsc_identifier_tests.erl	root	opendsc_config
+test/governance/opendsc_management_inventory_tests.erl	root	governance
+test/governance/opendsc_osv_tests.erl	root	governance
+test/governance/opendsc_pages_metadata_tests.erl	root	governance
+test/governance/opendsc_quality_tests.erl	root	governance
+test/governance/opendsc_release_inventory_tests.erl	root	opendsc
+test/governance/opendsc_release_tests.erl	root	opendsc_diameter_sup
+test/governance/opendsc_tool_inventory_tests.erl	root	opendsc
+test/governance/opendsc_tooling_tests.erl	root	governance
+test/governance/opendsc_update_tests.erl	root	governance
+test/governance/opendsc_validator_build_tests.erl	root	governance
+test/lifecycle/opendsc_audit_SUITE.erl	core	only core modules
+test/lifecycle/opendsc_backup_SUITE.erl	root	opendsc
+test/lifecycle/opendsc_backup_tests.erl	root	opendsc_backup
+test/lifecycle/opendsc_first_install_tests.erl	root	opendsc
+test/lifecycle/opendsc_lifecycle_SUITE.erl	root	opendsc_app
+test/lifecycle/opendsc_lifecycle_doic_tests.erl	root	opendsc
+test/lifecycle/opendsc_lifecycle_tests.erl	root	opendsc
+test/lifecycle/opendsc_release_SUITE.erl	root	opendsc
+test/lifecycle/opendsc_sup_tests.erl	root	opendsc_sup
+test/lifecycle/opendsc_systemd_SUITE.erl	root	opendsc_s6a_r19
+test/logging/opendsc_audit_codec_tests.erl	core	only core modules
+test/logging/opendsc_audit_command_tests.erl	core	only core modules
+test/logging/opendsc_audit_handler_tests.erl	root	opendsc_app
+test/logging/opendsc_audit_reader_tests.erl	core	only core modules
+test/logging/opendsc_audit_store_tests.erl	core	only core modules
+test/logging/opendsc_audit_sync_tests.erl	core	only core modules
+test/logging/opendsc_audit_tests.erl	root	opendsc
+test/logging/opendsc_catalogue_tests.erl	core	only core modules
+test/logging/opendsc_doic_events_tests.erl	core	only core modules
+test/logging/opendsc_events_tests.erl	root	shared support opendsc_capture_handler
+test/logging/opendsc_log_tests.erl	root	shared support opendsc_capture_handler
+test/logging/plat_log_isolation_tests.erl	root	opendsc_config_store
+test/logging/plat_log_tests.erl	log	only core modules
+test/observability/opendsc_capture_SUITE.erl	root	opendsc
+test/observability/opendsc_capture_pcapng_tests.erl	stack	necto_diameter_capture_pcapng
+test/observability/opendsc_capture_redactor_tests.erl	root	opendsc_sh_r19
+test/observability/opendsc_capture_tests.erl	root	opendsc_capture
+test/observability/opendsc_cx_capture_tests.erl	root	opendsc_cx_r19
+test/observability/opendsc_metrics_tests.erl	root	opendsc
+test/observability/opendsc_trace_tests.erl	core	only core modules
+test/peer/opendsc_doic_registry_tests.erl	root	opendsc_registry
+test/peer/opendsc_doic_sequence_store_tests.erl	root	opendsc_doic_evidence
+test/peer/opendsc_f15_management_SUITE.erl	root	opendsc
+test/peer/opendsc_peer_SUITE.erl	root	opendsc
+test/peer/opendsc_registry_tests.erl	root	opendsc_registry
+test/routing/opendsc_doic_routing_tests.erl	stack	necto_diameter_doic
+test/routing/opendsc_role_tests.erl	root	opendsc_roles
+test/routing/opendsc_routing_SUITE.erl	root	opendsc
+test/routing/opendsc_routing_tests.erl	root	opendsc_config
+test/routing/opendsc_slg_routing_tests.erl	root	opendsc_routing
+test/routing/opendsc_slh_routing_tests.erl	root	opendsc_routing
+test/support/opendsc_alarm_disk_test_support.erl	root	opendsc
+test/support/opendsc_audit_test_support.erl	root	opendsc_config
+test/support/opendsc_capture_handler.erl	root	shared support opendsc_capture_handler
+test/support/opendsc_catalogue_conflicting_events.erl	root	opendsc_diameter_events
+test/support/opendsc_catalogue_ct_hook.erl	root	opendsc
+test/support/opendsc_catalogue_duplicate_alarms.erl	root	opendsc_diameter_alarms
+test/support/opendsc_catalogue_duplicate_events.erl	root	opendsc_diameter_events
+test/support/opendsc_catalogue_invalid_alarms.erl	root	opendsc_diameter_events
+test/support/opendsc_catalogue_invalid_events.erl	root	opendsc_diameter_events
+test/support/opendsc_catalogue_missing_callback.erl	root	opendsc_diameter_events
+test/support/opendsc_catalogue_test_bootstrap.erl	root	opendsc
+test/support/opendsc_catalogue_test_bootstrap_tests.erl	root	opendsc
+test/support/opendsc_catalogue_test_transform.erl	root	opendsc
+test/support/opendsc_config_fault_transport.erl	root	opendsc_transport
+test/support/opendsc_config_node.erl	root	opendsc
+test/support/opendsc_config_test_support.erl	root	opendsc_config_store
+test/support/opendsc_example_inventory.erl	root	opendsc
+test/support/opendsc_f14_peer.erl	root	opendsc_s6a_r19
+test/support/opendsc_log_test_helpers.erl	root	opendsc
+test/support/opendsc_s6a_peer.erl	root	opendsc_s6a_r19
+test/support/opendsc_sh_peer.erl	root	opendsc_sh_r19
+test/support/opendsc_test_hook.erl	root	shared support opendsc_test_hook
+test/support/opendsc_test_hook_tests.erl	root	shared support opendsc_test_hook
+test/support/opendsc_test_peer.erl	root	synthetic peer opendsc_test_peer
+test/support/opendsc_tls_test_support.erl	root	opendsc_doic_sequence_store
+test/support/opendsc_trace_test_exporter.erl	root	opendsc_test_hss
+test/transport/opendsc_config_lifecycle_spike_SUITE.erl	root	opendsc_diameter_cb
+test/transport/opendsc_sctp_SUITE.erl	root	opendsc_config
+test/transport/opendsc_sctp_netns_peer.erl	root	synthetic peer opendsc_sctp_netns_peer
+test/transport/opendsc_sctp_params_tests.erl	root	opendsc_sctp_transport
+test/transport/opendsc_sctp_transport_tests.erl	root	opendsc_sctp_transport
+test/transport/opendsc_service_listener_SUITE.erl	root	opendsc_registry
+test/transport/opendsc_tls_spike_SUITE.erl	root	synthetic peer opendsc_test_peer
