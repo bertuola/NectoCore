@@ -50,3 +50,9 @@ specifications are the source of truth.
 - Cite the specification and release in module docs for protocol behaviour.
 - Supervision per application; no unsupervised processes.
 - No NIFs other than OTP's `crypto` and `asn1`.
+
+## Design documents
+- `docs/design.md`: architecture, layer rules, resiliency, migration order (master copy).
+- `docs/start-plan.md`: how M0–M2 were done, decisions taken, open follow-ups.
+- `docs/inputs/`: one approved proposal per step; read the one named in the task.
+When a task changes a decision recorded in `docs/design.md`, update that file in the same pull request.

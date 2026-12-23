@@ -257,7 +257,13 @@ setup(Case, Peers, Disk) ->
     StateDir = private_dir(Root, "state"),
     CaptureDir = private_dir(Root, "captures"),
     File = filename:join(Root, "diameter.json"),
-    Ports = maps:map(fun(_, _) -> free_port() end, Peers),
+    Ports = maps:fold(
+        fun(Id, _, Acc) ->
+            Acc#{Id => free_port(maps:values(Acc))}
+        end,
+        #{},
+        Peers
+    ),
     Role =
         case Case of
             proxy_requests -> <<"proxy">>;
@@ -428,6 +434,13 @@ free_port() ->
     {ok, Port} = inet:port(Socket),
     ok = gen_tcp:close(Socket),
     Port.
+
+free_port(Excluded) ->
+    Port = free_port(),
+    case lists:member(Port, Excluded) of
+        true -> free_port(Excluded);
+        false -> Port
+    end.
 
 cleanup(#{root := Root, previous := Previous}) ->
     lists:foreach(

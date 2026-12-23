@@ -62,21 +62,67 @@ development_root_requires_project_markers_test() ->
     Otp = filename:join(Root, "otp"),
     App = filename:join([Project, "_build", "default", "lib", "opendsc"]),
     Config = filename:join(Project, "rebar.config"),
+    Apps = filename:join(Project, "apps"),
+    Core = filename:join(Apps, "core"),
     Source = filename:join([Project, "src", "opendsc.app.src"]),
+    Nested = filename:join(Project, "nested"),
+    NestedApp = filename:join([Nested, "_build", "default", "lib", "app"]),
+    NestedConfig = filename:join(Nested, "rebar.config"),
+    NestedCore = filename:join([Nested, "apps", "core"]),
     ok = filelib:ensure_dir(filename:join(App, "placeholder")),
     ok = filelib:ensure_dir(filename:join(Otp, "placeholder")),
-    ok = filelib:ensure_dir(Source),
+    ok = file:make_dir(Apps),
     try
         ?assertEqual(
             {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
         ),
         ok = file:write_file(Config, <<>>),
+        ?assertEqual(
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
+        ),
+        ok = filelib:ensure_dir(Source),
         ok = file:write_file(Source, <<>>),
+        ?assertEqual(
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
+        ),
+        ok = file:delete(Source),
+        ok = file:del_dir(filename:dirname(Source)),
+        ok = file:write_file(Core, <<>>),
+        ?assertEqual(
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
+        ),
+        ok = file:delete(Core),
+        ok = file:make_dir(Core),
+        ok = file:delete(Config),
+        ?assertEqual(
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
+        ),
+        ok = file:make_dir(Config),
+        ?assertEqual(
+            {error, application_root_unverified}, necto_alarm_roots:derive_test(Otp, App)
+        ),
+        ok = file:del_dir(Config),
+        ok = file:write_file(Config, <<>>),
+        ?assertEqual({ok, [Otp, Project]}, necto_alarm_roots:derive_test(Otp, App)),
+        ok = filelib:ensure_dir(filename:join(NestedApp, "placeholder")),
+        ok = filelib:ensure_dir(filename:join(NestedCore, "placeholder")),
+        ok = file:write_file(NestedConfig, <<>>),
+        ?assertEqual({ok, [Otp, Nested]}, necto_alarm_roots:derive_test(Otp, NestedApp)),
+        ok = file:delete(NestedConfig),
+        ok = file:del_dir(NestedCore),
+        ok = file:del_dir(filename:dirname(NestedCore)),
+        ok = file:del_dir(NestedApp),
+        ok = file:del_dir(filename:dirname(NestedApp)),
+        ok = file:del_dir(filename:dirname(filename:dirname(NestedApp))),
+        ok = file:del_dir(filename:join(Nested, "_build")),
+        ok = file:del_dir(Nested),
         ?assertEqual({ok, [Otp, Project]}, necto_alarm_roots:derive_test(Otp, App))
     after
         _ = file:delete(Source),
         _ = file:delete(Config),
-        ok = file:del_dir(filename:join(Project, "src")),
+        _ = file:del_dir(filename:join(Project, "src")),
+        _ = file:del_dir(Core),
+        ok = file:del_dir(Apps),
         ok = file:del_dir(App),
         ok = file:del_dir(filename:dirname(App)),
         ok = file:del_dir(filename:dirname(filename:dirname(App))),
@@ -107,17 +153,16 @@ supervisor_rejects_project_history() ->
     Ebin = filename:join(App, "ebin"),
     State = filename:join(Project, "state"),
     Config = filename:join(Project, "rebar.config"),
-    Source = filename:join([Project, "src", "opendsc.app.src"]),
+    Core = filename:join([Project, "apps", "core"]),
     AppFile = filename:join(Ebin, "opendsc.app"),
     History = filename:join(State, "history"),
     ok = filelib:ensure_dir(AppFile),
-    ok = filelib:ensure_dir(Source),
+    ok = filelib:ensure_dir(filename:join(Core, "placeholder")),
     ok = filelib:ensure_dir(filename:join(State, "placeholder")),
     ok = file:change_mode(Root, 8#700),
     ok = file:change_mode(Project, 8#700),
     ok = file:change_mode(State, 8#700),
     ok = file:write_file(Config, <<>>),
-    ok = file:write_file(Source, <<>>),
     ok = file:write_file(AppFile, <<"{application, opendsc, [{vsn, \"1\"}]}.\n">>),
     try
         Erl = os:find_executable("erl"),
@@ -145,14 +190,14 @@ supervisor_rejects_project_history() ->
         ?assertNot(filelib:is_regular(filename:join(State, ".opendsc-disk-sample.lock")))
     after
         ok = file:delete(AppFile),
-        ok = file:delete(Source),
         ok = file:delete(Config),
         ok = file:del_dir(Ebin),
         ok = file:del_dir(App),
         ok = file:del_dir(filename:dirname(App)),
         ok = file:del_dir(filename:dirname(filename:dirname(App))),
         ok = file:del_dir(filename:join(Project, "_build")),
-        ok = file:del_dir(filename:join(Project, "src")),
+        ok = file:del_dir(Core),
+        ok = file:del_dir(filename:dirname(Core)),
         ok = file:del_dir(State),
         ok = file:del_dir(Project),
         ok = file:del_dir(Root)

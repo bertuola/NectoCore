@@ -71,10 +71,7 @@ safe_parts(Parts) ->
 project_root(Directory) ->
     case
         filelib:is_regular(filename:join(Directory, "rebar.config")) andalso
-            (filelib:is_regular(filename:join([Directory, "src", "opendsc.app.src"])) orelse
-                filelib:is_regular(
-                    filename:join([Directory, "apps", "nf", "opendsc", "src", "opendsc.app.src"])
-                ))
+            filelib:is_dir(filename:join([Directory, "apps", "core"]))
     of
         true ->
             {ok, Directory};
