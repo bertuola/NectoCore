@@ -41,7 +41,7 @@ defmodule OpenDSC.Management.MixProject do
       {:opendsc_diameter, path: "../apps/nf/opendsc_diameter", manager: :rebar3, runtime: false},
       {:plug, "== 1.20.4"},
       {:bandit, "== 1.15.0"},
-      {:mint, "== 1.11.0"},
+      {:mint, "== 1.12.1"},
       {:telemetry, "== 1.4.2", override: true},
       {:telemetry_metrics, "== 1.2.0"},
       {:telemetry_metrics_prometheus_core, "== 1.2.1"},

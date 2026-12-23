@@ -40,8 +40,8 @@
         checksum => "5ec9f8fe664ab51201b32c117a61511a1f9d6316771e3891ba8a88d289a732ab"},
       #{name => hpack, version => "0.3.0", scope => runtime,
         checksum => "d6137d7079169d8c485c6962dfe261af5b9ef60fbc557344511c1e65e3d95fb0"},
-      #{name => hpax, version => "1.1.0", scope => runtime,
-        checksum => "0b8d0f05832f55571d65ac720f79bf8994138ffbb133209dc4685eae0ad456a8"},
+      #{name => hpax, version => "1.1.1", scope => runtime,
+        checksum => "0eef23a72942a8959cd77f61ba681cf1f0a5c55082414d501a89cda411a86c78"},
       #{name => jason, version => "1.4.5", scope => audit,
         checksum => "b0c823996102bcd0239b3c2444eb00409b72f6a140c1950bc8b457d836b30684"},
       #{name => makeup, version => "1.2.3", scope => documentation,
@@ -52,8 +52,8 @@
         checksum => "1cd6780fb1dd1a03979abaed0fe82712b0625118fd5257d3ebbf73f960c73c3c"},
       #{name => mime, version => "2.0.7", scope => runtime,
         checksum => "6171188e399ee16023ffc5b76ce445eb6d9672e2e241d2df6050f3c771e80ccd"},
-      #{name => mint, version => "1.11.0", scope => runtime,
-        checksum => "c6279ba2d6aa3a383a1d4cfbe7b59f42e6efd400f58d8e2acfeac48a438693ab"},
+      #{name => mint, version => "1.12.1", scope => runtime,
+        checksum => "8b988da21b966e2fc7dc7b0086909e23c571c499bf6225b5a6729e84e8e7f00c"},
       #{name => mix_audit, version => "2.1.5", scope => audit,
         checksum => "87f9298e21da32f697af535475860dc1d3617a010e0b418d2ec6142bc8b42d69"},
       #{name => nimble_parsec, version => "1.4.2", scope => documentation,
@@ -88,8 +88,8 @@
         checksum => "6105453d7fac22c712ad66fab1d45abdf049868f253cf719b625151460b8b453"},
       #{name => yamerl, version => "0.10.0", scope => audit,
         checksum => "346adb2963f1051dc837a2364e4acf6eb7d80097c0f53cbdc3046ec8ec4b4e6e"},
-      #{name => yaml_elixir, version => "2.12.2", scope => audit,
-        checksum => "e7c1b10122f973e6558462d51c39026ba0e14afbc6745318e990ea82cfe9e159"}
+      #{name => yaml_elixir, version => "2.13.1", scope => audit,
+        checksum => "39744624c4521281e9ede8f5b8f7bf54654f874ec0626606ffe0f86e5c1e72b6"}
     ]
   },
   runtime_dependencies => [
