@@ -1911,12 +1911,21 @@ capabilities_deadlines(Config) ->
             await_sctp_closed(Socket, Assoc#sctp_assoc_change.assoc_id, Start + 2500),
             Elapsed = erlang:monotonic_time(millisecond) - Start,
             ?assert(Elapsed >= 900 andalso Elapsed < 2000),
-            Timeout = await_json_event(<<"diameter.peer.capx_timeout">>, Start + 3000),
+            Events = await_capabilities_events(
+                [
+                    <<"diameter.peer.capx_timeout">>,
+                    <<"diameter.sctp.association_up">>,
+                    <<"diameter.sctp.association_down">>
+                ],
+                erlang:monotonic_time(millisecond) + 5000,
+                #{}
+            ),
+            Timeout = maps:get(<<"diameter.peer.capx_timeout">>, Events),
             opendsc_peer_SUITE:assert_capx_context(Timeout, <<"inbound">>, Local, Remote),
             ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_id">>)),
             ?assertEqual(null, opendsc_log_test_helpers:field(Timeout, <<"peer_origin_host">>)),
-            Up = await_json_event(<<"diameter.sctp.association_up">>, Start + 3000),
-            Down = await_json_event(<<"diameter.sctp.association_down">>, Start + 3000),
+            Up = maps:get(<<"diameter.sctp.association_up">>, Events),
+            Down = maps:get(<<"diameter.sctp.association_down">>, Events),
             assert_anonymous_association(Up),
             assert_anonymous_association(Down),
             await_live_connections(0, erlang:monotonic_time(millisecond) + 2000),
@@ -1954,6 +1963,31 @@ capabilities_deadlines(Config) ->
             gen_sctp:close(Listener)
         end
     end).
+
+await_capabilities_events([], _Deadline, Events) ->
+    Events;
+await_capabilities_events(Pending, Deadline, Events) ->
+    Remaining = Deadline - erlang:monotonic_time(millisecond),
+    if
+        Remaining =< 0 ->
+            ct:fail({missing_log_events, Pending});
+        true ->
+            receive
+                {json_log, Bin} ->
+                    Log = json:decode(Bin),
+                    Event = maps:get(<<"event">>, Log),
+                    case lists:member(Event, Pending) of
+                        true ->
+                            await_capabilities_events(
+                                lists:delete(Event, Pending), Deadline, Events#{Event => Log}
+                            );
+                        false ->
+                            await_capabilities_events(Pending, Deadline, Events)
+                    end
+            after Remaining ->
+                ct:fail({missing_log_events, Pending})
+            end
+    end.
 
 concurrent_duplicate_admission(Config) ->
     with_admission_capture(fun() ->
@@ -3713,7 +3747,11 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
     SctpRequired =
         Listeners =/= [] orelse
             lists:any(fun(Peer) -> maps:get(<<"transport">>, Peer) =:= <<"sctp">> end, Peers),
-    Port = reserve_test_port(SctpRequired),
+    Port =
+        case SctpRequired of
+            true -> reserve_test_port(true);
+            false -> reserve_test_port(false) - 1
+        end,
     Schema1 = proplists:get_value(schema1_fixture, Config, true),
     DocumentPeers =
         case Schema1 of

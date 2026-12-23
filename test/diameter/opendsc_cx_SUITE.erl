@@ -1497,10 +1497,13 @@ setup(TestCase, Peers, Disk) ->
     CaptureDir = private_dir(Root, "captures"),
     File = filename:join(Root, "diameter.json"),
     Roles = maps:keys(Peers),
-    Ports = maps:from_list([
-        {Role, peer_port(Role, maps:get(Role, Peers), TestCase)}
-     || Role <- Roles
-    ]),
+    Ports = maps:fold(
+        fun(Role, Peer, Acc) ->
+            Acc#{Role => peer_port(Role, Peer, TestCase, maps:values(Acc))}
+        end,
+        #{},
+        Peers
+    ),
     RoleMode =
         case TestCase of
             proxy_registration -> <<"proxy">>;
@@ -1808,17 +1811,17 @@ free_port(tcp) ->
     ok = gen_tcp:close(Socket),
     Port.
 
-free_port(tcp, Excluded) ->
-    Port = free_port(tcp),
+free_port(Transport, Excluded) ->
+    Port = free_port(Transport),
     case lists:member(Port, Excluded) of
-        true -> free_port(tcp, Excluded);
+        true -> free_port(Transport, Excluded);
         false -> Port
     end.
 
-peer_port(scscf, Peer, middleware_originates_pushes) ->
+peer_port(scscf, Peer, middleware_originates_pushes, _Excluded) ->
     maps:get(port, Peer);
-peer_port(Role, _Peer, TestCase) ->
-    free_port(peer_transport(Role, TestCase)).
+peer_port(Role, _Peer, TestCase, Excluded) ->
+    free_port(peer_transport(Role, TestCase), Excluded).
 
 peer_direction(scscf, middleware_originates_pushes) ->
     <<"outbound">>;

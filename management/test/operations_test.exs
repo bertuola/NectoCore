@@ -824,7 +824,17 @@ defmodule OpenDSC.Management.OperationsTest do
         end)
 
       refute log =~ "synthetic-provider-secret"
-      assert JSON.decode!(String.trim(log))["details"]["result"] == "uncertain"
+
+      line =
+        log
+        |> String.split("\n", trim: true)
+        |> Enum.find(
+          &(String.contains?(&1, ~s("event":"management.request")) and
+              String.contains?(&1, ~s("operation":"getRoutes")) and
+              String.contains?(&1, ~s("result":"uncertain")))
+        )
+
+      assert JSON.decode!(line)["details"]["result"] == "uncertain"
     end
   end
 
