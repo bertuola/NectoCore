@@ -39,7 +39,7 @@ defmodule OpenDSC.Management.MixProject do
       {:necto_log, path: "../apps/core/necto_log", manager: :rebar3, override: true},
       {:opendsc, path: "../apps/nf/opendsc", manager: :rebar3, override: true},
       {:opendsc_diameter, path: "../apps/nf/opendsc_diameter", manager: :rebar3, runtime: false},
-      {:plug, "== 1.20.4"},
+      {:plug, "== 1.21.0"},
       {:bandit, "== 1.15.0"},
       {:mint, "== 1.12.1"},
       {:telemetry, "== 1.4.2", override: true},
