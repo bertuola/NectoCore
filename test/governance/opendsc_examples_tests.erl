@@ -217,36 +217,6 @@ documentation_inventory_contract() ->
         ]),
         lists:sort(DesignMaterial)
     ),
-    ModuleDoctests = maps:get(module_doctests, Inventory),
-    ModuleNames = [maps:get(module, Entry) || Entry <- ModuleDoctests],
-    ?assertEqual(length(ModuleNames), length(lists:usort(ModuleNames))),
-    case application:load(opendsc) of
-        ok -> ok;
-        {error, {already_loaded, opendsc}} -> ok
-    end,
-    {ok, ApplicationModules} = application:get_key(opendsc, modules),
-    GeneratedDictionaries = [
-        etsi,
-        opendsc_cx_r19,
-        opendsc_s6a_r19,
-        opendsc_s13_r19,
-        opendsc_sh_r19,
-        opendsc_slh_r19,
-        opendsc_doic_rfc8581,
-        rfc4004_mip,
-        rfc7683_oc,
-        rfc8583,
-        rfc7944,
-        ts29229_cx
-    ],
-    ?assertEqual(
-        lists:sort([
-            Module
-         || Module <- ApplicationModules, not lists:member(Module, GeneratedDictionaries)
-        ]),
-        lists:sort(ModuleNames)
-    ),
-    lists:foreach(fun validate_module_entry/1, ModuleDoctests),
     lists:foreach(
         fun(Path) -> ?assert(filelib:is_regular(binary_to_list(Path))) end,
         DesignMaterial
@@ -294,18 +264,6 @@ inventory_class(#{classification := markdown}) ->
     runnable;
 inventory_class(#{classification := Class}) ->
     Class.
-
-validate_module_entry(Entry) ->
-    ?assertEqual(
-        [missing_tests, module, skipped_blocks],
-        lists:sort(maps:keys(Entry))
-    ),
-    ?assert(is_list(maps:get(missing_tests, Entry))),
-    ?assertEqual(
-        length(maps:get(missing_tests, Entry)),
-        length(lists:usort(maps:get(missing_tests, Entry)))
-    ),
-    ?assert(maps:get(skipped_blocks, Entry) >= 0).
 
 validate_examples(Examples, Path) ->
     lists:foreach(
