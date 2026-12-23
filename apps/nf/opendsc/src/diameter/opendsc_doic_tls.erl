@@ -9,11 +9,19 @@ fencing or authorize Diameter or ledger mutation.
 
 ## Configuration
 
-This module reads no configuration.
 The supplied cold settings contain the authority CA, client certificate and
 private-key paths from `opendsc_config`. The client key must be owned by the
 service and mode 0600. All material must be readable, regular, single-link,
 at most 65536 bytes and not writable by group or others.
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| doic_authority_ca_file | bootstrap settings | Absolute filesystem path | required | Service-readable PEM authority trust anchor | cold | Invalid material rejects the connection |
+| doic_authority_client_cert_file | bootstrap settings | Absolute filesystem path | required | Service-readable PEM client certificate bound to Origin-Host | cold | Invalid material rejects the connection |
+| doic_authority_client_key_file | bootstrap settings | Absolute filesystem path | required | Service-owned PEM private key with mode 0600 | cold | Invalid material rejects the connection |
+| doic_authority_endpoint | bootstrap settings | HTTPS URI | required | Absolute HTTPS URI with host and path; no userinfo or fragment | cold | Invalid settings reject the connection |
+| doic_authority_server_identity | bootstrap settings | DNS identity | required | Non-wildcard DNS identity for TLS hostname verification | cold | Invalid settings reject the connection |
+| doic_authority_connect_timeout_ms | bootstrap settings | Integer (ms) | 3000 | 100 through 30000 | cold | Bounds the connection; invalid settings reject it |
 """.
 
 -include_lib("kernel/include/file.hrl").

@@ -3,6 +3,14 @@
 -module(opendsc_diameter_sup).
 -moduledoc """
 Supervisor for Diameter-owned catalogue registration.
+
+## Configuration
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| owner | opendsc_diameter application environment | Atom | diameter | diameter | code | Invalid owner rejects catalogue registration |
+| event_providers | opendsc_diameter application environment | List of modules | [opendsc_diameter_events] | Valid event catalogue providers | code | Invalid providers reject catalogue registration |
+| alarm_providers | opendsc_diameter application environment | List of modules | [opendsc_diameter_alarms] | Valid alarm catalogue providers | code | Invalid providers reject catalogue registration |
 """.
 
 -behaviour(supervisor).

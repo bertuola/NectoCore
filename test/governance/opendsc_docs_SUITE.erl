@@ -8,6 +8,11 @@ all() ->
     [checker_controls, module_docs, configuration_docs, module_references].
 
 checker_controls(_Config) ->
+    ?assert(product_source("apps/core/necto_core/src/alarms/necto_alarm.erl")),
+    ?assertNot(product_source("apps/core/necto_core/test/alarms/example.erl")),
+    ?assertNot(product_source("apps/stacks/necto_diameter/src/generated/dict/example.erl")),
+    ?assert(product_source("/work/apps/repo/apps/nf/opendsc/src/config/example.erl")),
+    ?assert(product_source("apps/nf/opendsc/src/config/generated/example.erl")),
     ?assertEqual([<<"known">>], configuration_keys(<<"## Configuration\n| known | value |\n">>)),
     ?assertEqual([], missing_keys([<<"known">>], [<<"known">>])),
     ?assertEqual([], missing_keys([<<"origin_host">>], [<<"global.origin_host">>])),
@@ -47,9 +52,22 @@ module_docs(_Config) ->
     Missing = [
         Path
      || {Path, Forms} <- sources(),
+        product_source(Path),
         module_doc(Forms) =:= <<>>
     ],
     report(missing_module_documentation, Missing).
+
+product_source(Path) ->
+    product_source_parts(filename:split(Path)).
+
+product_source_parts(["apps", _Layer, _Application, "src", "generated" | _]) ->
+    false;
+product_source_parts(["apps", _Layer, _Application, "src" | _]) ->
+    true;
+product_source_parts([_ | Rest]) ->
+    product_source_parts(Rest);
+product_source_parts([]) ->
+    false.
 
 configuration_docs(_Config) ->
     {module, opendsc_config} = code:ensure_loaded(opendsc_config),

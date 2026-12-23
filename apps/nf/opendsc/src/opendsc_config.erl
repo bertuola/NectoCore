@@ -15,9 +15,9 @@ state directly.
 
 ## Configuration
 
-This module does not read application environment or files directly. It
-consumes validated bootstrap and store context; pure validation is delegated
-to `opendsc_config_schema:schema/0`.
+This module consumes validated bootstrap and store context and reads the
+optional pseudonym store path from application environment; pure validation is
+delegated to `opendsc_config_schema:schema/0`.
 
 | Parameter | Source | Type | Default | Valid values | Change class | Effect |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -37,6 +37,7 @@ to `opendsc_config_schema:schema/0`.
 | doic_authority_connect_timeout_ms | bootstrap | Integer (ms) | 3000 | 100 through 30000 | cold | startup failure |
 | doic_authority_request_timeout_ms | bootstrap | Integer (ms) | 5000 | 100 through 30000 and not less than connect timeout | cold | startup failure |
 | global.origin_host | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
+| global.origin_realm | peer_file | Diameter identity | required | Nonempty identity up to 255 bytes; ASCII labels with optional trailing dot | warm | document rejection |
 | global.tc_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
 | global.tw_ms | peer_file | Integer (ms) | required | 6000 or greater | warm | document rejection |
 | global.capx_timeout_ms | peer_file | Positive integer (ms) | required | Greater than zero | warm | document rejection |
@@ -45,6 +46,9 @@ to `opendsc_config_schema:schema/0`.
 | pseudonym_active_key_id | bootstrap | DNS-safe key identifier |  | Lower-case DNS-safe pseudonym key identifier | cold | startup failure |
 | pseudonym_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | startup failure |
 | pseudonym_key_files | bootstrap | Map of DNS-safe key identifiers to absolute key-file paths | #{} | At most 11 protected 32-byte key files with mode 0600; the active ID must be present | cold | startup failure |
+| pseudonym_store_file | opendsc application environment | Filesystem path | config_state_dir/pseudonym-mappings.dets | Binary or list path; other values use the default | runtime | Selects the mapping path returned for backup |
+| application_dictionaries | bootstrap context | Application-Id to dictionary map | Base Diameter dictionary for application 0 | Map of application IDs to dictionaries | cold | Supplies dictionaries for route compilation |
+| listener_catalogue | bootstrap context | Map of listener IDs to endpoints | #{} | Catalogue derived from configured TCP listeners | cold | Supplies listener context for validation |
 | config_state_dir | bootstrap | Absolute filesystem path | required | Private absolute directory outside release artifacts; no NUL | cold | startup failure |
 | backup_directory | bootstrap | Absolute filesystem path | /var/lib/opendsc/backups | Service-account-owned directory with mode 0700, outside release and repository roots | cold | startup failure |
 | backup_key_file | bootstrap | Absolute filesystem path | /var/lib/opendsc/backup.key | Service-account-owned regular file with mode 0600 containing exactly 32 bytes | cold | startup failure |

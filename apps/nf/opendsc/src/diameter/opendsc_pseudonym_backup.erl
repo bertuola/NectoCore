@@ -7,6 +7,13 @@ Pseudonym key and mapping backup item.
 ## Configuration
 
 The item uses the pseudonym key and store paths supplied in backup settings.
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| pseudonym_store_file | backup settings | Filesystem path | config_state_dir/pseudonym-mappings.dets | Regular mapping file when present | runtime | Invalid mapping source rejects backup |
+| pseudonym_active_key_id | bootstrap settings | DNS-safe key identifier | undefined | Lower-case DNS-safe pseudonym key identifier | cold | Missing key identifier rejects backup when mappings exist |
+| pseudonym_key_file | bootstrap settings | Absolute filesystem path | /var/lib/opendsc/pseudonym.key | Protected 32-byte pseudonym key file with mode 0600 | cold | Invalid key rejects backup |
+| pseudonym_key_files | bootstrap settings | Map of key identifiers to paths | #{} | At most 11 protected key files including the active key | cold | Invalid or missing active key rejects backup |
 """.
 
 -export([item/0, sources/1, validate_restored/1]).

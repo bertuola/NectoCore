@@ -11,10 +11,15 @@ enable Diameter.
 
 ## Configuration
 
-This module reads no configuration.
 The supplied cold settings are the validated authority endpoint, CA, server
 identity, client credential and bounded connection and request timeouts from
 `opendsc_config`.
+
+| Parameter | Source | Type | Default | Valid values | Change class | Effect |
+| --- | --- | --- | --- | --- | --- | --- |
+| doic_authority_endpoint | bootstrap settings | HTTPS URI | required | Absolute HTTPS URI with host and path; no userinfo or fragment | cold | Invalid settings reject the request |
+| doic_authority_connect_timeout_ms | bootstrap settings | Integer (ms) | 3000 | 100 through 30000 | cold | Invalid settings reject the request |
+| doic_authority_request_timeout_ms | bootstrap settings | Integer (ms) | 5000 | 100 through 30000 and not less than connect timeout | cold | Bounds the request; invalid settings reject it |
 """.
 
 -export([request/5]).
