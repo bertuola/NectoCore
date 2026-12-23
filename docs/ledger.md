@@ -1200,3 +1200,4 @@ Path-only test and fixture updates:
 Known flaky: opendsc_sh_requests_SUITE:invalid_location_selector_relay — bootstrap `global` read invalid during init_per_testcase; seen once in CI on M2.6b, passed on rerun and 5/5 locally. Harden after M2.
 M2.6c renamed necto_diameter_backend, which changed its behaviour check (?MODULE) from opendsc_backend to necto_diameter_backend; M2.7a accepts both names until C2 and adds the opendsc_backend compatibility module.
 M2.8: some core tests (alarm conditions/defs, catalogue, doic events, pseudonym health, audit) reach DRA modules at runtime through the config_provider / catalogue_compat env defaults; xref cannot see this. They need a test provider before core can be tested without the DRA (C1).
+Known flaky: opendsc_sctp_SUITE:sctp.capabilities_deadlines — SCTP capabilities-exchange deadline missed in CI (ct-platform) on M2.8b; passed on rerun. Harden after M2.
