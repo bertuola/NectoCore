@@ -39,15 +39,10 @@ read_file(Root, Relative) ->
 
 check_structure(Readme, Root) ->
     ExpectedHeadings = [
-        <<"## What OpenDSC is">>,
-        <<"## Status">>,
-        <<"## Capabilities">>,
-        <<"## Requirements">>,
-        <<"## Quick start">>,
-        <<"## Configuration">>,
+        <<"## Layout">>,
+        <<"## Build and test">>,
+        <<"## First network function">>,
         <<"## Documentation">>,
-        <<"## Standards">>,
-        <<"## Project layout">>,
         <<"## Contributing, security and license">>
     ],
     Headings = [
@@ -56,12 +51,12 @@ check_structure(Readme, Root) ->
         re:run(Line, <<"^##\\s+">>) =/= nomatch
     ],
     require(
-        binary:match(Readme, <<"# OpenDSC">>) =:= {0, 9},
+        binary:match(Readme, <<"# NectoCore">>) =:= {0, 11},
         "README must start with the project title"
     ),
     require(
         Headings =:= ExpectedHeadings,
-        "README section headings do not follow the eleven-section project-plan order"
+        "README section headings do not follow the expected order"
     ),
     require(
         contains(Readme, <<"**CI:**">>) andalso contains(Readme, <<"**Combined core coverage:**">>),

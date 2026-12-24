@@ -1203,3 +1203,6 @@ M2.8: some core tests (alarm conditions/defs, catalogue, doic events, pseudonym 
 Known flaky: opendsc_sctp_SUITE:sctp.capabilities_deadlines — SCTP capabilities-exchange deadline missed in CI (ct-platform) on M2.8b; passed on rerun. Harden after M2.
 
 docs suite reduced to essentials (light governance); inventories and per-function release markers no longer checked.
+M4b: release built from the NectoCore layout; lib/ holds necto_log, necto_core, necto_diameter, opendsc, opendsc_diameter, opendsc_management; local start loads all applications and stops at the expected bootstrap check (diameter_file not installed). An installed start was not verified in M4; it moves to R1 together with the first external interop run. Counts equal to M0: EUnit 1,671; CT 682 passed / 3 skipped; management 604.
+
+M4c: external interop (F7) not run; no lab configuration exists (secret OPENDSC_INTEROP_ENV never set). Peer interaction is covered by the CT suites with synthetic peers. First external interop moves to R1.
