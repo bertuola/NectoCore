@@ -26,7 +26,8 @@ before any change; it is short and it decides what is allowed.
 
 - `scripts/check.sh` runs format, compile, xref and the tests for what changed.
 - `scripts/check.sh full` runs everything.
-- Do not push, merge, tag or delete branches; the maintainer does that.
+- Finish every task as `docs/agent-loop.md` says: commit, push the working branch (`git push -u origin HEAD`), open the pull request (`gh pr create --fill`), run `scripts/ci_wait.sh`.
+- Never merge, tag, push to `main`, force-push or delete branches; the maintainer does that.
 - Do not create evidence files, pin files or parity reports unless a task
   explicitly asks for one.
 
