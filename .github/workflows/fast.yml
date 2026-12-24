@@ -94,15 +94,12 @@ jobs:
       matrix:
         include:
           - group: peer
-            dirs: test/peer
             tshark: false
             timeout: 20
           - group: diameter
-            dirs: test/diameter
             tshark: true
             timeout: 20
           - group: platform
-            dirs: test/config,test/lifecycle,test/observability,test/routing,test/transport
             tshark: true
             timeout: 30
     env:
@@ -145,7 +142,7 @@ jobs:
         run: rebar3 compile
 
       - name: Run Common Test suites (${{ matrix.group }})
-        run: rebar3 ct --dir=${{ matrix.dirs }}
+        run: bash scripts/check.sh ct-${{ matrix.group }}
 
       - name: Keep Common Test logs on failure
         if: ${{ failure() }}

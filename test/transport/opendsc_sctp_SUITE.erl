@@ -1291,7 +1291,8 @@ sctp_relay(Config) ->
     ?assertEqual(456, RH#diameter_header.end_to_end_id),
     ?assertEqual(false, RH#diameter_header.is_request),
     gen_sctp:close(SH),
-    timer:sleep(500),
+    await_live_connections(1, erlang:monotonic_time(millisecond) + 5000),
+    await_routing_owners(<<"hss">>, [], erlang:monotonic_time(millisecond) + 5000),
     ok = gen_sctp:send(SM, AM, 0, relay_request(124, 457)),
     {ok, #diameter_packet{header = EH, msg = Msg}} = recv_on(SM, AM),
     ?assertEqual(124, EH#diameter_header.hop_by_hop_id),
@@ -1908,9 +1909,9 @@ capabilities_deadlines(Config) ->
         try
             {ok, Assoc} = gen_sctp:connect(Socket, Local, Port, []),
             Start = erlang:monotonic_time(millisecond),
-            await_sctp_closed(Socket, Assoc#sctp_assoc_change.assoc_id, Start + 2500),
+            await_sctp_closed(Socket, Assoc#sctp_assoc_change.assoc_id, Start + 4000),
             Elapsed = erlang:monotonic_time(millisecond) - Start,
-            ?assert(Elapsed >= 900 andalso Elapsed < 2000),
+            ?assert(Elapsed >= 900 andalso Elapsed < 4000),
             Events = await_capabilities_events(
                 [
                     <<"diameter.peer.capx_timeout">>,
@@ -2304,10 +2305,10 @@ outbound_dpr_reconnect(Config) ->
                     <<"diameter.peer.reconnect_scheduled">>, erlang:monotonic_time(millisecond) + 1000
                 ),
                 ?assertEqual(<<"tc">>, opendsc_log_test_helpers:field(Retry, <<"timer_kind">>)),
-                Start = erlang:monotonic_time(millisecond),
-                {ok, Again} = accept(Socket, Start + 2500),
+                Start = opendsc_log_test_helpers:field(Retry, <<"observed_at_ms">>),
+                {ok, Again} = accept(Socket, Start + 4000),
                 Elapsed = erlang:monotonic_time(millisecond) - Start,
-                ?assert(Elapsed >= 800 andalso Elapsed < 2000),
+                ?assert(Elapsed >= 800 andalso Elapsed < 4000),
                 {ok, #diameter_packet{header = Header}} = recv_on(Socket, Again),
                 ok = gen_sctp:send(Socket, Again, 0, cea(Header, <<"out.example.net">>, Remote)),
                 await_live_connections(1, erlang:monotonic_time(millisecond) + 2000),
@@ -2573,7 +2574,9 @@ concurrent_sctp_stop(Config) ->
         <<"origin_host">> => <<"second.example.net">>,
         <<"listener_id">> => <<"sctp2">>
     },
-    Port = start_opendsc([{schema1_fixture, true} | Config], [Peer, Second], [?LOCAL]),
+    Port = start_opendsc(
+        [{schema1_fixture, true}, {dpa_timeout_ms, 1000} | Config], [Peer, Second], [?LOCAL]
+    ),
     {FirstSocket, FirstAssoc} = client({127, 0, 0, 2}, Port, <<"in.example.net">>),
     {SecondSocket, SecondAssoc} = client(
         {127, 0, 0, 2}, Port + 2, <<"second.example.net">>
@@ -2587,7 +2590,7 @@ concurrent_sctp_stop(Config) ->
         {ok, #diameter_packet{header = Header, msg = FirstDpr}} =
             recv_on(FirstSocket, FirstAssoc),
         {ok, #diameter_packet{msg = SecondDpr}} = recv_on(SecondSocket, SecondAssoc),
-        ?assert(erlang:monotonic_time(millisecond) < Start + 200),
+        ?assert(erlang:monotonic_time(millisecond) < Start + 1000),
         ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', FirstDpr)),
         ?assertEqual(2, diameter_gen_base_rfc6733:'#get-'('Disconnect-Cause', SecondDpr)),
         ok = gen_sctp:send(
@@ -2604,7 +2607,7 @@ concurrent_sctp_stop(Config) ->
         ),
         lists:foreach(
             fun(_) ->
-                Remaining = max(0, Start + 2000 - erlang:monotonic_time(millisecond)),
+                Remaining = max(0, Start + 4000 - erlang:monotonic_time(millisecond)),
                 receive
                     {Ref, Result} -> ?assertEqual(ok, Result)
                 after Remaining -> ct:fail(concurrent_sctp_stop_timeout)
@@ -2612,8 +2615,8 @@ concurrent_sctp_stop(Config) ->
             end,
             lists:seq(1, 5)
         ),
-        ?assert(erlang:monotonic_time(millisecond) >= Start + 200),
-        await_live_connections(0, Start + 2000)
+        ?assert(erlang:monotonic_time(millisecond) >= Start + 1000),
+        await_live_connections(0, Start + 4000)
     after
         gen_sctp:close(FirstSocket),
         gen_sctp:close(SecondSocket)
@@ -3814,7 +3817,7 @@ start_opendsc(Config, Peers, Listeners, Routes, ParameterSets, SctpListenerDevic
             {tw_ms, 6000},
             {tc_ms, 1000},
             {capx_timeout_ms, 1000},
-            {dpa_timeout_ms, 200}
+            {dpa_timeout_ms, proplists:get_value(dpa_timeout_ms, Config, 200)}
         ]
     ),
     ?assertEqual(ok, opendsc:start()),

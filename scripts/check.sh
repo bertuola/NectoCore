@@ -7,8 +7,8 @@
 #   scripts/check.sh quick      OTP version, validator, format, compile, xref,
 #                               layer check
 #   scripts/check.sh eunit      EUnit only, using the same folders as fast CI
-# The folder lists below mirror OpenDSC's fast tier (.github/workflows/fast.yml).
-# Each M2 move updates them together with the folders it moves. Override them
+#   scripts/check.sh ct-<group> Common Test for one fast CI group
+# Override the folder lists
 # for one run with EUNIT_DIRS=... or CT_DIRS=... in the environment.
 set -euo pipefail
 
@@ -40,7 +40,36 @@ run_eunit() {
   rebar3 eunit --dir="$EUNIT_DIRS"
 }
 
+run_ct() {
+  local group="${1:-all}" dir assigned selected="" seen=","
+  local -a dirs
+  IFS=',' read -r -a dirs <<< "$CT_DIRS"
+  for dir in "${dirs[@]}"; do
+    case "$seen" in
+      *,"$dir",*) echo "Duplicate Common Test folder: $dir" >&2; return 1 ;;
+    esac
+    seen+="$dir,"
+    case "$dir" in
+      test/peer) assigned=peer ;;
+      test/diameter) assigned=diameter ;;
+      test/config|test/lifecycle|test/observability|test/routing|test/transport|apps/core/necto_core/test/lifecycle)
+        assigned=platform ;;
+      *) echo "Ungrouped Common Test folder: $dir" >&2; return 1 ;;
+    esac
+    if [ "$group" = all ] || [ "$group" = "$assigned" ]; then
+      selected="${selected:+$selected,}$dir"
+    fi
+  done
+  [ -n "$selected" ] || { echo "Empty Common Test group: $group" >&2; return 1; }
+  step "Common Test ($selected)"
+  rebar3 ct --dir="$selected"
+}
+
 [ "$mode" = "eunit" ] && { run_eunit; exit 0; }
+case "$mode" in
+  ct-peer|ct-diameter|ct-platform) run_ct "${mode#ct-}"; exit 0 ;;
+  ct-*) echo "Unknown Common Test group: $mode" >&2; exit 1 ;;
+esac
 
 step "OTP version"
 escript scripts/check_otp.escript
@@ -88,8 +117,7 @@ done < docs/inputs/m2-8-test-map.tsv
 rm -rf _build/plat-log-synthetic
 run_eunit
 
-step "Common Test ($CT_DIRS)"
-rebar3 ct --dir="$CT_DIRS"
+run_ct
 
 if [ "$mode" = "full" ]; then
   for dir in apps/nf/opendsc_management apps/core/*/; do
