@@ -92,7 +92,7 @@ step "Common Test ($CT_DIRS)"
 rebar3 ct --dir="$CT_DIRS"
 
 if [ "$mode" = "full" ]; then
-  for dir in management apps/core/*/; do
+  for dir in apps/nf/opendsc_management apps/core/*/; do
     if [ -f "$dir/mix.exs" ]; then
       step "Elixir: $dir"
       (cd "$dir" && mix deps.get >/dev/null && mix format --check-formatted && mix test)

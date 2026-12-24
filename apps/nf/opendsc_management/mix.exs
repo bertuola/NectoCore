@@ -16,7 +16,7 @@ defmodule OpenDSC.Management.MixProject do
         name: "opendsc-management",
         path:
           System.get_env("OPENDSC_MANAGEMENT_ESCRIPT_PATH") ||
-            "../_build/management/opendsc-management",
+            "../../../_build/management/opendsc-management",
         app: nil
       ],
       deps: deps(),
@@ -34,11 +34,11 @@ defmodule OpenDSC.Management.MixProject do
 
   defp deps do
     [
-      {:necto_core, path: "../apps/core/necto_core", manager: :rebar3, override: true},
-      {:necto_diameter, path: "../apps/stacks/necto_diameter", manager: :rebar3, override: true},
-      {:necto_log, path: "../apps/core/necto_log", manager: :rebar3, override: true},
-      {:opendsc, path: "../apps/nf/opendsc", manager: :rebar3, override: true},
-      {:opendsc_diameter, path: "../apps/nf/opendsc_diameter", manager: :rebar3, runtime: false},
+      {:necto_core, path: "../../core/necto_core", manager: :rebar3, override: true},
+      {:necto_diameter, path: "../../stacks/necto_diameter", manager: :rebar3, override: true},
+      {:necto_log, path: "../../core/necto_log", manager: :rebar3, override: true},
+      {:opendsc, path: "../opendsc", manager: :rebar3, override: true},
+      {:opendsc_diameter, path: "../opendsc_diameter", manager: :rebar3, runtime: false},
       {:plug, "== 1.21.0"},
       {:bandit, "== 1.15.0"},
       {:mint, "== 1.12.1"},

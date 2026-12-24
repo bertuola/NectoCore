@@ -159,7 +159,7 @@ hex_release_discovery(Source, VerifyArchives, IncludeManagement) ->
 management_hex_pins(false, _) ->
     {[], #{}, []};
 management_hex_pins(true, LockBytes) ->
-    Paths = ["management/mix.lock", "management/mix.exs"],
+    Paths = ["apps/nf/opendsc_management/mix.lock", "apps/nf/opendsc_management/mix.exs"],
     Inputs = [{Path, read_file(Path)} || Path <- Paths],
     Result = case run_command(escript, ["scripts/dependencies.escript", "management-pins"]) of
         {0, Output} -> decode_strict_json(string:trim(Output), "management inventory");

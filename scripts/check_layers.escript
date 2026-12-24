@@ -7,6 +7,7 @@
 -mode(compile).
 
 main(_) ->
+    report_mix_projects(),
     Apps = applications(),
     case maps:size(Apps) of
         0 ->
@@ -15,11 +16,17 @@ main(_) ->
             check(Apps)
     end.
 
+report_mix_projects() ->
+    Projects = [filename:dirname(Path) || Path <- filelib:wildcard("apps/*/*/mix.exs")],
+    [io:format("Mix project, not checked until C1: ~s~n", [filename:basename(Dir)])
+     || Dir <- Projects, filelib:wildcard(filename:join([Dir, "src", "*.app.src"])) =:= []],
+    ok.
+
 applications() ->
     maps:from_list(
         [{list_to_atom(filename:basename(Path, ".app.src")), layer(Path)}
          || Path <- filelib:wildcard("apps/**/src/*.app.src"),
-            not lists:any(fun(Part) -> lists:member(Part, ["_build", "deps"]) end,
+            not lists:any(fun(Part) -> lists:member(Part, ["_build", "deps", "tmp"]) end,
                           filename:split(Path))]).
 
 layer(Path) ->

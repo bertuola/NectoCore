@@ -102,7 +102,7 @@ jobs:
         run: bash scripts/prepare_validator.sh
 
       - name: Resolve locked management dependencies
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix deps.get --check-locked
 
       - name: Check CycloneDX pins against latest stable releases

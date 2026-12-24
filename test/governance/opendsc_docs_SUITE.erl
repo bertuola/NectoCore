@@ -7,7 +7,7 @@
 all() ->
     [checker_controls, module_docs, configuration_docs, module_references].
 
-checker_controls(_Config) ->
+checker_controls(Config) ->
     ?assert(product_source("apps/core/necto_core/src/alarms/necto_alarm.erl")),
     ?assertNot(product_source("apps/core/necto_core/test/alarms/example.erl")),
     ?assertNot(product_source("apps/stacks/necto_diameter/src/generated/dict/example.erl")),
@@ -46,6 +46,36 @@ checker_controls(_Config) ->
             ],
             [<<"configured">>]
         )
+    ),
+    scope_controls(Config).
+
+scope_controls(Config) ->
+    Root = filename:join(?config(priv_dir, Config), "scope_fixture"),
+    Files = [
+        "core/ordinary/src/ordinary.erl",
+        "nf/mix_project/mix.exs",
+        "nf/mix_project/src/ignored.erl",
+        "nf/hybrid/mix.exs",
+        "nf/hybrid/src/hybrid.app.src",
+        "nf/hybrid/src/hybrid.erl",
+        "core/ordinary/_build/ignored.erl",
+        "core/ordinary/src/deps/ignored.erl",
+        "core/ordinary/test/tmp/ignored.erl"
+    ],
+    lists:foreach(
+        fun(Relative) ->
+            Path = filename:join(Root, Relative),
+            ok = filelib:ensure_dir(Path),
+            ok = file:write_file(Path, <<>>)
+        end,
+        Files
+    ),
+    ?assertEqual(
+        lists:sort([
+            filename:join(Root, "core/ordinary/src/ordinary.erl"),
+            filename:join(Root, "nf/hybrid/src/hybrid.erl")
+        ]),
+        lists:sort(source_paths(Root))
     ).
 
 module_docs(_Config) ->
@@ -248,11 +278,7 @@ syntax_nodes(_) ->
 
 sources() ->
     Root = opendsc_config_test_support:repository_root(),
-    Paths = lists:sort(
-        filelib:fold_files(
-            filename:join(Root, "apps"), ".*\\.erl$", true, fun(Path, Acc) -> [Path | Acc] end, []
-        )
-    ),
+    Paths = lists:sort(source_paths(filename:join(Root, "apps"))),
     [
         begin
             {ok, Syntax} = epp_dodger:parse_file(Path),
@@ -260,6 +286,40 @@ sources() ->
         end
      || Path <- Paths
     ].
+
+source_paths(Dir) ->
+    case
+        filelib:is_regular(filename:join(Dir, "mix.exs")) andalso
+            filelib:wildcard(filename:join([Dir, "src", "*.app.src"])) =:= []
+    of
+        true ->
+            %% Mix projects are documented and checked from C1
+            [];
+        false ->
+            case file:list_dir(Dir) of
+                {ok, Names} ->
+                    lists:flatmap(
+                        fun(Name) -> source_entry(Dir, Name) end,
+                        Names
+                    );
+                {error, _} ->
+                    []
+            end
+    end.
+
+source_entry(_Dir, Name) when Name =:= "_build"; Name =:= "deps"; Name =:= "tmp" ->
+    [];
+source_entry(Dir, Name) ->
+    Path = filename:join(Dir, Name),
+    case filelib:is_dir(Path) of
+        true ->
+            source_paths(Path);
+        false ->
+            case filename:extension(Name) of
+                ".erl" -> [Path];
+                _ -> []
+            end
+    end.
 
 revert_form(Form) ->
     try

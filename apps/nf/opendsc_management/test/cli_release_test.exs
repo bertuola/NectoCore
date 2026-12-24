@@ -4,7 +4,7 @@ defmodule OpenDSC.Management.CLIReleaseTest do
   @moduletag :tmp_dir
   @moduletag timeout: 180_000
   @token String.duplicate("t", 43)
-  @root Path.expand("../..", __DIR__)
+  @root Path.expand("../../../..", __DIR__)
   @curve {:namedCurve, {1, 2, 840, 10_045, 3, 1, 7}}
 
   defp release_build_root do

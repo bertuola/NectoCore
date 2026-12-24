@@ -2,15 +2,18 @@ defmodule OpenDSC.Management.OpenAPITest do
   use ExUnit.Case, async: true
 
   @canonical Path.expand("../openapi.json", __DIR__)
-  @inventory Path.expand("../../specs/015-management-api-cli/contracts/operations.md", __DIR__)
+  @inventory Path.expand(
+               "../../../../specs/015-management-api-cli/contracts/operations.md",
+               __DIR__
+             )
   @contract Path.expand(
-              "../../specs/015-management-api-cli/contracts/management.openapi.json",
+              "../../../../specs/015-management-api-cli/contracts/management.openapi.json",
               __DIR__
             )
-  @published Path.expand("../../docs/api/management.openapi.json", __DIR__)
+  @published Path.expand("../../../../docs/api/management.openapi.json", __DIR__)
   @router Path.expand("../lib/opendsc_management/router.ex", __DIR__)
   @cli_contract Path.expand(
-                  "../../specs/015-management-api-cli/contracts/cli.md",
+                  "../../../../specs/015-management-api-cli/contracts/cli.md",
                   __DIR__
                 )
 

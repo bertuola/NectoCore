@@ -25,7 +25,7 @@ grep -Eq '^Mix 1\.20\.5 ' <<<"$mix_version" || {
 
 mkdir -p "$build_root/management"
 (
-    cd "$repository_root/management"
+    cd "$repository_root/apps/nf/opendsc_management"
     MIX_ENV=prod \
         MIX_BUILD_PATH="$build_root/management/mix" \
         mix compile --warnings-as-errors

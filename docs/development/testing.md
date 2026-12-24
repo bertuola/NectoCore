@@ -35,7 +35,7 @@ Local equivalent of the fast tier:
 rebar3 fmt --check && rebar3 compile && rebar3 xref
 rebar3 eunit --dir=test/alarms/core,test/alarms/disk,test/alarms/history,test/config,test/diameter,test/lifecycle,test/logging,test/observability,test/peer,test/routing,test/support,test/transport
 rebar3 ct --dir=test/config,test/diameter,test/lifecycle,test/peer,test/observability,test/routing,test/transport
-(cd management && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
+(cd apps/nf/opendsc_management && mix format --check-formatted && mix compile --warnings-as-errors && mix test)
 ```
 
 Use the repository-pinned OTP 29.1.2 and rebar3 3.28.0. Install `tshark` and
@@ -312,7 +312,7 @@ release blocked; isolated approved F3 work does not close those gates.
 ## F15 management verification
 
 The separately built management project uses the pinned Elixir/Mix 1.20.5.
-From `management/`, run `mix format --check-formatted`,
+From `apps/nf/opendsc_management/`, run `mix format --check-formatted`,
 `mix compile --warnings-as-errors`, `mix test --cover --warnings-as-errors`,
 `mix dialyzer --force-check`, `mix docs --warnings-as-errors`,
 `mix deps.audit`, and `mix hex.audit`. The Mix test profile enforces its own

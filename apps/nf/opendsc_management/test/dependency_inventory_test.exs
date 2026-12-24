@@ -1,7 +1,7 @@
 defmodule OpenDSC.Management.DependencyInventoryTest do
   use ExUnit.Case, async: true
 
-  @tooling Path.expand("../../config/tooling.lock", __DIR__)
+  @tooling Path.expand("../../../../config/tooling.lock", __DIR__)
 
   test "every locked package has matching provenance and an explicit inventory scope" do
     assert {:ok, [tooling]} = @tooling |> String.to_charlist() |> :file.consult()
@@ -10,7 +10,7 @@ defmodule OpenDSC.Management.DependencyInventoryTest do
 
     assert tooling.management.core_dependency == %{
              name: :opendsc,
-             path: ~c"../apps/nf/opendsc",
+             path: ~c"../opendsc",
              manager: :rebar3
            }
 
@@ -29,7 +29,7 @@ defmodule OpenDSC.Management.DependencyInventoryTest do
     assert {:opendsc, options} =
              Enum.find(Mix.Project.config()[:deps], fn {name, _opts} -> name == :opendsc end)
 
-    assert options == [path: "../apps/nf/opendsc", manager: :rebar3, override: true]
+    assert options == [path: "../opendsc", manager: :rebar3, override: true]
 
     assert Enum.sort(Map.keys(locked)) == Enum.sort(Enum.map(packages, & &1.name))
 

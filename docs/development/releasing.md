@@ -89,7 +89,7 @@ reports the advertised checksum, and fails if either lock changes during
 discovery. With `--verify-archives`, it streams each selected candidate tarball
 and checks its SHA-256 against the registry claim; archives are not retained.
 Add `--include-management` before `--verify-archives` to include packages from
-`management/mix.lock`: the pinned Mix inventory reconciles aliases, versions,
+`apps/nf/opendsc_management/mix.lock`: the pinned Mix inventory reconciles aliases, versions,
 checksums and dependencies with `config/tooling.lock`. It also records the Mix
 lock and project-file digests and fails if those inputs change. The scheduled
 observation uses this option. Without it, the report explicitly identifies its
