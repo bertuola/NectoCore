@@ -13,14 +13,16 @@ catalogue_unavailable_formatter_baseline_test() ->
         ?assertEqual({error, not_registered}, necto_core_log:registered_snapshot()),
         ?assertError(catalogue_not_registered, necto_core_log:allowed_fields()),
         Secret = <<"synthetic-private-report">>,
-        Bytes = iolist_to_binary(necto_json_formatter:format(
-            #{
-                level => error,
-                msg => {report, #{event => <<"unsafe">>, payload => Secret}},
-                meta => #{time => 123456}
-            },
-            #{}
-        )),
+        Bytes = iolist_to_binary(
+            necto_json_formatter:format(
+                #{
+                    level => error,
+                    msg => {report, #{event => <<"unsafe">>, payload => Secret}},
+                    meta => #{time => 123456}
+                },
+                #{}
+            )
+        ),
         Parsed = json:decode(Bytes),
         ?assertEqual(<<"1970-01-01T00:00:00.123456Z">>, maps:get(<<"ts">>, Parsed)),
         ?assertEqual(<<"runtime.report">>, maps:get(<<"event">>, Parsed)),
@@ -70,54 +72,53 @@ configuration_catalogue_contract_test_() ->
         )
     end}.
 
-roadmap_coverage_test() ->
-    {ok, Readme} = file:read_file("README.md"),
-    {ok, Plan} = file:read_file("docs/project-plan.md"),
-    ReadmeRows = parse_feature_table(Readme, <<"## Status">>, 3),
-    PlanRows = parse_feature_table(Plan, <<"## 7. Roadmap">>, 5),
-    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 26)],
-    ?assertEqual(Expected, [Id || {Id, _Status} <- ReadmeRows]),
-    ?assertEqual(Expected, [Id || {Id, _Status} <- PlanRows]),
-    ?assertEqual(PlanRows, ReadmeRows).
+readme_repository_root_test_() ->
+    {timeout, 30, fun() ->
+        with_readme_fixture(fun(Root, _ReadmePath) ->
+            Script = filename:absname("scripts/check_readme.escript"),
+            NestedScript = filename:join([Root, "tools", "scripts", "check_readme.escript"]),
+            ok = copy_file(Script, NestedScript),
+            Elsewhere = filename:join(Root, "unrelated"),
+            ok = file:make_dir(Elsewhere),
+            {0, Output} = run_at(
+                os:find_executable("escript"), [NestedScript, "--check"], Elsewhere
+            ),
+            ?assertMatch({_, _}, binary:match(Output, <<"relative links are valid">>))
+        end)
+    end}.
 
 readme_structure_test() ->
     {ok, Readme} = file:read_file("README.md"),
     Headings = [
-        <<"## What OpenDSC is">>,
-        <<"## Status">>,
-        <<"## Capabilities">>,
-        <<"## Requirements">>,
-        <<"## Quick start">>,
-        <<"## Configuration">>,
+        <<"## Layout">>,
+        <<"## Build and test">>,
+        <<"## First network function">>,
         <<"## Documentation">>,
-        <<"## Standards">>,
-        <<"## Project layout">>,
         <<"## Contributing, security and license">>
     ],
     ?assertEqual(Headings, section_headings(Readme)),
     ?assertMatch({_, _}, binary:match(Readme, <<"**CI:**">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"**Combined core coverage:**">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"**Learning project.**">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"T051">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"Nothing is released yet.">>)).
+    ?assertMatch({_, _}, binary:match(Readme, <<"# NectoCore\n">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"actions/workflows/fast.yml/badge.svg">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"](docs/design.md)">>)),
+    ?assertMatch({_, _}, binary:match(Readme, <<"](docs/start-plan.md)">>)).
 
-current_increment_status_test() ->
-    {ok, Readme} = file:read_file("README.md"),
-    Rows = parse_feature_table(Readme, <<"## Status">>, 3),
-    ?assertEqual(
-        <<"Implemented locally; local acceptance and external TCP F1 cases passed">>,
-        proplists:get_value(<<"F1">>, Rows)
-    ),
-    ?assertEqual(<<"In progress; acceptance gates open">>, proplists:get_value(<<"F2">>, Rows)),
-    ?assertEqual(
-        <<"Implemented locally; F3 acceptance verified">>,
-        proplists:get_value(<<"F3">>, Rows)
-    ),
-    ?assertMatch(
-        {_, _}, binary:match(Readme, <<"local acceptance, including T051, passed on Linux">>)
-    ),
-    ?assertMatch({_, _}, binary:match(Readme, <<"does not establish">>)),
-    ?assertMatch({_, _}, binary:match(Readme, <<"production deployment acceptance">>)).
+readme_explicit_root_test_() ->
+    {timeout, 30, fun() ->
+        with_readme_fixture(fun(Root, _ReadmePath) ->
+            Script = filename:absname("scripts/check_readme.escript"),
+            Escripter = os:find_executable("escript"),
+            Elsewhere = filename:join(Root, "unrelated"),
+            ok = file:make_dir(Elsewhere),
+            {0, _} = run_at(Escripter, [Script, "--check", "--root", Root], Elsewhere),
+            ok = file:delete(filename:join([Root, "docs", "design.md"])),
+            {1, Output} = run_at(Escripter, [Script, "--check", "--root", Root], Elsewhere),
+            ?assertMatch(
+                {_, _},
+                binary:match(Output, <<"Relative link does not point to a file: docs/design.md">>)
+            )
+        end)
+    end}.
 
 readme_check_contract_test_() ->
     {timeout, 180, fun readme_check_contract/0}.
@@ -126,6 +127,47 @@ readme_check_contract() ->
     Escripter = os:find_executable("escript"),
     ?assert(Escripter =/= false),
     Script = filename:absname(filename:join(["scripts", "check_readme.escript"])),
+    with_readme_fixture(fun(Root, ReadmePath) ->
+        {0, _} = run(Escripter, [Script, "--check", "--root", Root]),
+        lists:foreach(
+            fun({Search, Replacement, Expected}) ->
+                ok = copy_file("README.md", ReadmePath),
+                mutate_file(ReadmePath, Search, Replacement),
+                {1, Output} = run(Escripter, [Script, "--check", "--root", Root]),
+                ?assertMatch({_, _}, binary:match(Output, Expected))
+            end,
+            [
+                {<<"# NectoCore">>, <<"# Other">>, <<"title">>},
+                {<<"fast.yml/badge.svg">>, <<"other.yml/badge.svg">>, <<"CI badge">>},
+                {<<"## Contributing, security and license">>, <<"## Contributing">>,
+                    <<"licence section">>},
+                {<<"](docs/design.md)">>, <<"](docs/missing.md)">>, <<"Relative link">>},
+                {<<"](docs/design.md)">>, <<"][design]\n\n[design]: docs/missing.md">>,
+                    <<"Relative link">>},
+                {<<"](docs/design.md)">>, <<"] <a href=\"docs/missing.md\">design</a>">>,
+                    <<"Relative link">>},
+                {<<"](docs/design.md)">>, <<"] <img src='docs/missing.md'>">>, <<"Relative link">>}
+            ]
+        ),
+        ok = copy_file("README.md", ReadmePath),
+        mutate_file(
+            ReadmePath,
+            <<"](docs/design.md)">>,
+            <<
+                "](docs/design.md?view=1#overview)\n\n"
+                "[encoded](docs/design%20copy.md)\n"
+                "[reference][design]\n\n[design]: docs/design.md\n"
+                "<a href=\"docs/design.md\">design</a>\n"
+                "<img src='docs/design.md'>\n"
+                "<!-- [ignored](missing-comment.md) -->\n"
+                "`[ignored](missing-inline.md)`\n"
+                "```\n[ignored](missing-fence.md)\n```\n"
+            >>
+        ),
+        {0, _} = run(Escripter, [Script, "--check", "--root", Root])
+    end).
+
+with_readme_fixture(Test) ->
     Base =
         case os:getenv("REBAR_BASE_DIR") of
             false -> "_build";
@@ -139,82 +181,29 @@ readme_check_contract() ->
         ])
     ),
     ReadmePath = filename:join(Root, "README.md"),
-    PlanPath = filename:join([Root, "docs", "project-plan.md"]),
-    ChangelogPath = filename:join(Root, "CHANGELOG.md"),
-    ok = filelib:ensure_dir(PlanPath),
+    ok = filelib:ensure_dir(ReadmePath),
     try
         ok = copy_file("README.md", ReadmePath),
-        ok = copy_file(filename:join(["docs", "project-plan.md"]), PlanPath),
-        ok = copy_file("CHANGELOG.md", ChangelogPath),
+        ok = file:write_file(filename:join(Root, "rebar.config"), <<>>),
         lists:foreach(
             fun(Relative) ->
                 ok = copy_file(Relative, filename:join(Root, Relative))
             end,
             [
-                filename:join(["docs", "installation.md"]),
-                filename:join(["docs", "architecture.md"]),
-                filename:join(["docs", "backends.md"]),
-                filename:join(["docs", "operations", "lifecycle.md"]),
-                filename:join(["docs", "operations", "troubleshooting.md"]),
-                filename:join(["docs", "operations", "log-events.md"]),
-                filename:join(["docs", "operations", "alarms.md"]),
-                filename:join(["docs", "operations", "monitoring.md"]),
-                filename:join(["docs", "api", "README.md"]),
-                filename:join(["docs", "interop", "README.md"]),
-                filename:join(["docs", "development", "architecture.md"]),
-                filename:join(["docs", "development", "coding-guidelines.md"]),
-                filename:join(["docs", "development", "module-design.md"]),
-                filename:join(["docs", "development", "behaviours.md"]),
-                filename:join(["docs", "development", "backend-development.md"]),
-                filename:join(["docs", "development", "event-processing.md"]),
-                filename:join(["docs", "development", "testing.md"])
+                "docs/installation.md",
+                "docs/design.md",
+                "docs/start-plan.md",
+                "docs/ledger.md",
+                ".specify/memory/constitution.md",
+                "LICENSE",
+                "CONTRIBUTING.md",
+                "CODE_OF_CONDUCT.md",
+                "SECURITY.md",
+                "CHANGELOG.md"
             ]
         ),
-        {0, _} = run(Escripter, [Script, "--check", "--root", Root]),
-        mutate_feature_row(
-            PlanPath,
-            <<"F2">>,
-            <<>>
-        ),
-        {1, MissingOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(MissingOutput, <<"feature IDs">>)),
-        ok = copy_file(filename:join(["docs", "project-plan.md"]), PlanPath),
-        mutate_feature_row(
-            PlanPath,
-            <<"F3">>,
-            <<"| F1 | Duplicate test | specs | — | Planned |">>
-        ),
-        {1, DuplicateOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(DuplicateOutput, <<"duplicate">>)),
-        ok = copy_file(filename:join(["docs", "project-plan.md"]), PlanPath),
-        mutate_feature_row(
-            PlanPath,
-            <<"F1">>,
-            <<"| F1 | Missing status |">>
-        ),
-        {1, MalformedOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(MalformedOutput, <<"malformed">>)),
-        ok = copy_file(filename:join(["docs", "project-plan.md"]), PlanPath),
-        ok = copy_file("README.md", ReadmePath),
-        mutate_feature_row(ReadmePath, <<"F3">>, <<"| F3 | Realm relay routing | Planned |">>),
-        {1, StatusOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(StatusOutput, <<"status">>)),
-        ok = copy_file("README.md", ReadmePath),
-        mutate_file(
-            ReadmePath,
-            <<"local acceptance, including T051, passed on Linux">>,
-            <<"local acceptance, including T051, remains unverified">>
-        ),
-        {1, T051Output} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(T051Output, <<"T051">>)),
-        ok = copy_file("README.md", ReadmePath),
-        mutate_file(ReadmePath, <<"## Standards">>, <<"## Unexpected section\n\n## Standards">>),
-        {1, StructureOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(StructureOutput, <<"eleven-section">>)),
-        ok = copy_file("README.md", ReadmePath),
-        mutate_file(ChangelogPath, <<"## [Unreleased]">>, <<"## [0.1.0]\n\n## [Unreleased]">>),
-        {1, ReleaseOutput} = run(Escripter, [Script, "--check", "--root", Root]),
-        ?assertMatch({_, _}, binary:match(ReleaseOutput, <<"release">>))
+        ok = copy_file("docs/design.md", filename:join([Root, "docs", "design copy.md"])),
+        Test(Root, ReadmePath)
     after
         remove_tree(Root),
         ?assertNot(filelib:is_dir(Root))
@@ -409,25 +398,23 @@ mutate_file(Path, Search, Replacement) ->
     true = binary:match(Bytes, Search) =/= nomatch,
     file:write_file(Path, binary:replace(Bytes, Search, Replacement)).
 
-mutate_feature_row(Path, Id, Replacement) ->
-    {ok, Bytes} = file:read_file(Path),
-    Pattern = <<"(?m)^[ \\t]*\\|[ \\t]*", Id/binary, "[ \\t]*\\|[^\\r\\n]*\\r?$">>,
-    Mutated = re:replace(Bytes, Pattern, Replacement, [{return, binary}]),
-    ?assertNotEqual(Bytes, Mutated),
-    file:write_file(Path, Mutated).
-
 count(Value, Values) ->
     length([ok || Item <- Values, Item =:= Value]).
 
 run(Executable, Arguments) ->
-    run_attempt(Executable, Arguments, 2).
+    {ok, Directory} = file:get_cwd(),
+    run_at(Executable, Arguments, Directory).
 
-run_attempt(Executable, Arguments, Retries) ->
+run_at(Executable, Arguments, Directory) ->
+    run_attempt(Executable, Arguments, Directory, 2).
+
+run_attempt(Executable, Arguments, Directory, Retries) ->
     Port = open_port({spawn_executable, Executable}, [
         binary,
         exit_status,
         use_stdio,
         stderr_to_stdout,
+        {cd, Directory},
         {env, [{"ERL_FLAGS", "+S 1:1 +A 0"}]},
         {args, Arguments}
     ]),
@@ -440,7 +427,7 @@ run_attempt(Executable, Arguments, Retries) ->
                 [Remaining]
             ),
             timer:sleep(1000),
-            run_attempt(Executable, Arguments, Remaining - 1);
+            run_attempt(Executable, Arguments, Directory, Remaining - 1);
         _ ->
             Result
     end.
