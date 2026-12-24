@@ -3,14 +3,13 @@
 
 main(Args) ->
     try
-        ScriptRoot = filename:absname(
-            filename:join(filename:dirname(escript:script_name()), "..")
-        ),
-        Root = arguments(Args, ScriptRoot),
+        ScriptDirectory = filename:dirname(filename:absname(escript:script_name())),
+        Root = arguments(Args, ScriptDirectory),
         Path = filename:join(Root, "README.md"),
         Readme =
             case file:read_file(Path) of
-                {ok, Bytes} -> Bytes;
+                {ok, Bytes} ->
+                    Bytes;
                 {error, ReadError} ->
                     fail("Cannot read ~ts: ~ts", [Path, file:format_error(ReadError)])
             end,
@@ -25,20 +24,34 @@ main(Args) ->
             halt(2)
     end.
 
-arguments(["--check"], Root) ->
-    Root;
+arguments(["--check"], ScriptDirectory) ->
+    repository_root(ScriptDirectory);
 arguments(["--check", "--root", Path], _Root) when Path =/= [] ->
     filename:absname(Path);
 arguments(_, _) ->
     fail("Usage: check_readme.escript --check [--root DIRECTORY]", []).
+
+repository_root(Directory) ->
+    case filelib:is_regular(filename:join(Directory, "rebar.config")) of
+        true ->
+            Directory;
+        false ->
+            Parent = filename:dirname(Directory),
+            case Parent =:= Directory of
+                true -> fail("Cannot find repository root containing rebar.config", []);
+                false -> repository_root(Parent)
+            end
+    end.
 
 check_readme(Readme, Root) ->
     [Title | _] = binary:split(Readme, <<"\n">>),
     require(string:trim(Title) =:= <<"# NectoCore">>, "README title must be NectoCore", []),
     Text = markdown_text(Readme),
     Badge =
-        <<"!\\[[^]\\r\\n]*\\]\\(https://github\\.com/bertuola/NectoCore/"
-          "actions/workflows/fast\\.yml/badge\\.svg(?:\\?[^\\s)]*)?\\)">>,
+        <<
+            "!\\[[^]\\r\\n]*\\]\\(https://github\\.com/bertuola/NectoCore/"
+            "actions/workflows/fast\\.yml/badge\\.svg(?:\\?[^\\s)]*)?\\)"
+        >>,
     require(re:run(Text, Badge) =/= nomatch, "README must contain the fast.yml CI badge", []),
     License = <<"^#{1,6}[ \\t]+[^\\r\\n]*\\b(?:license|licence)\\b">>,
     require(
@@ -46,15 +59,22 @@ check_readme(Readme, Root) ->
         "README must contain a licence section",
         []
     ),
-    Inline = <<"\\]\\([ \\t]*(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))*))"
-               "(?:[ \\t]+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?[ \\t]*\\)">>,
-    Reference = <<"^[ \\t]{0,3}\\[[^]\\r\\n]+\\]:[ \\t]*"
-                  "(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))+))">>,
-    Html = <<"<(?:a|img)\\b[^>]*\\b(?:href|src)\\s*=\\s*"
-             "(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))">>,
-    Links = captures(Text, Inline, []) ++
-        captures(Text, Reference, [multiline]) ++
-        captures(Text, Html, [caseless]),
+    Inline = <<
+        "\\]\\([ \\t]*(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))*))"
+        "(?:[ \\t]+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?[ \\t]*\\)"
+    >>,
+    Reference = <<
+        "^[ \\t]{0,3}\\[[^]\\r\\n]+\\]:[ \\t]*"
+        "(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))+))"
+    >>,
+    Html = <<
+        "<(?:a|img)\\b[^>]*\\b(?:href|src)\\s*=\\s*"
+        "(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))"
+    >>,
+    Links =
+        captures(Text, Inline, []) ++
+            captures(Text, Reference, [multiline]) ++
+            captures(Text, Html, [caseless]),
     lists:foreach(fun(Link) -> check_link(Link, Root) end, Links).
 
 markdown_text(Readme) ->
@@ -83,7 +103,8 @@ check_link(<<>>, _Root) ->
     ok;
 check_link(Link, Root) ->
     case re:run(Link, <<"^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|#|\\?)">>) of
-        {match, _} -> ok;
+        {match, _} ->
+            ok;
         nomatch ->
             [WithoutQuery | _] = binary:split(Link, <<"?">>),
             [Path0 | _] = binary:split(WithoutQuery, <<"#">>),
@@ -91,7 +112,8 @@ check_link(Link, Root) ->
                 global, {return, binary}
             ]),
             Path =
-                try uri_string:percent_decode(Path1)
+                try
+                    uri_string:percent_decode(Path1)
                 catch
                     _:_ -> fail("Invalid link encoding: ~ts", [Link])
                 end,
