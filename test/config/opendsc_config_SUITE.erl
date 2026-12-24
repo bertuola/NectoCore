@@ -4035,6 +4035,8 @@ child_case(registry_restart_after_apply, Fixture) ->
         ?assertEqual({ok, Applied}, opendsc_registry:doic_publication_status()),
         with_peer(maps:get(a, Ports), a, fun(RestartedA) ->
             with_peer(maps:get(c, Ports), c, fun(RestartedC) ->
+                await_outbound(<<"a">>),
+                await_outbound(<<"c">>),
                 relay(RestartedA, RestartedC, <<"c.example.net">>)
             end)
         end)
