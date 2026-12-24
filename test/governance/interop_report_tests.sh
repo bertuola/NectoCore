@@ -5,7 +5,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$root"
 
 python3 - "$root/docs/interop/template.md" "$root/docs/interop/F7.md" \
-    "$root/docs/interop/mme-hss.md" "$root/specs/007-interop-lab/tasks.md" <<'PY'
+    "$root/docs/interop/mme-hss.md" "$root/docs/interop/F7-tasks.md" <<'PY'
 import hashlib
 import pathlib
 import re

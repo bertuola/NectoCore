@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 source .specify/scripts/bash/common.sh
 
-export SPECIFY_FEATURE_DIRECTORY=specs/012-s6a-proxy-screening
+export SPECIFY_FEATURE_DIRECTORY=test/fixtures/specify-paths
 export SPECIFY_FEATURE_NO_PERSIST=1
 get_feature_paths --assign --no-persist
 test "$FEATURE_SPEC" = "$FEATURE_DIR/spec.md"
@@ -25,7 +25,7 @@ assert data["FEATURE_DIR"] == expected
 assert data["TASKS"] == expected + "/tasks.md"
 '
 
-export SPECIFY_FEATURE_DIRECTORY=specs/012-s6a-proxy-screening
+export SPECIFY_FEATURE_DIRECTORY=test/fixtures/specify-paths
 json=$(bash .specify/scripts/bash/setup-tasks.sh --json)
 printf '%s' "$json" | python3 -c '
 import json, os, sys
