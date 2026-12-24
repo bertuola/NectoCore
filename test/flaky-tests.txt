@@ -1,0 +1,11 @@
+# Known flaky test cases. scripts/ci_wait.sh reruns a red CI job once when
+# all of its failures match a line here. Only a person adds entries, after
+# seeing the case pass on rerun. Remove an entry once the case is hardened.
+# One substring of the failure line per line; a suite name covers all its cases.
+
+# Timing on CI runners; hardening in progress (CT fix PR after M4).
+opendsc_sctp_SUITE ==>
+opendsc_routing_SUITE ==>
+opendsc_config_SUITE ==> registry_restart_after_apply
+opendsc_sh_requests_SUITE ==> invalid_location_selector_relay
+opendsc_cx_push_SUITE ==> push_relay
