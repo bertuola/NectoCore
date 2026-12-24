@@ -725,7 +725,7 @@ standalone_sampler(Config) ->
             ]),
             {ok, _} = file:copy(
                 filename:join(
-                    opendsc_config_test_support:repository_root(), "scripts/opendsc-disk-sampler"
+                    opendsc_config_test_support:repository_root(), "releases/dra/scripts/opendsc-disk-sampler"
                 ),
                 Script
             ),

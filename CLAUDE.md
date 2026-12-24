@@ -19,7 +19,7 @@ rebar3 dialyzer
 rebar3 eunit --cover
 rebar3 ct --cover
 rebar3 cover --min_coverage=80        # combined handwritten-core threshold
-rebar3 shell                          # app started with config/sys.config
+rebar3 shell                          # app started with releases/dra/sys.config
 rebar3 release                        # Linux release; build on Linux for Linux
 
 # Single test
@@ -50,12 +50,12 @@ A crash earlier in the list restarts everything after it, not vice versa.
 Ownership boundaries (don't cross them):
 - **OTP `diameter` owns** peer FSMs, CER/DWR/DPR, codec, transaction correlation, per-attempt timers. Never reimplement the base protocol.
 - `opendsc_registry` serializes state via synchronous calls. Never read its ETS table directly, in code or tests.
-- `opendsc_routing` is a pure helper compiling peer/route config (`config/diameter.json`: `peers`, optional `routes`, optional `default_route`) into immutable realm/Application-Id routes; no live state.
+- `opendsc_routing` is a pure helper compiling peer/route config (`releases/dra/diameter.json`: `peers`, optional `routes`, optional `default_route`) into immutable realm/Application-Id routes; no live state.
 - `opendsc_diameter_cb` holds request-local relay context and drives one public `diameter:call/4` per distinct peer attempt; retry policy is bounded and callback-owned.
 - `opendsc_transport` / `opendsc_socket` / `opendsc_sctp_*` adapt transports without taking over framing.
 - `opendsc_app` owns logger formatter/level save-restore.
 
-Configuration split: static paths and OS/management settings come from `config/sys.config`; the ten Diameter identity/listener/vendor/timer settings come from required `global` in `config/diameter.json`, alongside peers/routes. No legacy environment fallback. Global updates require disabled, quiescent peers and guarded service recreation. See `docs/installation.md`.
+Configuration split: static paths and OS/management settings come from `releases/dra/sys.config`; the ten Diameter identity/listener/vendor/timer settings come from required `global` in `releases/dra/diameter.json`, alongside peers/routes. No legacy environment fallback. Global updates require disabled, quiescent peers and guarded service recreation. See `docs/installation.md`.
 
 Routing/failure semantics: unsupported-application requests are rejected with 3002 (F1 base path), distinct from F3/F6 relay decisions and mandatory protocol errors — tests must distinguish these and assert rejected requests never reach a forbidden target. Invalid individual peer/route entries are skipped with a reason-bearing, payload-free event; whole-file failures are explicit.
 

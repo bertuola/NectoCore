@@ -402,10 +402,10 @@ run_sequence(Steps, Extra, C) ->
             opendsc_config_test_support:with_fixture(?config(priv_dir, C), fun(Fixture0) ->
                 Sys = filename:join(maps:get(directory, Fixture0), "sys.config"),
                 Root = source_root(filename:absname("."), 8),
-                {ok, _} = file:copy(filename:join([Root, "config", "sys.config"]), Sys),
+                {ok, _} = file:copy(filename:join([Root, "releases", "dra", "sys.config"]), Sys),
                 ok = file:change_mode(Sys, 8#600),
                 {ok, _} = file:copy(
-                    filename:join([Root, "config", "diameter.json"]),
+                    filename:join([Root, "releases", "dra", "diameter.json"]),
                     maps:get(diameter_file, Fixture0)
                 ),
                 Fixture = maps:merge(

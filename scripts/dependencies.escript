@@ -2566,19 +2566,19 @@ elf_cstring(Bytes, Offset) ->
 release_configuration_inputs(Release, Version, Repository) ->
     ensure(
         term(filename:join([Release, "releases", Version, "sys.config"])) =:=
-            term(filename:join([Repository, "config", "sys.config"])),
+            term(filename:join([Repository, "releases", "dra", "sys.config"])),
         "Release sys.config differs from repository input",
         []
     ),
     ensure(
         read(filename:join([Release, "releases", Version, "vm.args"])) =:=
-            read(filename:join([Repository, "config", "vm.args"])),
+            read(filename:join([Repository, "releases", "dra", "vm.args"])),
         "Release vm.args differs from repository input",
         []
     ),
     ensure(
         read(filename:join([Release, "config", "diameter.json"])) =:=
-            read(filename:join([Repository, "config", "diameter.json"])),
+            read(filename:join([Repository, "releases", "dra", "diameter.json"])),
         "Release diameter.json differs from repository input",
         []
     ).

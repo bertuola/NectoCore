@@ -3341,11 +3341,11 @@ root_configuration_contract(Release, Root) ->
             Release, "0.1.0", Inputs
         )
     end,
-    write(Inputs, "config/sys.config", <<"[].\n">>),
+    write(Inputs, "releases/dra/sys.config", <<"[].\n">>),
     write(Release, "releases/0.1.0/sys.config", <<"[].\n">>),
-    write(Inputs, "config/vm.args", <<"-name opendsc\n">>),
+    write(Inputs, "releases/dra/vm.args", <<"-name opendsc\n">>),
     write(Release, "releases/0.1.0/vm.args", <<"-name opendsc\n">>),
-    write(Inputs, "config/diameter.json", <<"[]\n">>),
+    write(Inputs, "releases/dra/diameter.json", <<"[]\n">>),
     write(Release, "config/diameter.json", <<"[]\n">>),
     ?assertEqual(ok, Run()),
     lists:foreach(
@@ -3360,9 +3360,9 @@ root_configuration_contract(Release, Root) ->
             missing(filename:join(Inputs, Path), 2, <<"Cannot read">>, Run)
         end,
         [
-            {"config/sys.config", <<"[{opendsc, []}].\n">>},
-            {"config/vm.args", <<"-name changed\n">>},
-            {"config/diameter.json", <<"[{}]\n">>}
+            {"releases/dra/sys.config", <<"[{opendsc, []}].\n">>},
+            {"releases/dra/vm.args", <<"-name changed\n">>},
+            {"releases/dra/diameter.json", <<"[{}]\n">>}
         ]
     ),
     ?assertEqual(ok, Run()).

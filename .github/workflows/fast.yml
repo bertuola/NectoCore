@@ -19,6 +19,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  release-build:
+    name: Fast / release-build
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENDSC_OTP_MODE: strict
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up pinned BEAM toolchain
+        uses: ./.github/actions/setup-beam-sctp
+
+      - name: Resolve locked management dependencies
+        working-directory: apps/nf/opendsc_management
+        run: MIX_ENV=prod mix deps.get --check-locked
+
+      - name: Build release
+        run: rebar3 release
+
+      - name: Check release applications
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_lib=_build/default/rel/opendsc/lib
+          for app in necto_log necto_core necto_diameter opendsc opendsc_diameter opendsc_management; do
+            found=false
+            for dir in "$release_lib/$app"-*; do
+              if [[ -d "$dir" ]]; then
+                found=true
+                break
+              fi
+            done
+            if [[ "$found" != true ]]; then
+              echo "Missing release application: $app" >&2
+              exit 1
+            fi
+          done
+
   core:
     name: Fast / core
     runs-on: ubuntu-24.04

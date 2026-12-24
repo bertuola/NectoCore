@@ -90,7 +90,7 @@ persistence is not turned into durable success by stopping.
 
 ## F11 managed lifecycle
 
-Linux releases include `config/systemd/opendsc.service` with `Type=notify`.
+The release profile includes `releases/dra/systemd/opendsc.service` with `Type=notify`.
 The application reports systemd readiness only after the configuration
 snapshot is committed and required local Diameter services and listeners are
 operational. `opendsc:status/0` exposes distinct liveness and readiness;

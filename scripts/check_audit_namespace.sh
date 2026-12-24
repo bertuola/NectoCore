@@ -65,7 +65,7 @@ ebin="$build_root/default/lib/opendsc/ebin"
     exit 1
 }
 
-podman build --build-context "audit-units=$repo_root/config/systemd" \
+podman build --build-context "audit-units=$repo_root/releases/dra/systemd" \
     --build-arg "AUDIT_BASE_IMAGE=$audit_base_image" \
     --build-arg "AUDIT_SYSTEMD_VERSION=$audit_systemd_version" \
     --build-arg "AUDIT_DBUS_VERSION=$audit_dbus_version" \

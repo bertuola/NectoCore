@@ -22,7 +22,7 @@ unmanaged_service_is_rejected_test_() ->
     end.
 
 launcher_invalid_arguments_are_json() ->
-    Script = filename:absname("scripts/opendsc-disk-sampler"),
+    Script = filename:absname("releases/dra/scripts/opendsc-disk-sampler"),
     {2, Bytes} = run_systemd("sh", [Script]),
     Event = json:decode(string:trim(Bytes)),
     ?assertEqual(<<"alarm.disk_sampler.error">>, maps:get(<<"event">>, Event)),
@@ -85,7 +85,7 @@ launcher_missing_crypto_is_json() ->
         ok = filelib:ensure_dir(App),
         ok = file:write_file(App, <<>>),
         ok = filelib:ensure_dir(Script),
-        {ok, _} = file:copy(filename:absname("scripts/opendsc-disk-sampler"), Script),
+        {ok, _} = file:copy(filename:absname("releases/dra/scripts/opendsc-disk-sampler"), Script),
         ok = file:change_mode(Script, 8#700),
         {1, Bytes} = run_systemd("sh", [Script, History]),
         Event = json:decode(string:trim(Bytes)),
