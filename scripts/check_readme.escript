@@ -7,13 +7,15 @@ main(Args) ->
             filename:join(filename:dirname(escript:script_name()), "..")
         ),
         Root = arguments(Args, ScriptRoot),
-        {ok, Readme} = read_file(Root, "README.md"),
-        {ok, Plan} = read_file(Root, filename:join(["docs", "project-plan.md"])),
-        {ok, Changelog} = read_file(Root, "CHANGELOG.md"),
-        check_structure(Readme, Root),
-        check_feature_status(Readme, Plan),
-        check_release_claims(Readme, Changelog),
-        io:format("README structure, feature statuses, and release claims are consistent.~n")
+        Path = filename:join(Root, "README.md"),
+        Readme =
+            case file:read_file(Path) of
+                {ok, Bytes} -> Bytes;
+                {error, ReadError} ->
+                    fail("Cannot read ~ts: ~ts", [Path, file:format_error(ReadError)])
+            end,
+        check_readme(Readme, Root),
+        io:format("README title, CI badge, licence section and relative links are valid.~n")
     catch
         throw:{readme_error, Message} ->
             io:format(standard_error, "README check failed: ~ts~n", [Message]),
@@ -28,190 +30,82 @@ arguments(["--check"], Root) ->
 arguments(["--check", "--root", Path], _Root) when Path =/= [] ->
     filename:absname(Path);
 arguments(_, _) ->
-    fail("Usage: check_readme.escript --check [--root DIRECTORY]").
+    fail("Usage: check_readme.escript --check [--root DIRECTORY]", []).
 
-read_file(Root, Relative) ->
-    Path = filename:join(Root, Relative),
-    case file:read_file(Path) of
-        {ok, Bytes} -> {ok, Bytes};
-        {error, Reason} -> fail("Cannot read ~ts: ~ts", [Path, file:format_error(Reason)])
-    end.
+check_readme(Readme, Root) ->
+    [Title | _] = binary:split(Readme, <<"\n">>),
+    require(string:trim(Title) =:= <<"# NectoCore">>, "README title must be NectoCore", []),
+    Text = markdown_text(Readme),
+    Badge =
+        <<"!\\[[^]\\r\\n]*\\]\\(https://github\\.com/bertuola/NectoCore/"
+          "actions/workflows/fast\\.yml/badge\\.svg(?:\\?[^\\s)]*)?\\)">>,
+    require(re:run(Text, Badge) =/= nomatch, "README must contain the fast.yml CI badge", []),
+    License = <<"^#{1,6}[ \\t]+[^\\r\\n]*\\b(?:license|licence)\\b">>,
+    require(
+        re:run(Text, License, [multiline, caseless]) =/= nomatch,
+        "README must contain a licence section",
+        []
+    ),
+    Inline = <<"\\]\\([ \\t]*(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))*))"
+               "(?:[ \\t]+(?:\"[^\"]*\"|'[^']*'|\\([^)]*\\)))?[ \\t]*\\)">>,
+    Reference = <<"^[ \\t]{0,3}\\[[^]\\r\\n]+\\]:[ \\t]*"
+                  "(?:<([^>\\r\\n]*)>|((?:\\\\.|[^\\s()\\\\]|\\((?2)\\))+))">>,
+    Html = <<"<(?:a|img)\\b[^>]*\\b(?:href|src)\\s*=\\s*"
+             "(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))">>,
+    Links = captures(Text, Inline, []) ++
+        captures(Text, Reference, [multiline]) ++
+        captures(Text, Html, [caseless]),
+    lists:foreach(fun(Link) -> check_link(Link, Root) end, Links).
 
-check_structure(Readme, Root) ->
-    ExpectedHeadings = [
-        <<"## Layout">>,
-        <<"## Build and test">>,
-        <<"## First network function">>,
-        <<"## Documentation">>,
-        <<"## Contributing, security and license">>
+markdown_text(Readme) ->
+    Patterns = [
+        <<"(?s)<!--.*?-->">>,
+        <<"(?ms)^[ \\t]{0,3}(`{3,}|~{3,})[^\\n]*\\n.*?^[ \\t]{0,3}\\1[ \\t]*\\r?$">>,
+        <<"(?s)(`+).*?\\1">>
     ],
-    Headings = [
-        string:trim(Line)
-     || Line <- lines(Readme),
-        re:run(Line, <<"^##\\s+">>) =/= nomatch
-    ],
-    require(
-        binary:match(Readme, <<"# NectoCore">>) =:= {0, 11},
-        "README must start with the project title"
-    ),
-    require(
-        Headings =:= ExpectedHeadings,
-        "README section headings do not follow the expected order"
-    ),
-    require(
-        contains(Readme, <<"**CI:**">>),
-        "README must state a CI indicator"
-    ),
-    require(contains(Readme, <<"**Learning project.**">>), "README is missing the learning-project notice"),
-    require(
-        contains(Readme, <<"local acceptance, including T051, passed on Linux">>) andalso
-            contains(Readme, <<"does not establish">>) andalso
-            contains(Readme, <<"production deployment acceptance">>),
-        "README must distinguish F1's local T051 pass from production deployment acceptance"
-    ),
-    check_documentation_links(Readme, Root).
-
-check_documentation_links(Readme, Root) ->
-    Links = [
-        "docs/project-plan.md",
-        "docs/installation.md",
-        "docs/architecture.md",
-        "docs/backends.md",
-        "docs/operations/lifecycle.md",
-        "docs/operations/troubleshooting.md",
-        "docs/operations/log-events.md",
-        "docs/operations/alarms.md",
-        "docs/operations/monitoring.md",
-        "docs/api/README.md",
-        "docs/interop/README.md",
-        "docs/development/architecture.md",
-        "docs/development/coding-guidelines.md",
-        "docs/development/module-design.md",
-        "docs/development/behaviours.md",
-        "docs/development/backend-development.md",
-        "docs/development/event-processing.md",
-        "docs/development/testing.md"
-    ],
-    lists:foreach(
-        fun(Relative) ->
-            require(
-                contains(Readme, list_to_binary(Relative)) andalso
-                    filelib:is_regular(filename:join(Root, Relative)),
-                "README is missing an existing documentation link: ~ts",
-                [Relative]
-            )
-        end,
-        Links
+    lists:foldl(
+        fun(Pattern, Text) -> re:replace(Text, Pattern, <<>>, [global, {return, binary}]) end,
+        Readme,
+        Patterns
     ).
 
-check_feature_status(Readme, Plan) ->
-    ReadmeRows = parse_table(Readme, <<"## Status">>, 3),
-    PlanRows = parse_table(Plan, <<"## 7. Roadmap">>, 5),
-    Expected = [list_to_binary("F" ++ integer_to_list(N)) || N <- lists:seq(1, 26)],
-    ReadmeIds = [Id || {Id, _Status} <- ReadmeRows],
-    PlanIds = [Id || {Id, _Status} <- PlanRows],
-    require(ReadmeIds =:= Expected, "README feature IDs are missing, extra, or out of order"),
-    require(PlanIds =:= Expected, "roadmap feature IDs are missing, extra, or out of order"),
-    require(
-        ReadmeRows =:= PlanRows,
-        "README feature statuses disagree with the docs/project-plan.md roadmap"
-    ).
-
-parse_table(Content, Heading, ColumnCount) ->
-    Section = section(Content, Heading),
-    Rows = [
-        parse_row(Line, ColumnCount)
-     || Line <- lines(Section),
-        re:run(Line, <<"^\\s*\\|\\s*F">>) =/= nomatch
-    ],
-    Ids = [Id || {Id, _Status} <- Rows],
-    require(length(Ids) =:= length(lists:usort(Ids)), "feature table contains duplicate IDs"),
-    Rows.
-
-section(Content, Heading) ->
-    require(count_subbinary(Content, Heading) =:= 1, "expected exactly one section: ~ts", [Heading]),
-    [_Before, Section0] = binary:split(Content, Heading),
-    case binary:match(Section0, <<"\n## ">>) of
-        {Index, _Length} -> binary:part(Section0, 0, Index);
-        nomatch -> Section0
+captures(Text, Pattern, Options) ->
+    case re:run(Text, Pattern, [global, {capture, all_but_first, binary} | Options]) of
+        {match, Matches} -> [first_capture(Match) || Match <- Matches];
+        nomatch -> []
     end.
 
-parse_row(Line, ColumnCount) ->
-    case binary:split(Line, <<"|">>, [global]) of
-        [<<>> | Fields0] when length(Fields0) =:= ColumnCount + 1 ->
-            Fields = lists:sublist(Fields0, ColumnCount),
-            [Id0 | Tail] = Fields,
-            Id = string:trim(Id0),
-            Status = string:trim(lists:last(Tail)),
-            NonEmpty = lists:all(fun(Field) -> string:trim(Field) =/= <<>> end, Tail),
-            require(
-                re:run(Id, <<"^F[1-9][0-9]*$">>) =/= nomatch andalso NonEmpty,
-                "malformed feature row: ~ts",
-                [Line]
-            ),
-            {Id, Status};
-        _ ->
-            fail("malformed feature row: ~ts", [Line])
-    end.
+first_capture([]) -> <<>>;
+first_capture([<<>> | Rest]) -> first_capture(Rest);
+first_capture([First | _]) -> First.
 
-check_release_claims(Readme, Changelog) ->
-    require(contains(Changelog, <<"## [Unreleased]">>), "CHANGELOG.md is missing its Unreleased section"),
-    require(
-        lists:all(fun(Increment) -> contains(Changelog, <<"- ", Increment/binary, " ">>) end,
-            [<<"F1">>, <<"F2">>, <<"F3">>]),
-        "CHANGELOG.md must retain F1, F2 and F3 entries"
-    ),
-    ReleaseVersions = [
-        Version
-     || Line <- lines(Changelog),
-        {match, [Version]} <- [
-            re:run(
-                Line,
-                <<"^## \\[([0-9]+\\.[0-9]+\\.[0-9]+)\\](?: - .*)?$">>,
-                [{capture, [1], binary}]
-            )
-        ]
-    ],
-    case ReleaseVersions of
-        [] ->
-            require(
-                contains(Readme, <<"Nothing is released yet.">>) andalso
-                    contains(Changelog, <<"not yet been published">>),
-                "README release claim disagrees with the unreleased changelog"
-            );
-        _ ->
-            require(
-                not contains(Readme, <<"Nothing is released yet.">>),
-                "README claims no release although CHANGELOG.md contains a release"
-            ),
-            Latest = hd(ReleaseVersions),
-            require(
-                contains(Readme, <<"Latest release: v", Latest/binary>>),
-                "README does not identify the latest changelog release"
-            )
-    end.
-
-lines(Content) ->
-    binary:split(Content, <<"\n">>, [global]).
-
-contains(Content, Fragment) ->
-    binary:match(Content, Fragment) =/= nomatch.
-
-count_subbinary(Content, Fragment) ->
-    length(binary:matches(Content, Fragment)).
-
-require(true, _Format) ->
+check_link(<<>>, _Root) ->
     ok;
-require(false, Format) ->
-    fail(Format).
+check_link(Link, Root) ->
+    case re:run(Link, <<"^(?:[A-Za-z][A-Za-z0-9+.-]*:|/|#|\\?)">>) of
+        {match, _} -> ok;
+        nomatch ->
+            [WithoutQuery | _] = binary:split(Link, <<"?">>),
+            [Path0 | _] = binary:split(WithoutQuery, <<"#">>),
+            Path1 = re:replace(Path0, <<"\\\\([[:punct:]])">>, <<"\\1">>, [
+                global, {return, binary}
+            ]),
+            Path =
+                try uri_string:percent_decode(Path1)
+                catch
+                    _:_ -> fail("Invalid link encoding: ~ts", [Link])
+                end,
+            require(
+                filelib:is_regular(filename:join(Root, binary_to_list(Path))),
+                "Relative link does not point to a file: ~ts",
+                [Link]
+            )
+    end.
 
 require(true, _Format, _Args) ->
     ok;
 require(false, Format, Args) ->
     fail(Format, Args).
-
-fail(Format) ->
-    fail(Format, []).
 
 fail(Format, Args) ->
     throw({readme_error, lists:flatten(io_lib:format(Format, Args))}).

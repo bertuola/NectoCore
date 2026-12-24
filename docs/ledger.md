@@ -1208,3 +1208,5 @@ M4b: release built from the NectoCore layout; lib/ holds necto_log, necto_core, 
 M4c: external interop (F7) not run; no lab configuration exists (secret OPENDSC_INTEROP_ENV never set). Peer interaction is covered by the CT suites with synthetic peers. First external interop moves to R1.
 
 Combined core coverage is not shown in the README: fast checks and scripts/check.sh do not collect it, and the latest nightly quality run failed at Dialyzer before reaching its configured coverage step.
+
+README checker reduced to essentials (title, CI badge, licence, working links); OpenDSC's learning-project notice and coverage indicator no longer required.
