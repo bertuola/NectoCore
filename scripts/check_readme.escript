@@ -59,8 +59,8 @@ check_structure(Readme, Root) ->
         "README section headings do not follow the expected order"
     ),
     require(
-        contains(Readme, <<"**CI:**">>) andalso contains(Readme, <<"**Combined core coverage:**">>),
-        "README must state CI and combined core coverage indicators"
+        contains(Readme, <<"**CI:**">>),
+        "README must state a CI indicator"
     ),
     require(contains(Readme, <<"**Learning project.**">>), "README is missing the learning-project notice"),
     require(

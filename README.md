@@ -5,6 +5,8 @@ platform, protocol stacks and network functions in one repository. Hot standby
 is a core design feature, with session-preserving failover planned for
 stateful functions.
 
+**CI:** [![Fast checks](https://github.com/bertuola/NectoCore/actions/workflows/fast.yml/badge.svg?branch=main)](https://github.com/bertuola/NectoCore/actions/workflows/fast.yml?query=branch%3Amain)
+
 ## Layout
 
 - `apps/core/` — platform applications.
