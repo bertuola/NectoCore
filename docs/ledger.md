@@ -1210,3 +1210,13 @@ M4c: external interop (F7) not run; no lab configuration exists (secret OPENDSC_
 Combined core coverage is not shown in the README: fast checks and scripts/check.sh do not collect it, and the latest nightly quality run failed at Dialyzer before reaching its configured coverage step.
 
 README checker reduced to essentials (title, CI badge, licence, working links); OpenDSC's learning-project notice and coverage indicator no longer required.
+
+tests that checked archived OpenDSC specification documents removed; live contracts moved next to the management
+
+Removed from `opendsc_examples_tests:documentation_inventory_contract`:
+
+- 001: inventory membership and file existence for eight peer-connectivity specification documents.
+- 002: inventory membership and file existence for nine governance specification documents.
+- 003: inventory membership and file existence for nine relay-routing specification documents.
+- 014: inventory membership and file existence for eight topology-hiding specification documents.
+- 026: inventory membership and file existence for eight DOIC specification documents.
