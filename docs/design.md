@@ -81,11 +81,11 @@ Configuration sync\
 TLS distribution\
 Gateway witness · Asked only if all paths fail
 
-Each application streams its replicated tables to its mate. On takeover the standby takes the floating address; UDP flows carry on, and TCP or SCTP peers reconnect to the same address.
+In mode C, each application streams its replicated tables to its mate. On takeover the standby takes the floating address; UDP flows carry on, and TCP or SCTP peers reconnect to the same address.
 
 ### Redundancy modes
 
-Each application declares in its manifest which modes it supports; the deployment document picks one per application and names its mate (decisions 1, 1b).
+Each application declares in its manifest which modes it supports; the deployment document picks one per application and, where applicable, names its mate (decisions 1, 1b).
 
 | Mode | Behaviour | Typical use |
 | --- | --- | --- |
@@ -93,7 +93,9 @@ Each application declares in its manifest which modes it supports; the deploymen
 | B: active/standby, no state | Floating address moves; sessions are re-established | Functions whose state is cheap to rebuild |
 | C: active/standby, replicated state (hot standby) | Floating address moves; the standby already holds the sessions | ePDG, AAA, MME, SGW-C, PGW-C, AMF, SMF, PCRF/PCF |
 
-Mode C is the default for any function that holds sessions. It is built with the ePDG, the first such function.
+The DRA uses mode A: both nodes serve independently, and peers fail over themselves. The DRA re-routes across multiple configured peers on answer timeouts or configured result codes, using `routes` settings `failover.on_timeout` and `failover.result_codes`.
+
+Mode B uses the mode C active/standby mechanisms without replication. Mode C is the default for any function that holds sessions. It is built with the ePDG, the first such function.
 
 ### State classes
 
@@ -132,11 +134,12 @@ TEIDs, SEIDs, UE IP addresses, GUTI/M-TMSI and charging IDs are allocated from b
 
 ### Targets
 
-Detection time, takeover time, maximum replication lag and the share of sessions kept are not set yet (open decision 6). They decide whether acknowledged tables are needed beyond allocation blocks.
+Mode A targets are set by already configurable Diameter timers and route failover (decision 6a). Mode C targets for detection time, takeover time, maximum replication lag and the share of sessions kept are to be decided before R2 (open decision 6b). They decide whether acknowledged tables are needed beyond allocation blocks.
 
 ### Verification gates
 
-- **Failure suite** in `test/`: kill the active node, kill one application, cut one mate-link path, cut all paths, fill the disk, step the clock. It runs under load from synthetic peers, UERANSIM and SIPp, and measures sessions kept and takeover time.
+- **Mode A failure suite** in `test/` (R1): exercise node loss, peer loss, answer timeouts and re-routing across peers.
+- **Mode C failure suite** in `test/` (R2): kill the active node, kill one application, cut one mate-link path, cut all paths, fill the disk, step the clock. It runs under load from synthetic peers, UERANSIM and SIPp, and measures sessions kept and takeover time.
 - **Mixed-version pair:** the previous release tag and the current head run as a pair, with switchover in both directions. A release gate from the first mode C function on.
 - **Planned switchover:** drain and switchover as used by the pair upgrade (decision 10b).
 
@@ -269,9 +272,9 @@ The new repository starts from OpenDSC with its history, finishes the platform/D
 | M4 | Done 24 December 2026. The DRA release replaces the OpenDSC release; installer and units move in | Move | Release built from `releases/dra` and checked on every PR |
 | C1 | Manifest and application runtime, including redundancy modes and state classes (reuse `nexgen_manifest` from the NeXgenCore archive) | Behaviour | Undeclared use fails the build |
 | C2 | Deployment document, JSON Schema, candidate and commit, mate sync of configuration. Renames the DRA application `opendsc` to `necto_dra` with a `sys.config` migration; the DRA tests move into it | Behaviour | DRA runs from the deployment document |
-| R1 | Redundancy mode B: mate link, role state machine, floating addresses, split-brain rules, health and time checks needed for failover (1, 3b, 20) | Behaviour | DRA pair fails over in the failure suite and one external interop run against an open5gs MME/HSS lab |
+| R1 | DRA as mode A: two independent nodes from one deployment document; failure suite for node loss, peer loss, answer timeouts and re-routing; first external interop against an external MME/HSS lab | Behaviour | Both nodes serve; the failure suite and external interop run pass |
 | C3–C6 | Event envelope, 3GPP alarm model, audit chain, metric declarations | Behaviour | Each with its own spec; can run in parallel with R2 |
-| R2 | Mode C framework: replication streams, acknowledged tables, catch-up, allocation blocks, restart indicators kept, failure suite with a test application | Behaviour | Test application keeps all sessions across takeover |
+| R2 | Mode C framework: multihomed SCTP mate link and dual-path heartbeats, role state machine, floating addresses, split-brain rules and gateway witness, no preemption, health and time checks; replication streams, acknowledged tables, catch-up, allocation blocks, restart indicators kept, failure suite with a test application. Mode B uses the same active/standby mechanisms without replication | Behaviour | Test application keeps all sessions across takeover |
 | S1 | Diameter endpoint API: peer management, transport and the diameter service move from the DRA into necto\_diameter, with no DRA concepts; SWm and S6b dictionaries added | Behaviour | The DRA runs on the endpoint API with its suite green |
 | D1 | ePDG and 3GPP AAA on mode C: strongSwan, GTPv2-C (S2b), kernel GTP-U, SWm, SWx, S6b | Behaviour | VoWiFi attach survives a switchover under load |
 | R3 | Pair upgrade with the mixed-version gate (2b, 10b) | Behaviour | N and N+1 pair passes switchover both ways |
@@ -279,6 +282,28 @@ The new repository starts from OpenDSC with its history, finishes the platform/D
 | F | EPC functions (MME, SGW-C, PGW-C, HSS, PCRF), then 5GC functions, each on mode C where it holds sessions | Behaviour | Per function spec |
 
 What moves in from the old repositories, beyond OpenDSC: `nexgen_manifest`, `nexgen_application_runtime`, the audit chain and the configuration transaction ideas from the NeXgenCore archive branch (for C1, C2, C5); the source and test inventories and xref reports from NeXgenDiameter (for the ledger and the M2 order); the NexGenCore-old items already listed for reuse. Everything else stays in the archived repositories.
+
+## Backlog from OpenDSC specifications
+
+The OpenDSC open-task report classifies tasks from their text, not from an independent implementation audit. The archived specifications are reference material, not executable plans. Paths in the task descriptions below are historical.
+
+- **002 Governance and CI:** cancelled, replaced by the NectoCore constitution.
+- **009 TLS identity:** carry the remaining work into E.
+- **016 REST backend interface:** undecided.
+- **023 Gy/Ro online charging:** carry into F or cancel; decision open.
+- **024 EPS AAA interfaces:** carry into S1/D1.
+- **026 DOIC overload control:** carry remaining tasks into S1.
+
+Other tasks classified functional in the report, preserved individually:
+
+- **012 T088** ([source](archive/opendsc-specs/012-s6a-proxy-screening/tasks.md#L399)): Complete the current research verification register's conditional audit in `specs/012-s6a-proxy-screening/research.md` and affected command/role tests in `src/diameter/opendsc_s6a_validation.erl`, `test/diameter/opendsc_s6a_validation_tests.erl` and `test/routing/opendsc_routing_SUITE.erl` under FR-005. For each predicate record source clause/release, grouped path, trusted/observable inputs, all permitted/prohibited alternatives, exact result/Failed-AVP rules and decoded/live-wire no-forward/no-retry evidence. Keep unresolved applicability visibly open; do not infer AIR intent, RAT or subscriber history. Review the whole reachable closure, not only listed representative gaps.
+- **012 T100** ([source](archive/opendsc-specs/012-s6a-proxy-screening/tasks.md#L453)): Obtain and record standards-reviewer dispositions for every open V001-V010 predicate in `specs/012-s6a-proxy-screening/research.md`; complete the remaining reachable conditional/value-rule audit and affected command/role decoded and live-wire evidence only where sources establish applicability. Preserve unresolved trusted-context inputs and owners without inferring AIR intent, RAT context or subscriber history per FR-005, US3/AC4 and SC-003 (partial). Reviewer direction recorded 2026-11-25: when an open predicate's applicability cannot be established from the request and trusted context, accept and log a payload-free exception; do not infer missing context. V001 unknown sender type is specifically accept-and-log. Obtain reviewer direction before adding a rejection solely for an open point.
+- **012 T104** ([source](archive/opendsc-specs/012-s6a-proxy-screening/tasks.md#L460)): Resolve the remaining standards-reviewer dispositions and conditional/value-rule closure carried forward from T088 and T100: classify every V001-V010 predicate with its source clause, trusted context, disposition for unavailable inputs, and affected command/role evidence; implement only substantiated rules per FR-005, US3/AC4 and SC-003 (partial).
+- **014 T033** ([source](archive/opendsc-specs/014-topology-hiding/tasks.md#L160)): Document schema-5 configuration, key generation, restrictive file permissions, rotation, retention, backup/restore, and key-loss behavior in `docs/installation.md`, `docs/operations/lifecycle.md`, and `docs/security/threat-model.md`.
+- **014 T034** ([source](archive/opendsc-specs/014-topology-hiding/tasks.md#L161)): Add `-moduledoc` and `-doc` coverage, including `## Configuration` sections where applicable, to new public modules in `src/diameter/opendsc_pseudonym.erl`, `src/diameter/opendsc_topology_hiding.erl`, `src/diameter/opendsc_pseudonym_keys.erl`, `src/alarms/opendsc_pseudonym_health.erl`, and `src/state/opendsc_pseudonym_store.erl`; verify with xref and strict ExDoc.
+- **014 T054** ([source](archive/opendsc-specs/014-topology-hiding/tasks.md#L265)): Diagnose the failure marker and stall observed in the pinned full EUnit run, resolve any F14-caused defect, and rerun the full suite with a recorded result per T037, T044, T050, and SC-001 through SC-008 (partial).
+- **017 T034** ([source](archive/opendsc-specs/017-metrics-pcap-tracing/tasks.md#L190)): Include active configured command identities in the version-consistent metrics snapshot and enforce command retirement during scrape or reporter cleanup; test retired commands while their peer and application remain active per FR-003 and SC-012 (partial). The current implementation requires `dict/0`, but the existing bootstrap contract accepts dictionaries without it; preserve that contract or explicitly resolve the incompatibility before closing this task.
+- **019 T038** ([source](archive/opendsc-specs/019-cx-ims-interface/tasks.md#L131)): Write failing real F17 integration cases in `test/diameter/opendsc_cx_privacy_SUITE.erl` for SCTP Cx flows in masked and authorized audited time-limited subscriber-unmasked modes, persisted pcapng and decoded structure, actual exported traces, logs and bounded metrics, unchanged live wire traffic, expiry and fail-closed persistence.
 
 ## Reference projects and licence rules
 
@@ -310,7 +335,8 @@ Numbered so other sections can refer to them. The first three block M0.
 - [ ] 3\. Start from a clone of OpenDSC with full history (proposed, and assumed in the start plan), or a single import commit naming `19c65ec`.
 - [ ] 4\. Disk layout: the four filesystems proposed in Host and node, or another split.
 - [ ] 5\. Encryption at rest on nodes: LUKS on `/var/lib/nectocore` unlocked by the TPM, or secret-field encryption only.
-- [ ] 6\. Resiliency targets: detection time, takeover time, maximum replication lag, share of sessions kept.
+- [x] 6a\. Mode A targets: set by already configurable Diameter timers and route failover.
+- [ ] 6b\. Mode C targets: detection time, takeover time, maximum replication lag and share of sessions kept; decide before R2.
 - [ ] 7\. Accept internal transport as decision 4d (levels 1 to 3, chosen per peer, same suites on both paths).
 - [ ] 8\. Native code policy: OTP `crypto` and `asn1` only in the BEAM, other native code in separate processes.
 - [ ] 9\. strongSwan integration for the ePDG: patched with its own protocol, or unmodified through VICI and RADIUS.
@@ -318,7 +344,7 @@ Numbered so other sections can refer to them. The first three block M0.
 - [ ] 11\. Subscriber data store for HSS and UDR: Mnesia, an external database, or a Raft-replicated store.
 - [ ] 12\. Subscriber keys and AKA: K/OPc storage, Milenage/TUAK, SUCI private key; HSM or TPM for master keys.
 - [ ] 13\. Identifier allocation by replicated blocks, as proposed.
-- [ ] 14\. Which tables beyond allocation blocks need standby acknowledgement before reply (depends on 6).
+- [ ] 14\. Which tables beyond allocation blocks need standby acknowledgement before reply (depends on 6b).
 - [ ] 15\. Lawful interception: in or out of scope.
 - [ ] 16\. User plane technology: eBPF/XDP, VPP or DPDK.
 - [ ] 17\. Target 3GPP release per interface, and how newer releases are added.
