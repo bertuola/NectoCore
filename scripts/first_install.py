@@ -427,15 +427,15 @@ def preflight(options, host, paths):
     validate_tls(host, options)
     units = {
         "/etc/systemd/system/opendsc.service":
-            (REPOSITORY / "config/systemd/opendsc.service").read_bytes(),
+            (REPOSITORY / "releases/dra/systemd/opendsc.service").read_bytes(),
         "/etc/systemd/system/opendsc-audit-sync.socket":
-            (REPOSITORY / "config/systemd/opendsc-audit-sync.socket").read_bytes(),
+            (REPOSITORY / "releases/dra/systemd/opendsc-audit-sync.socket").read_bytes(),
         "/etc/systemd/system/opendsc-audit-sync@.service":
-            (REPOSITORY / "config/systemd/opendsc-audit-sync@.service").read_bytes(),
+            (REPOSITORY / "releases/dra/systemd/opendsc-audit-sync@.service").read_bytes(),
         "/etc/systemd/journald@opendsc-audit.conf":
-            (REPOSITORY / "config/systemd/journald@opendsc-audit.conf").read_bytes(),
+            (REPOSITORY / "releases/dra/systemd/journald@opendsc-audit.conf").read_bytes(),
         "/etc/systemd/system/systemd-journald@opendsc-audit.service.d/10-opendsc.conf":
-            (REPOSITORY / "config/systemd/systemd-journald@opendsc-audit.service.d/10-opendsc.conf").read_bytes(),
+            (REPOSITORY / "releases/dra/systemd/systemd-journald@opendsc-audit.service.d/10-opendsc.conf").read_bytes(),
         "/etc/systemd/system/opendsc.service.d/first-install.conf":
             b"[Service]\nEnvironment=RELX_CONFIG_PATH=/etc/opendsc/sys.config\n",
     }

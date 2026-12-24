@@ -475,7 +475,7 @@ set -eu
 sudo test ! -e /etc/opendsc/sys.config
 sudo test ! -L /etc/opendsc/sys.config
 sudo install -o opendsc -g opendsc -m 0600 \
-  config/sys.config /etc/opendsc/sys.config
+  releases/dra/sys.config /etc/opendsc/sys.config
 sudoedit /etc/opendsc/sys.config
 )
 ```
@@ -561,15 +561,15 @@ As the deployment administrator, from the source checkout:
 <!-- example: manual; reason: installs reviewed systemd units and starts audit infrastructure. -->
 ```sh
 sudo install -o root -g root -m 0644 \
-  config/systemd/opendsc.service \
-  config/systemd/opendsc-audit-sync.socket \
-  config/systemd/opendsc-audit-sync@.service \
+  releases/dra/systemd/opendsc.service \
+  releases/dra/systemd/opendsc-audit-sync.socket \
+  releases/dra/systemd/opendsc-audit-sync@.service \
   /etc/systemd/system/
 sudo install -o root -g root -m 0644 \
-  config/systemd/journald@opendsc-audit.conf \
+  releases/dra/systemd/journald@opendsc-audit.conf \
   /etc/systemd/journald@opendsc-audit.conf
 sudo install -D -o root -g root -m 0644 \
-  config/systemd/systemd-journald@opendsc-audit.service.d/10-opendsc.conf \
+  releases/dra/systemd/systemd-journald@opendsc-audit.service.d/10-opendsc.conf \
   /etc/systemd/system/systemd-journald@opendsc-audit.service.d/10-opendsc.conf
 sudo systemctl daemon-reload
 sudo systemctl start systemd-journald@opendsc-audit.service
@@ -1042,8 +1042,8 @@ fast-tier validation; a successful command sequence is not release acceptance.
 
 ### Runtime configuration
 
-The checkout includes [OS/bootstrap configuration](../config/sys.config)
-and [Diameter globals, peers and routes](../config/diameter.json), read at
+The checkout includes [OS/bootstrap configuration](../releases/dra/sys.config)
+and [Diameter globals, peers and routes](../releases/dra/diameter.json), read at
 startup without file watching. Use the audited configuration API for runtime
 changes; globals additionally require disabled, quiescent peers.
 
@@ -1060,7 +1060,7 @@ reviewing the [threat model](security/threat-model.md).
 
 The default `rebar3 shell` starts the core application, not the separately
 built management application. Before starting it, configure the paths and
-Diameter globals in `config/diameter.json` for the local host. Provision
+Diameter globals in `releases/dra/diameter.json` for the local host. Provision
 the `alarm_history_path` parent directory for the OpenDSC user with mode
 `0700`, and install the independently supervised disk sampler for that same
 history path using the installer in a built Linux release. Run the installer
@@ -1125,7 +1125,7 @@ not a supported application or deployment target.
 ### Bootstrap
 
 Use application `opendsc` in the Erlang release configuration. See
-[the example](../config/sys.config). `diameter_file` is a nonempty binary or
+[the example](../releases/dra/sys.config). `diameter_file` is a nonempty binary or
 Unicode filename string. Diameter identity, listener and timer settings belong
 in the JSON document's required `global` object, not the application environment.
 NUL bytes and malformed Unicode filename lists fail bootstrap validation explicitly.
@@ -1135,7 +1135,7 @@ Diameter document at `/etc/opendsc/diameter.json` and managed configuration stat
 `/var/lib/opendsc/config`, both outside the release tree.
 
 Before startup, provision the operational Diameter document from
-[`config/diameter.json`](../config/diameter.json) at the configured `diameter_file`
+[`releases/dra/diameter.json`](../releases/dra/diameter.json) at the configured `diameter_file`
 location. The OpenDSC effective user must own that file and the private
 `config_state_dir`; use mode `0600` for the file and `0700` for the state
 directory. OpenDSC creates its managed `versions` directory and recovery copy
@@ -1351,7 +1351,7 @@ Unknown fields, duplicate JSON keys, non-whitespace trailing data, invalid
 entries and unresolved references reject the complete document. The optional
 `partners`, `roles`, `backends` and `management_users` sections are validated;
 TLS fields remain unsupported.
-See [the peer example](../config/diameter.json).
+See [the peer example](../releases/dra/diameter.json).
 
 Bootstrap settings are cold. Peer definitions and their local endpoints are
 warm; routes and the default route are hot. Hosted identities and backend
@@ -2339,7 +2339,7 @@ Before any F5 child starts, it validates the required absolute alarm-history
 path against the release roots and Linux mount topology, prepares the stable
 sampler lock, and probes the independently supervised sampler service. Startup
 fails closed if these checks fail; there is no volatile-history or
-unsupervised-sampler fallback. The sample `config/sys.config` path is
+unsupervised-sampler fallback. The sample `releases/dra/sys.config` path is
 `/var/lib/opendsc/alarm-history.bin`; provision its parent directory for the
 OpenDSC effective user with mode `0700` before startup.
 
@@ -2386,8 +2386,8 @@ evidence above used a separately installed persistent per-history unit.
 
 ### F11 systemd lifecycle
 
-Linux releases include `config/systemd/opendsc.service`, packaged with the
-release and configured for `Type=notify`, `NotifyAccess=main`, and watchdog
+The release profile includes `releases/dra/systemd/opendsc.service`, configured
+for `Type=notify`, `NotifyAccess=main`, and watchdog
 notifications. Install the release under `/opt/opendsc`, provision the
 `opendsc` account and its protected state directories, and point
 `/opt/opendsc/current` at an immutable versioned release directory. Review the
@@ -2483,7 +2483,7 @@ No application-managed log file or Elixir Logger backend is used.
 ### Linux installation
 
 The verified baseline is systemd 255. Install the root-owned deployment files
-from `config/systemd` before enabling the updated `opendsc.service`:
+from `releases/dra/systemd` before enabling the updated `opendsc.service`:
 
 - `opendsc.service`, `opendsc-audit-sync.socket` and
   `opendsc-audit-sync@.service` belong in `/etc/systemd/system`.

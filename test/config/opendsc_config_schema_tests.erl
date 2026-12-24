@@ -526,7 +526,7 @@ peer_diameter_identity_keys_round_trip_and_reject_legacy_test() ->
     ).
 
 shipped_peer_file_uses_current_schema_test() ->
-    {ok, Bytes} = file:read_file("config/diameter.json"),
+    {ok, Bytes} = file:read_file("releases/dra/diameter.json"),
     Document = json:decode(Bytes),
     ?assertMatch(
         {ok, #{schema_version := 1}, #{source_schema := 1, migrated := false}},

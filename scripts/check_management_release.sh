@@ -86,7 +86,7 @@ podman run --detach --name "$name" --network none --systemd always --cgroupns pr
     --tmpfs /run --tmpfs /tmp \
     --volume "$release:/opt/opendsc/current:ro" \
     --volume "$work:/opt/opendsc-fixture:ro" \
-    --volume "$root/config/systemd/opendsc.service:/etc/systemd/system/opendsc.service:ro" \
+    --volume "$root/releases/dra/systemd/opendsc.service:/etc/systemd/system/opendsc.service:ro" \
     "$image" >/dev/null
 container="$name"
 inside() {
