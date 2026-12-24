@@ -58,7 +58,7 @@ verify_inputs() {
 }
 
 hash_locks() {
-    sha256sum rebar.lock management/mix.lock config/tooling.lock
+    sha256sum rebar.lock apps/nf/opendsc_management/mix.lock config/tooling.lock
 }
 
 verify_inputs
@@ -75,7 +75,7 @@ cd "$work/project"
 hash_locks > "$work/locks-before"
 mix archive.install "$input/hex.ez" --force
 for environment in prod dev test; do
-    (cd "$work/project/management" &&
+    (cd "$work/project/apps/nf/opendsc_management" &&
         MIX_ENV=$environment mix deps.get --only "$environment") ||
         fail "Could not resolve Mix dependencies for $environment"
 done
@@ -87,7 +87,7 @@ escript scripts/dependencies.escript native-observation \
     > "$work/native-observation.log" 2>&1 ||
     fail "Could not observe native release and build inputs"
 mix_inventory='lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, package, version, inner, _managers, _dependencies, "hexpm", checksum}} -> %{"name" => Atom.to_string(name), "package" => Atom.to_string(package), "version" => version, "inner_checksum" => inner, "checksum" => checksum} end); IO.puts(JSON.encode!(%{"packages" => packages}))'
-(cd "$work/project/management" &&
+(cd "$work/project/apps/nf/opendsc_management" &&
     MIX_ENV=prod mix run --no-compile --no-start --no-deps-check -e "$mix_inventory") \
     > "$work/mix-inventory.json" || fail "Could not read the management Mix lock"
 cd "$work/project"

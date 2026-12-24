@@ -821,7 +821,7 @@ complete_inventory_graph() ->
     #{
         profile => test,
         components => Components,
-        management_core => #{name => opendsc, path => "../apps/nf/opendsc", manager => rebar3},
+        management_core => #{name => opendsc, path => "../opendsc", manager => rebar3},
         management_application => #{name => opendsc_management, version => "0.1.0"},
         management_elixir_runtime => #{
             version => "1.20.5",

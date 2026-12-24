@@ -9,7 +9,8 @@ defmodule OpenDSCBackupCLI.MixProject do
       escript: [
         main_module: OpenDSCBackupCLI,
         name: "opendsc-backup",
-        path: System.get_env("OPENDSC_BACKUP_ESCRIPT_PATH") || "../_build/cli/opendsc-backup",
+        path:
+          System.get_env("OPENDSC_BACKUP_ESCRIPT_PATH") || "../../../_build/cli/opendsc-backup",
         app: nil
       ],
       deps: [],

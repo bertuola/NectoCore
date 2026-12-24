@@ -521,7 +521,7 @@ character lists. Use a valid external bind IP and corresponding certificate
 SAN if remote HTTPS access is required; also review the firewall and exposure.
 There is no second plaintext listener on port 8443 after selecting HTTPS.
 
-**Relx versus Mix:** `management/config/runtime.exs` parses
+**Relx versus Mix:** `apps/nf/opendsc_management/config/runtime.exs` parses
 `OPENDSC_MANAGEMENT_*` variables during Mix startup. The currently staged Relx
 release does not run that provider. Setting those variables in a systemd unit
 alone does **not** enable or configure this release. Use the explicit
@@ -2138,7 +2138,7 @@ artifacts and restrict it to the service account.
 
 The native audited command path is required for subsequent apply, update and
 rollback. Use the installed management operation matrix in the
-[canonical OpenAPI](../management/openapi.json) for credential changes;
+[canonical OpenAPI](../apps/nf/opendsc_management/openapi.json) for credential changes;
 a direct manager call is not a substitute. `opendsc_config:provision_administrator/2` and actorless
 manager calls remain blocked with `audit_unavailable`; an actor map or direct
 manager call is not authorization. The management listener is a separate TLS
@@ -2175,7 +2175,7 @@ documents and credential changes still go only through F10.
 | `page_size`, `page_max_size` | 50, 100 | 1 <= size <= maximum <= 100; `OPENDSC_MANAGEMENT_PAGE_SIZE`, `OPENDSC_MANAGEMENT_PAGE_MAX_SIZE` |
 | `core_timeout_ms` | 5000 | 100-300000; `OPENDSC_MANAGEMENT_CORE_TIMEOUT_MS` |
 
-`management/config/runtime.exs` parses only supplied environment overrides,
+`apps/nf/opendsc_management/config/runtime.exs` parses only supplied environment overrides,
 leaving absent values to release configuration and the documented defaults.
 Invalid numeric/boolean syntax fails without reflecting the supplied value.
 The release must include that runtime configuration provider before these
@@ -2203,7 +2203,7 @@ With mandatory tokens, startup checks F10's credential-free `management_status/0
 (current version and provisioned state), activates only the fixed native
 audit service, and verifies a synchronized readable journal. Missing authority,
 unprovisioned access, audit failure, timeout, invalid TLS and bind failure
-prevent listener startup. The [canonical OpenAPI](../management/openapi.json)
+prevent listener startup. The [canonical OpenAPI](../apps/nf/opendsc_management/openapi.json)
 defines public routes and method envelopes. A declared route does not establish
 provider readiness or whole-feature acceptance; unavailable capabilities must
 remain explicit failures.
@@ -2598,5 +2598,5 @@ settings. See [ADR-0016](adr/0016-f15-management.md) and
 - [Troubleshooting](operations/troubleshooting.md), [monitoring](operations/monitoring.md),
   [log events](operations/log-events.md) and [alarm catalogue](operations/alarms.md)
 - [Architecture](architecture.md), [backends](backends.md) and [threat model](security/threat-model.md)
-- [Canonical OpenAPI](../management/openapi.json) and
+- [Canonical OpenAPI](../apps/nf/opendsc_management/openapi.json) and
   [published API copy](api/management.openapi.json)

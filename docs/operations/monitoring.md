@@ -81,7 +81,7 @@ the Session-Id hash is not anonymization.
 
 Focused metrics, capture lifecycle, management authorization/provider and
 tracing tests are maintained under `test/observability` and
-`management/test`. The capture Common Test suite includes required native
+`apps/nf/opendsc_management/test`. The capture Common Test suite includes required native
 TCP/SCTP decoding; it fails explicitly when `tshark` is unavailable. F17 must
 not be marked accepted until native decoding and the ordered repository
 acceptance sequence pass.

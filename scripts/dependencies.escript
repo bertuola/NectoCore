@@ -42,7 +42,7 @@ execute(source_snapshot, Options) ->
         <<"independent_provenance">> => false
     })]);
 execute(management_pins, _Options) ->
-    Paths = ["config/tooling.lock", "management/mix.lock", "management/mix.exs"],
+    Paths = ["config/tooling.lock", "apps/nf/opendsc_management/mix.lock", "apps/nf/opendsc_management/mix.exs"],
     Before = [{Path, read(Path)} || Path <- Paths],
     Inventory = management_lock_inventory(tooling_lock()),
     ensure(
@@ -53,8 +53,8 @@ execute(management_pins, _Options) ->
     io:format("~ts~n", [json:encode(#{
         <<"packages">> => maps:get(<<"packages">>, Inventory),
         <<"tooling_lock_sha256">> => hash(proplists:get_value("config/tooling.lock", Before)),
-        <<"mix_lock_sha256">> => hash(proplists:get_value("management/mix.lock", Before)),
-        <<"mix_exs_sha256">> => hash(proplists:get_value("management/mix.exs", Before))
+        <<"mix_lock_sha256">> => hash(proplists:get_value("apps/nf/opendsc_management/mix.lock", Before)),
+        <<"mix_exs_sha256">> => hash(proplists:get_value("apps/nf/opendsc_management/mix.exs", Before))
     })]);
 execute(native_observation, Options) ->
     Release = required(release_dir, Options),
@@ -3339,7 +3339,7 @@ management_components(Management, #{<<"packages">> := Rows}) ->
                 groups => [management_scope_group(maps:get(scope, Package))],
                 shipped => false,
                 dependencies => lists:usort(Dependencies),
-                evidence => <<"management/mix.lock; config/tooling.lock">>
+                evidence => <<"apps/nf/opendsc_management/mix.lock; config/tooling.lock">>
             }
         end
      || Package <- maps:get(packages, Management)
@@ -3562,8 +3562,8 @@ cyclonedx_specification_lock(_) ->
 
 management_lock(
     #{
-        lockfile := "management/mix.lock",
-        core_dependency := #{name := opendsc, path := "../apps/nf/opendsc", manager := rebar3},
+        lockfile := "apps/nf/opendsc_management/mix.lock",
+        core_dependency := #{name := opendsc, path := "../opendsc", manager := rebar3},
         application := #{name := opendsc_management, version := "0.1.0"},
         elixir_runtime := #{
             version := "1.20.5",
@@ -3620,7 +3620,7 @@ management_lock_inventory(Lock) ->
             <<"core_dependency">> :=
                 #{
                     <<"name">> := <<"opendsc">>,
-                    <<"path">> := <<"../apps/nf/opendsc">>,
+                    <<"path">> := <<"../opendsc">>,
                     <<"manager">> := <<"rebar3">>
                 }
         } ->
@@ -3694,7 +3694,7 @@ management_mix_inventory() ->
     Expression =
         "config = Mix.Project.config(); lock = Mix.Dep.Lock.read(); packages = Enum.map(lock, fn {name, {:hex, package, version, _inner, _managers, dependencies, \"hexpm\", checksum}} -> %{\"name\" => Atom.to_string(name), \"package\" => Atom.to_string(package), \"version\" => version, \"checksum\" => checksum, \"dependencies\" => Enum.map(Enum.filter(dependencies, fn {dependency, _, options} -> not Keyword.get(options, :optional, false) or Map.has_key?(lock, dependency) end), fn {dependency, _, _} -> Atom.to_string(dependency) end)} end); core = case Enum.filter(config[:deps], fn dependency -> elem(dependency, 0) == :opendsc end) do [{:opendsc, options}] -> %{\"name\" => \"opendsc\", \"path\" => Keyword.get(options, :path), \"manager\" => Atom.to_string(Keyword.fetch!(options, :manager))}; _ -> %{} end; application = %{\"name\" => Atom.to_string(config[:app]), \"version\" => config[:version]}; IO.puts(JSON.encode!(%{\"packages\" => packages, \"core_dependency\" => core, \"application\" => application, \"elixir_version\" => System.version(), \"otp_release\" => System.otp_release()}))",
     Root = repository_root(),
-    ManagementDir = filename:join(Root, "management"),
+    ManagementDir = filename:join([Root, "apps", "nf", "opendsc_management"]),
     Port = start_tool(executable("mix"), [
         binary,
         exit_status,
@@ -3739,7 +3739,7 @@ find_repository_root([Directory | Rest]) ->
     end.
 
 find_repository_root_from(Directory) ->
-    case filelib:is_regular(filename:join([Directory, "management", "mix.exs"])) of
+    case filelib:is_regular(filename:join([Directory, "apps", "nf", "opendsc_management", "mix.exs"])) of
         true ->
             {ok, Directory};
         false ->
@@ -7703,7 +7703,7 @@ validate_complete_inventory(Graph, Profile) ->
     Names = [maps:get(name, C) || C <- Components],
     ensure(
         maps:get(management_core, Graph, undefined) =:=
-            #{name => opendsc, path => "../apps/nf/opendsc", manager => rebar3},
+            #{name => opendsc, path => "../opendsc", manager => rebar3},
         "Complete release inventory is missing the management path-core identity",
         []
     ),

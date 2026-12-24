@@ -172,7 +172,7 @@ jobs:
         run: rebar3 as test compile
 
       - name: Resolve locked management dependencies for the release
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix deps.get --check-locked
 
       - name: Build Linux release for complete inventory
@@ -254,40 +254,40 @@ jobs:
           path: |
             ~/.hex/packages
             ~/.mix/archives
-            management/deps
-            management/_build
-          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-mix-${{ hashFiles('.tool-versions', 'management/mix.exs', 'management/mix.lock', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-management-quality-v1
+            apps/nf/opendsc_management/deps
+            apps/nf/opendsc_management/_build
+          key: ${{ runner.os }}-otp-${{ steps.beam.outputs.otp-version }}-elixir-${{ steps.beam.outputs.elixir-version }}-mix-${{ hashFiles('.tool-versions', 'apps/nf/opendsc_management/mix.exs', 'apps/nf/opendsc_management/mix.lock', 'rebar.lock', 'config/tooling.lock', 'rebar.config', 'rebar.config.script') }}-management-quality-v1
 
       - name: Resolve locked Mix dependencies
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix deps.get --check-locked
 
       - name: Check Mix formatting
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix format --check-formatted
 
       - name: Compile management with warnings as errors
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix compile --warnings-as-errors
 
       - name: Run management tests with the configured coverage floor
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix test --cover --warnings-as-errors
 
       - name: Check management types with Dialyzer
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix dialyzer --force-check
 
       - name: Build warning-fatal management documentation
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix docs --warnings-as-errors
 
       - name: Audit locked Mix dependency advisories
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix deps.audit
 
       - name: Audit Hex package advisories
-        working-directory: management
+        working-directory: apps/nf/opendsc_management
         run: mix hex.audit
 
   pages-artifact:

@@ -88,8 +88,8 @@ gates and final pinned Build fast tier remain open.
 Pinned OTP 29.1.2/rebar3 3.28.0 verified:
 
 - `rebar3 eunit --module=opendsc_config_snapshot_tests`: **21 tests, 0 failures**.
-- `cd management && mix test test/native_configuration_resources_test.exs --only named_configuration`: **2 passed**.
-- `cd management && mix format --check-formatted test/native_configuration_resources_test.exs`: pass.
+- `cd apps/nf/opendsc_management && mix test test/native_configuration_resources_test.exs --only named_configuration`: **2 passed**.
+- `cd apps/nf/opendsc_management && mix format --check-formatted test/native_configuration_resources_test.exs`: pass.
 
 The native export, REST version view and `config view VERSION` CLI path present
 unambiguous aliases and scoped command names. Tests retain unknown numeric IDs,
@@ -727,10 +727,10 @@ configurations must stage `enforce` with the new core's startup configuration.
 | `rebar3 ct --suite=test/routing/opendsc_routing_SUITE --case=screening_symmetric_topology,screening_symmetric_guards,screening_symmetric_retry` | 3/3 pass: AIR/ULR and reverse CLR relay on inbound-connected targets; forbidden realm, malformed input, missing authority, unsupported capability and loop no-forward checks; allowed retry and denied retry after authority/generation change |
 | Product CT routing suite within the full run | 58/58 pass, including those three new cases over both TCP and SCTP |
 | `rebar3 ct --spec=<session-files>/f12-screening-regressions.spec` | 14/14 pass after shared restrictive fixtures explicitly select `enforce`; includes ingress/egress denial and warm revocation before retry. The spec uses compiled `_build/test/lib/opendsc/test/diameter` suites. |
-| `cd management && mix test test/core_services_integration_test.exs test/openapi_test.exs --warnings-as-errors` | 52/52 pass; explicit mode persisted/read through native, REST and HTTPS CLI; synchronized OpenAPI copies validate |
-| `cd management && mix format --check-formatted && mix compile --warnings-as-errors` | pass |
-| `cd management && mix test --warnings-as-errors` | initial parallel run 423/424; `ProblemTest` captured multiple concurrent log records and failed JSON decoding. Isolated `mix test test/problem_test.exs --warnings-as-errors` passes all 9 cases. |
-| `cd management && mix test --warnings-as-errors --max-cases 1` | 424/424 pass: 26 properties and 398 tests. This serial diagnostic does not erase the parallel-run failure. |
+| `cd apps/nf/opendsc_management && mix test test/core_services_integration_test.exs test/openapi_test.exs --warnings-as-errors` | 52/52 pass; explicit mode persisted/read through native, REST and HTTPS CLI; synchronized OpenAPI copies validate |
+| `cd apps/nf/opendsc_management && mix format --check-formatted && mix compile --warnings-as-errors` | pass |
+| `cd apps/nf/opendsc_management && mix test --warnings-as-errors` | initial parallel run 423/424; `ProblemTest` captured multiple concurrent log records and failed JSON decoding. Isolated `mix test test/problem_test.exs --warnings-as-errors` passes all 9 cases. |
+| `cd apps/nf/opendsc_management && mix test --warnings-as-errors --max-cases 1` | 424/424 pass: 26 properties and 398 tests. This serial diagnostic does not erase the parallel-run failure. |
 | `rebar3 ct --suite=test/governance/opendsc_docs_SUITE` | 5/9 pass; the same four pre-existing API/table/reader/doctest failures remain. Feature reader metadata and the new compiler's doctest inventory are updated; no full documentation pass is claimed. |
 
 The case-spec selectors are Cx `denied_request_not_forwarded` and

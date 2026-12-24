@@ -7,7 +7,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 repository_root=$1
-cli_root="$repository_root/cli"
+cli_root="$repository_root/apps/nf/opendsc_backup_cli"
 build_root=${REBAR_BASE_DIR:-"$repository_root/_build"}
 if [[ "$build_root" != /* ]]; then
     build_root="$repository_root/$build_root"

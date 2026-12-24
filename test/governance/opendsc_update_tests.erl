@@ -830,7 +830,7 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
         Project = filename:join(Base, "fixture-project"),
         Elixir = filename:join(Base, "elixir"),
         Otp = filename:join(Base, "otp"),
-        ok = filelib:ensure_dir(filename:join([Project, "management", "placeholder"])),
+        ok = filelib:ensure_dir(filename:join([Project, "apps", "nf", "opendsc_management", "placeholder"])),
         ok = filelib:ensure_dir(filename:join([Project, "config", "tooling.lock"])),
         ok = filelib:ensure_dir(filename:join([Elixir, "bin", "placeholder"])),
         ok = filelib:ensure_dir(filename:join([Otp, "bin", "placeholder"])),
@@ -838,7 +838,7 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
         try
             ok = file:write_file(filename:join(Project, "rebar.lock"), <<"rebar lock\n">>),
             ok = file:write_file(
-                filename:join([Project, "management", "mix.lock"]), <<"mix lock\n">>
+                filename:join([Project, "apps", "nf", "opendsc_management", "mix.lock"]), <<"mix lock\n">>
             ),
             ok = file:write_file(
                 filename:join([Project, "config", "tooling.lock"]), <<"tooling lock\n">>
@@ -922,7 +922,7 @@ native_project_build_isolates_caches_and_preserves_locks_test_() ->
                 "  printf package > \"$REBAR_CACHE_DIR/hex/hexpm/packages/fixture_pkg-1.0.0.tar\"\n"
                 "fi\n"
                 "if [ \"$MUTATE_LOCK\" = yes ]; then printf changed >> rebar.lock; fi\n"
-                "if [ \"$MUTATE_LOCK\" = mix ]; then printf changed >> management/mix.lock; fi\n"
+                "if [ \"$MUTATE_LOCK\" = mix ]; then printf changed >> apps/nf/opendsc_management/mix.lock; fi\n"
                 "if [ \"$MUTATE_LOCK\" = tooling ]; then printf changed >> config/tooling.lock; fi\n"
                 "if [ \"$MUTATE_LOCK\" = fail ]; then exit 7; fi\n"
                 "if [ \"$MUTATE_LOCK\" = input ]; then printf changed >> \"$0\"; fi\n"
@@ -2175,11 +2175,11 @@ management_inventory_rejects_mismatch_and_input_race_test_() ->
         ),
         ScriptDir = filename:join(Base, "scripts"),
         ConfigDir = filename:join(Base, "config"),
-        ManagementDir = filename:join(Base, "management"),
+        ManagementDir = filename:join([Base, "apps", "nf", "opendsc_management"]),
         BinDir = filename:join(Base, "bin"),
         ok = filelib:ensure_dir(filename:join(ScriptDir, "placeholder")),
         ok = file:make_dir(ConfigDir),
-        ok = file:make_dir(ManagementDir),
+        ok = filelib:ensure_dir(filename:join(ManagementDir, "placeholder")),
         ok = file:make_dir(BinDir),
         Script = filename:join(ScriptDir, "dependencies.escript"),
         ToolingPath = filename:join(ConfigDir, "tooling.lock"),
@@ -2213,12 +2213,12 @@ management_inventory_rejects_mismatch_and_input_race_test_() ->
                 <<"otp_release">> => <<"29">>,
                 <<"core_dependency">> => #{
                     <<"name">> => <<"opendsc">>,
-                    <<"path">> => <<"../apps/nf/opendsc">>,
+                    <<"path">> => <<"../opendsc">>,
                     <<"manager">> => <<"rebar3">>
                 }
             },
             ok = file:write_file(FixturePath, json:encode(Fixture)),
-            ok = file:write_file(Mix, <<"#!/bin/sh\ncat ../inventory.json\n">>),
+            ok = file:write_file(Mix, <<"#!/bin/sh\ncat ../../../inventory.json\n">>),
             ok = file:change_mode(Mix, 8#755),
             Run = fun() ->
                 Port = open_port({spawn_executable, os:find_executable("escript")}, [
@@ -2242,7 +2242,7 @@ management_inventory_rejects_mismatch_and_input_race_test_() ->
             ?assertEqual(nomatch, binary:match(MismatchOutput, <<"\"packages\"">>)),
             ok = file:write_file(FixturePath, json:encode(Fixture)),
             ok = file:write_file(
-                Mix, <<"#!/bin/sh\nprintf changed >> mix.lock\ncat ../inventory.json\n">>
+                Mix, <<"#!/bin/sh\nprintf changed >> mix.lock\ncat ../../../inventory.json\n">>
             ),
             {Race, RaceOutput} = Run(),
             ?assertNotEqual(0, Race),
@@ -2264,6 +2264,8 @@ management_inventory_rejects_mismatch_and_input_race_test_() ->
             ok = file:delete(Script),
             ok = file:del_dir(BinDir),
             ok = file:del_dir(ManagementDir),
+            ok = file:del_dir(filename:join([Base, "apps", "nf"])),
+            ok = file:del_dir(filename:join(Base, "apps")),
             ok = file:del_dir(ConfigDir),
             ok = file:del_dir(ScriptDir),
             ok = file:del_dir(Base)
@@ -3304,7 +3306,7 @@ update_workflow_prepares_release_inventory_inputs_test() ->
     {Run, _} = binary:match(Workflow, <<"escript scripts/check_updates.escript run">>),
     ?assert(Validator < Run),
     ?assert(Mix < Run),
-    ?assertNotEqual(nomatch, binary:match(Workflow, <<"working-directory: management">>)).
+    ?assertNotEqual(nomatch, binary:match(Workflow, <<"working-directory: apps/nf/opendsc_management">>)).
 
 update_workflow_fails_closed_until_publication_is_isolated_test() ->
     {ok, Workflow} = file:read_file(".github/workflows/updates.yml"),
