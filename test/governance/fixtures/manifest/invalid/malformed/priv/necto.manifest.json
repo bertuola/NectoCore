@@ -1,0 +1,12 @@
+{
+  "name": "malformed",
+  "kind": "unknown",
+  "version": "1.0.0",
+  "redundancy": {"modes": ["A"], "default": "B"},
+  "providers": {},
+  "events": [],
+  "alarms": [],
+  "metrics": [],
+  "tables": [],
+  "management": []
+}

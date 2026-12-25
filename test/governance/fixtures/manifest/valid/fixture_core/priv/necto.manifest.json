@@ -1,0 +1,18 @@
+{
+  "name": "fixture_core",
+  "kind": "core",
+  "version": "1.0.0",
+  "redundancy": {"modes": ["A"], "default": "A"},
+  "providers": {
+    "config_provider": "fixture_config",
+    "catalogue_compat": "fixture_catalogue",
+    "event_providers": [],
+    "alarm_providers": [],
+    "backup_items": []
+  },
+  "events": [],
+  "alarms": [],
+  "metrics": [],
+  "tables": [],
+  "management": []
+}

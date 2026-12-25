@@ -74,6 +74,9 @@ esac
 step "OTP version"
 escript scripts/check_otp.escript
 
+step "Manifest validation"
+escript scripts/check_manifest.escript
+
 if [ -f scripts/prepare_validator.sh ]; then
   step "Locked validator"
   bash scripts/prepare_validator.sh

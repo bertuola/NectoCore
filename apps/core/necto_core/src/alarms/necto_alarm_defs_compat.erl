@@ -75,7 +75,9 @@ valid_details(_) ->
     false.
 
 alarms() ->
-    Compat = application:get_env(necto_core, catalogue_compat, opendsc_catalogue_compat),
+    Compat = necto_manifest_provider:provider(
+        necto_core, <<"catalogue_compat">>, catalogue_compat, opendsc_catalogue_compat
+    ),
     maps:get(alarms, Compat:snapshot()).
 
 find_alarm(Type) ->

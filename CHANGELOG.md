@@ -10,6 +10,10 @@ acceptance and the existing release gates remain open.
 
 ### Added
 
+- C1a application manifests and build validation: static provider, redundancy,
+  observable-contract and store-ownership metadata for every application,
+  manifest-based layer classification, and compatibility fallbacks for legacy
+  application-environment provider keys.
 - P2 extracts reusable `plat_log` mechanisms while preserving OpenDSC logging
   and privacy behavior; full acceptance remains open. Upgrade class: rolling restart.
 - P1 splits event and alarm definitions between platform and Diameter providers,

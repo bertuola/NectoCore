@@ -46,4 +46,9 @@ environment and defaults to `opendsc_config`.
 -doc "Return the configured provider module, defaulting to opendsc_config.".
 -spec configured_provider() -> module().
 configured_provider() ->
-    application:get_env(necto_core, config_provider, opendsc_config).
+    necto_manifest_provider:provider(
+        necto_core,
+        <<"config_provider">>,
+        config_provider,
+        opendsc_config
+    ).
