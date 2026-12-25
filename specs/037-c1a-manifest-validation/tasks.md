@@ -18,9 +18,9 @@
 
 **Purpose**: Establish the feature contract and test fixture structure
 
-- [ ] T001 Create the C1a fixture directories for valid and invalid application manifests under `test/governance/fixtures/manifest/`
-- [ ] T002 [P] Copy the platform-owned manifest contract into `apps/core/necto_core/priv/necto.manifest.schema.json` from `specs/037-c1a-manifest-validation/contracts/necto.manifest.schema.json`
-- [ ] T003 [P] Add the manifest validation entry point to `scripts/check.sh` so quick and full modes execute it after the OTP version check
+- [X] T001 Create the C1a fixture directories for valid and invalid application manifests under `test/governance/fixtures/manifest/`
+- [X] T002 [P] Copy the platform-owned manifest contract into `apps/core/necto_core/priv/necto.manifest.schema.json` from `specs/037-c1a-manifest-validation/contracts/necto.manifest.schema.json`
+- [X] T003 [P] Add the manifest validation entry point to `scripts/check.sh` so quick and full modes execute it after the OTP version check
 
 ---
 
@@ -30,13 +30,13 @@
 
 **CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T004 Implement application enumeration and manifest loading in `scripts/check_manifest.escript`
-- [ ] T005 Implement OTP-native structural validation in `scripts/check_manifest.escript`, including required fields, redundancy modes and default, provider fields, store ownership classes, and NF-only `function`
-- [ ] T006 Implement provider module resolution and application-environment fallback warning in `apps/core/necto_core/src/necto_manifest_provider.erl`
-- [ ] T007 Implement test provider replacement in `apps/core/necto_core/test/support/necto_test_manifest_provider.erl` for core tests
-- [ ] T008 Replace path-based application classification in `scripts/check_layers.escript` with manifest `kind` and NF `function` values while preserving core/stack/NF call rules
-- [ ] T009 Add source-store discovery that excludes `test/`, `_build/`, `deps/`, and `tmp/` paths in `scripts/check_manifest.escript`
-- [ ] T010 Add catalogue and source declaration indexing for events, alarms, metrics, ETS tables, DETS stores, and management resources in `scripts/check_manifest.escript`
+- [X] T004 Implement application enumeration and manifest loading in `scripts/check_manifest.escript`
+- [X] T005 Implement OTP-native structural validation in `scripts/check_manifest.escript`, including required fields, redundancy modes and default, provider fields, store ownership classes, and NF-only `function`
+- [X] T006 Implement provider module resolution and application-environment fallback warning in `apps/core/necto_core/src/necto_manifest_provider.erl`
+- [X] T007 Implement test provider replacement in `apps/core/necto_core/test/support/necto_test_manifest_provider.erl` for core tests
+- [X] T008 Replace path-based application classification in `scripts/check_layers.escript` with manifest `kind` and NF `function` values while preserving core/stack/NF call rules
+- [X] T009 Add source-store discovery that excludes `test/`, `_build/`, `deps/`, and `tmp/` paths in `scripts/check_manifest.escript`
+- [X] T010 Add catalogue and source declaration indexing for events, alarms, metrics, ETS tables, DETS stores, and management resources in `scripts/check_manifest.escript`
 
 **Checkpoint**: Foundation ready; manifest loading, provider resolution, layer classification, and declaration indexing can support all stories
 
@@ -52,21 +52,21 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T011 [P] [US1] Add valid-manifest and missing-manifest fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T012 [P] [US1] Add malformed-field fixture tests for `kind`, `redundancy.default`, and NF-only `function` in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T011 [P] [US1] Add valid-manifest and missing-manifest fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T012 [P] [US1] Add malformed-field fixture tests for `kind`, `redundancy.default`, and NF-only `function` in `test/governance/opendsc_manifest_validation_tests.erl`
 - [ ] T013 [P] [US1] Add build integration assertions that quick mode includes manifest failures in `test/governance/opendsc_governance_tests.erl`
 
 ### Implementation for User Story 1
 
-- [ ] T014 [P] [US1] Create `apps/core/necto_core/priv/necto.manifest.json` with core kind, redundancy, providers, declarations, and no NF `function`
-- [ ] T015 [P] [US1] Create `apps/core/necto_log/priv/necto.manifest.json` with core kind, redundancy, providers, declarations, and no NF `function`
-- [ ] T016 [P] [US1] Create `apps/stacks/necto_diameter/priv/necto.manifest.json` with stack kind, redundancy, providers, and declarations
-- [ ] T017 [P] [US1] Create `apps/nf/opendsc/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy mode A default, and providers
-- [ ] T018 [P] [US1] Create `apps/nf/opendsc_diameter/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy mode A default, and providers
-- [ ] T019 [P] [US1] Create `apps/nf/opendsc_management/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy, providers, metrics, and management declarations
-- [ ] T020 [P] [US1] Create `apps/nf/opendsc_backup_cli/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy, providers, and management declarations
-- [ ] T021 [US1] Add application-name and affected-field diagnostics for missing, malformed, and inconsistent manifests in `scripts/check_manifest.escript`
-- [ ] T022 [US1] Verify the quick build and `scripts/check.sh quick` report every application manifest under `apps/`
+- [X] T014 [P] [US1] Create `apps/core/necto_core/priv/necto.manifest.json` with core kind, redundancy, providers, declarations, and no NF `function`
+- [X] T015 [P] [US1] Create `apps/core/necto_log/priv/necto.manifest.json` with core kind, redundancy, providers, declarations, and no NF `function`
+- [X] T016 [P] [US1] Create `apps/stacks/necto_diameter/priv/necto.manifest.json` with stack kind, redundancy, providers, and declarations
+- [X] T017 [P] [US1] Create `apps/nf/opendsc/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy mode A default, and providers
+- [X] T018 [P] [US1] Create `apps/nf/opendsc_diameter/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy mode A default, and providers
+- [X] T019 [P] [US1] Create `apps/nf/opendsc_management/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy, providers, metrics, and management declarations
+- [X] T020 [P] [US1] Create `apps/nf/opendsc_backup_cli/priv/necto.manifest.json` with NF kind, function group `dra`, redundancy, providers, and management declarations
+- [X] T021 [US1] Add application-name and affected-field diagnostics for missing, malformed, and inconsistent manifests in `scripts/check_manifest.escript`
+- [X] T022 [US1] Verify the quick build and `scripts/check.sh quick` report every application manifest under `apps/`
 
 **Checkpoint**: User Story 1 is complete; valid manifests pass and missing or malformed manifests fail every build
 
@@ -94,9 +94,9 @@
 - [ ] T029 [P] [US2] Populate metric declarations in `apps/core/necto_core/priv/necto.manifest.json`, `apps/nf/opendsc/priv/necto.manifest.json`, and `apps/nf/opendsc_management/priv/necto.manifest.json`
 - [ ] T030 [P] [US2] Populate owned ETS and DETS stores with `replicated`, `rebuildable`, or `local` classes in the owning application manifests
 - [ ] T031 [P] [US2] Populate HTTP method and leading-slash path-prefix declarations in `apps/nf/opendsc_management/priv/necto.manifest.json` without changing existing route registration
-- [ ] T032 [US2] Implement event/alarm bidirectional catalogue checks in `scripts/check_manifest.escript`
-- [ ] T033 [US2] Implement metric, named-store, ownership-class, and management-resource checks in `scripts/check_manifest.escript`
-- [ ] T034 [US2] Add deterministic application-name and declaration-name diagnostics for every inconsistent declaration in `scripts/check_manifest.escript`
+- [X] T032 [US2] Implement event/alarm bidirectional catalogue checks in `scripts/check_manifest.escript`
+- [X] T033 [US2] Implement metric, named-store, ownership-class, and management-resource checks in `scripts/check_manifest.escript`
+- [X] T034 [US2] Add deterministic application-name and declaration-name diagnostics for every inconsistent declaration in `scripts/check_manifest.escript`
 
 **Checkpoint**: User Story 2 is complete; undeclared or conflicting observable and storage contracts fail validation
 
@@ -119,10 +119,10 @@
 
 ### Implementation for User Story 3
 
-- [ ] T039 [US3] Resolve manifest providers before legacy `application:get_env/3` keys in `apps/core/necto_core/src/necto_config_provider.erl`
-- [ ] T040 [US3] Add fallback warning emission while preserving existing provider behavior in `apps/core/necto_core/src/necto_manifest_provider.erl`
-- [ ] T041 [US3] Wire the test provider replacement seam into core test startup in `apps/core/necto_core/test/support/`
-- [ ] T042 [US3] Preserve existing provider registrations and runtime outcomes for configuration, catalogue compatibility, events, alarms, and backup items
+- [X] T039 [US3] Resolve manifest providers before legacy `application:get_env/3` keys in `apps/core/necto_core/src/necto_config_provider.erl`
+- [X] T040 [US3] Add fallback warning emission while preserving existing provider behavior in `apps/core/necto_core/src/necto_manifest_provider.erl`
+- [X] T041 [US3] Wire the test provider replacement seam into core test startup in `apps/core/necto_core/test/support/`
+- [X] T042 [US3] Preserve existing provider registrations and runtime outcomes for configuration, catalogue compatibility, events, alarms, and backup items
 - [ ] T043 [US3] Run existing startup, catalogue, backup, configuration, route, EUnit, Common Test, and Elixir test outcomes without changing their behavior
 
 **Checkpoint**: User Story 3 is complete; existing runtime behavior remains unchanged and core tests run with DRA modules absent
@@ -133,10 +133,10 @@
 
 **Purpose**: Final documentation, traceability, and repository validation
 
-- [ ] T044 [P] Document the manifest provider and test replacement configuration in `apps/core/necto_core/src/necto_config_provider.erl` module documentation
-- [ ] T045 [P] Update `docs/adr/0023-platform-boundary.md` or add a focused ADR for the manifest as the platform metadata contract
-- [ ] T046 [P] Update the C1a feature-status row in `README.md` and add the required `CHANGELOG.md` entry
-- [ ] T047 Run `scripts/check.sh quick` and fix manifest or layer-validation failures
+- [X] T044 [P] Document the manifest provider and test replacement configuration in `apps/core/necto_core/src/necto_config_provider.erl` module documentation
+- [X] T045 [P] Update `docs/adr/0023-platform-boundary.md` or add a focused ADR for the manifest as the platform metadata contract
+- [X] T046 [P] Update the C1a feature-status row in `README.md` and add the required `CHANGELOG.md` entry
+- [X] T047 Run `scripts/check.sh quick` and fix manifest or layer-validation failures
 - [ ] T048 Run `scripts/check.sh` and confirm existing EUnit, Common Test, and focused manifest-validation outcomes
 - [ ] T049 Run `scripts/check.sh full` and confirm Elixir management tests, build validation, and no DRA module dependency in core test support
 - [ ] T050 Execute `specs/037-c1a-manifest-validation/quickstart.md` validation scenarios, including missing, malformed, undeclared, conflicting, and compatibility cases

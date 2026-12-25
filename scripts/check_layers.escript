@@ -30,11 +30,20 @@ applications() ->
                           filename:split(Path))]).
 
 layer(Path) ->
-    case filename:split(Path) of
-        ["apps", "core" | _] -> core;
-        ["apps", "stacks" | _] -> stacks;
-        ["apps", "nf" | _] -> nf;
-        _ -> error({unclassified_application, Path})
+    Parts = filename:split(Path),
+    Priv = filename:join(lists:sublist(Parts, length(Parts) - 2) ++ ["priv", "necto.manifest.json"]),
+    case file:read_file(Priv) of
+        {ok, Bytes} ->
+            try json:decode(Bytes) of
+                #{<<"kind">> := <<"core">>} -> core;
+                #{<<"kind">> := <<"stack">>} -> stacks;
+                #{<<"kind">> := <<"nf">>} -> nf;
+                _ -> error({invalid_manifest_kind, Priv})
+            catch
+                _:_ -> error({malformed_manifest, Priv})
+            end;
+        {error, Reason} ->
+            error({missing_manifest, Priv, Reason})
     end.
 
 check(Apps) ->
@@ -98,7 +107,22 @@ application_modules(Apps) ->
         #{}, Ordered).
 
 nf_group(App) ->
-    maps:get(App, #{opendsc => dra, opendsc_diameter => dra}, {application, App}).
+    AppPath = filename:join(["apps", "*", atom_to_list(App), "priv", "necto.manifest.json"]),
+    case filelib:wildcard(AppPath) of
+        [Manifest | _] ->
+            case file:read_file(Manifest) of
+                {ok, Bytes} ->
+                    try json:decode(Bytes) of
+                        #{<<"kind">> := <<"nf">>, <<"function">> := Function} ->
+                            binary_to_atom(Function, utf8);
+                        _ -> {application, App}
+                    catch
+                        _:_ -> {application, App}
+                    end;
+                _ -> {application, App}
+            end;
+        _ -> {application, App}
+    end.
 
 allowed(Apps, From, To) ->
     case {maps:find(From, Apps), maps:find(To, Apps)} of

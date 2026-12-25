@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nectocore.invalid/schemas/necto.manifest.schema.json",
+  "title": "NectoCore Application Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "kind", "version", "redundancy", "providers", "events", "alarms", "metrics", "tables", "management"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "kind": { "enum": ["core", "stack", "nf"] },
+    "version": { "type": "string", "minLength": 1 },
+    "function": { "type": "string", "minLength": 1 },
+    "redundancy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modes", "default"],
+      "properties": {
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["A", "B", "C"] }
+        },
+        "default": { "enum": ["A", "B", "C"] }
+      }
+    },
+    "providers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["config_provider", "catalogue_compat", "event_providers", "alarm_providers", "backup_items"],
+      "properties": {
+        "config_provider": { "type": "string", "minLength": 1 },
+        "catalogue_compat": { "type": "string", "minLength": 1 },
+        "event_providers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "alarm_providers": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "backup_items": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "events": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "alarms": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "metrics": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "tables": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "class"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "class": { "enum": ["replicated", "rebuildable", "local"] }
+        }
+      }
+    },
+    "management": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "path_prefix"],
+        "properties": {
+          "method": { "type": "string", "minLength": 1 },
+          "path_prefix": { "type": "string", "pattern": "^/" }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "nf" } }, "required": ["kind"] },
+      "then": { "required": ["function"] },
+      "else": { "not": { "required": ["function"] } }
+    }
+  ]
+}

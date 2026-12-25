@@ -1,0 +1,1 @@
+{"name":"necto_diameter","kind":"stack","version":"1.0.0","redundancy":{"modes":["A","B","C"],"default":"A"},"providers":{"config_provider":"opendsc_config","catalogue_compat":"opendsc_catalogue_compat","event_providers":[],"alarm_providers":[],"backup_items":[]},"events":[],"alarms":[],"metrics":[],"tables":[],"management":[]}

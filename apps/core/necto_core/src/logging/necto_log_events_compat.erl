@@ -86,7 +86,9 @@ level(Name, Fields) ->
     end.
 
 snapshot() ->
-    Compat = application:get_env(necto_core, catalogue_compat, opendsc_catalogue_compat),
+    Compat = necto_manifest_provider:provider(
+        necto_core, <<"catalogue_compat">>, catalogue_compat, opendsc_catalogue_compat
+    ),
     Compat:snapshot().
 
 policy_level([{Field, Value, Level} | Rest], Fields, Default) when is_map(Fields) ->
