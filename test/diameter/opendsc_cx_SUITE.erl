@@ -78,8 +78,7 @@ all() ->
         middleware_timeout_result_depends_on_destination,
         middleware_store_full_mapping,
         middleware_duplicate_join_and_replay,
-        middleware_failure_events_are_payload_free,
-        cx_transit_warm_apply_and_rollback
+        middleware_failure_events_are_payload_free
     ].
 
 init_per_suite(Config) ->

@@ -75,7 +75,6 @@
     realm_unreachable/1,
     restart_routes/1,
     hot_apply_routes/1,
-    same_id_retry/1,
     watchdog_suspect/1,
     avp_selection/1,
     timeout_failover/1,
@@ -147,7 +146,6 @@ all() ->
         concurrent,
         restart_routes,
         hot_apply_routes,
-        same_id_retry,
         watchdog_suspect,
         realm_unreachable,
         avp_selection,
@@ -292,10 +290,6 @@ await_sampler_socket(Path) ->
         f5_test_sampler_not_ready
     ).
 
-same_id_retry(C) -> opendsc_config_SUITE:same_id_retry(C).
-
-init_per_testcase(same_id_retry, C) ->
-    C;
 init_per_testcase(TestCase, C) when
     TestCase =:= avp_selection;
     TestCase =:= timeout_failover;
