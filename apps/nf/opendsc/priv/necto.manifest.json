@@ -1,1 +1,46 @@
-{"name":"opendsc","kind":"nf","function":"dra","version":"1.0.0","redundancy":{"modes":["A"],"default":"A"},"providers":{"config_provider":"opendsc_config","catalogue_compat":"opendsc_catalogue_compat","event_providers":["necto_log_events_compat"],"alarm_providers":["necto_alarm_defs_compat"],"backup_items":["opendsc_pseudonym_backup"]},"events":[],"alarms":[],"metrics":[],"tables":[{"name":"opendsc_registry","class":"rebuildable"},{"name":"opendsc_pseudonym_store","class":"rebuildable"},{"name":"opendsc_backup","class":"local"},{"name":"opendsc_backend_store","class":"local"},{"name":"opendsc_backup_f14_validation","class":"local"}],"management":[]}
+{
+  "name": "opendsc",
+  "kind": "nf",
+  "function": "dra",
+  "version": "1.0.0",
+  "redundancy": {"modes": ["A"], "default": "A"},
+  "providers": {
+    "config_provider": "opendsc_config",
+    "catalogue_compat": "opendsc_catalogue_compat",
+    "event_providers": ["necto_log_events_compat"],
+    "alarm_providers": ["necto_alarm_defs_compat"],
+    "backup_items": ["opendsc_pseudonym_backup"]
+  },
+  "events": [
+    "alarm.acknowledged", "alarm.changed", "alarm.cleared", "alarm.disabled",
+    "alarm.disk_sampler.error", "alarm.disk_sampler.request_rejected", "alarm.raised",
+    "capture.deleted", "capture.started", "capture.stopped",
+    "config.bootstrap_invalid", "config.applied", "config.rejected", "config.apply_failed",
+    "config.persisted", "config.persistence_failed", "config.loaded_last_known_good",
+    "config.migrated", "config.peer_invalid", "config.diameter_file_invalid",
+    "config.diameter_file_read_failed", "config.peers_loaded",
+    "config.sctp_parameter_set_invalid", "config.snapshot_invalid",
+    "node.starting", "node.ready", "node.shutdown_started", "node.peer_disconnect_sent",
+    "node.drain_completed", "node.backup_created", "node.restore_completed",
+    "node.upgrade_started", "node.upgrade_completed", "node.rollback_performed",
+    "config.route_invalid", "config.routes_loaded", "management.request",
+    "authorization.denied", "audit.intent", "audit.outcome", "audit.reconciled"
+  ],
+  "alarms": [
+    "memory_high", "disk_almost_full", "configuration_persistence_failed",
+    "configuration_last_known_good"
+  ],
+  "metrics": [
+    "opendsc.diameter.requests.total",
+    "opendsc.diameter.answers.total",
+    "opendsc.diameter.answer_latency.seconds"
+  ],
+  "tables": [
+    {"name": "opendsc_registry", "class": "rebuildable"},
+    {"name": "opendsc_pseudonym_store", "class": "rebuildable"},
+    {"name": "opendsc_backup", "class": "local"},
+    {"name": "opendsc_backend_store", "class": "local"},
+    {"name": "opendsc_backup_f14_validation", "class": "local"}
+  ],
+  "management": []
+}

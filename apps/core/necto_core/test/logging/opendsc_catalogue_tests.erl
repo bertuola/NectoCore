@@ -35,6 +35,64 @@ catalogue_unavailable_formatter_baseline_test() ->
         ok = necto_core_log:publish_table(Staging, Events)
     end.
 
+manifest_provider_fallback_warning_test_() ->
+    {timeout, 30, fun manifest_provider_fallback_warning/0}.
+
+test_manifest_provider_replacement_test() ->
+    necto_test_manifest_provider:with_provider(fun() ->
+        ?assertEqual(
+            necto_test_config_provider,
+            necto_config_provider:configured_provider()
+        )
+    end),
+    Erl = os:find_executable("erl"),
+    ?assert(Erl =/= false),
+    CoreEbin = filename:dirname(code:which(necto_config_provider)),
+    SupportEbin = filename:dirname(code:which(necto_test_manifest_provider)),
+    Eval =
+        "application:set_env(necto_core, test_manifest_provider, necto_test_manifest_provider),"
+        "necto_test_manifest_provider:assert_dra_modules_unloaded(), halt(0).",
+    {0, _} = run(
+        Erl,
+        ["-noshell", "-pa", CoreEbin, "-pa", SupportEbin, "-eval", Eval]
+    ).
+
+manifest_provider_fallback_warning() ->
+    Application = opendsc_manifest_missing_test_app,
+    HandlerId = necto_manifest_provider_fallback_test,
+    ok = logger:add_handler(HandlerId, necto_test_log_handler, #{owner => self()}),
+    try
+        with_application_env(
+            Application,
+            config_provider,
+            legacy_config_provider,
+            fun() ->
+                ?assertEqual(
+                    legacy_config_provider,
+                    necto_manifest_provider:provider(
+                        Application,
+                        <<"config_provider">>,
+                        config_provider,
+                        default_config_provider
+                    )
+                ),
+                receive
+                    {necto_test_log_event, #{level := warning, meta := Metadata}} ->
+                        ?assertEqual(Application, maps:get(application, Metadata)),
+                        ?assertEqual(config_provider, maps:get(environment_key, Metadata)),
+                        ?assertEqual(
+                            legacy_application_environment,
+                            maps:get(reason, Metadata)
+                        )
+                after 1000 ->
+                    ?assert(false)
+                end
+            end
+        )
+    after
+        ok = logger:remove_handler(HandlerId)
+    end.
+
 configuration_catalogue_contract_test_() ->
     {timeout, 120, fun() ->
         Escripter = os:find_executable("escript"),
@@ -470,4 +528,16 @@ delete_test_file(Path) ->
             ok = file:delete(Path);
         {error, Reason} ->
             error({test_cleanup_failed, Path, Reason})
+    end.
+
+with_application_env(Application, Key, Value, Fun) ->
+    Previous = application:get_env(Application, Key),
+    ok = application:set_env(Application, Key, Value),
+    try
+        Fun()
+    after
+        case Previous of
+            {ok, PreviousValue} -> ok = application:set_env(Application, Key, PreviousValue);
+            undefined -> ok = application:unset_env(Application, Key)
+        end
     end.

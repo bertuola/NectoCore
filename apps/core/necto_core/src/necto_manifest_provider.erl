@@ -5,12 +5,26 @@ application-environment keys.
 
 When a manifest provider is absent or unreadable, the existing application
 environment value remains the fallback and emits a payload-free warning.
+Core tests may set `necto_core`'s `test_manifest_provider` environment value
+to replace manifest and provider resolution.
+
+## Configuration
+
+| Parameter | Source | Default | Effect |
+| --- | --- | --- | --- |
+| test_manifest_provider | necto_core application environment (tests only) | unset | Replaces manifest and provider lookup in core tests |
 """.
 -export([manifest/1, provider/4]).
 
 -doc "Load an application's static manifest from its priv directory.".
 -spec manifest(atom()) -> {ok, map()} | {error, term()}.
 manifest(Application) ->
+    case test_provider() of
+        undefined -> load_manifest(Application);
+        TestProvider -> TestProvider:manifest(Application)
+    end.
+
+load_manifest(Application) ->
     case code:priv_dir(Application) of
         {error, bad_name} ->
             {error, {manifest_unavailable, Application}};
@@ -31,6 +45,12 @@ manifest(Application) ->
 -doc "Resolve a manifest provider before the legacy application environment.".
 -spec provider(atom(), binary(), atom(), term()) -> term().
 provider(Application, Key, EnvironmentKey, Default) ->
+    case test_provider() of
+        undefined -> manifest_provider(Application, Key, EnvironmentKey, Default);
+        TestProvider -> TestProvider:provider(Application, Key, EnvironmentKey, Default)
+    end.
+
+manifest_provider(Application, Key, EnvironmentKey, Default) ->
     case manifest(Application) of
         {ok, #{<<"providers">> := Providers}} ->
             case maps:get(Key, Providers, undefined) of
@@ -54,6 +74,13 @@ legacy(Application, EnvironmentKey, Default) ->
             Provider;
         undefined ->
             Default
+    end.
+
+test_provider() ->
+    case application:get_env(necto_core, test_manifest_provider) of
+        {ok, Provider} when is_atom(Provider) -> Provider;
+        undefined -> undefined;
+        {ok, Value} -> error({invalid_test_manifest_provider, Value})
     end.
 
 binary_to_atom_safe(Binary) ->

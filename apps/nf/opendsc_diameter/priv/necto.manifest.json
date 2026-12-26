@@ -1,1 +1,42 @@
-{"name":"opendsc_diameter","kind":"nf","function":"dra","version":"1.0.0","redundancy":{"modes":["A"],"default":"A"},"providers":{"config_provider":"necto_config_provider","catalogue_compat":"opendsc_catalogue_compat","event_providers":["opendsc_diameter_events"],"alarm_providers":["opendsc_diameter_alarms"],"backup_items":[]},"events":[],"alarms":[],"metrics":[],"tables":[],"management":[]}
+{
+  "name": "opendsc_diameter",
+  "kind": "nf",
+  "function": "dra",
+  "version": "1.0.0",
+  "redundancy": {"modes": ["A"], "default": "A"},
+  "providers": {
+    "config_provider": "necto_config_provider",
+    "catalogue_compat": "opendsc_catalogue_compat",
+    "event_providers": ["opendsc_diameter_events"],
+    "alarm_providers": ["opendsc_diameter_alarms"],
+    "backup_items": []
+  },
+  "events": [
+    "topology.identity_hidden", "topology.pseudonym_resolved",
+    "topology.pseudonym_unresolvable", "topology.key_rotated",
+    "backend.answered", "backend.deadline_exceeded", "backend.duplicate.evicted",
+    "backend.duplicate.joined", "backend.duplicate.replayed", "backend.duplicate.store_full",
+    "backend.failed", "backend.request.delivered", "backend.request.sent",
+    "diameter.sctp.association_up", "diameter.sctp.association_down",
+    "diameter.sctp.path_down", "diameter.sctp.path_up", "diameter.sctp.path_ignored",
+    "diameter.sctp.parameters_inconsistent", "diameter.integration.error",
+    "diameter.peer.admission_rejected", "diameter.peer.capx_timeout",
+    "diameter.peer.connect_failed", "diameter.peer.connecting", "diameter.peer.down",
+    "diameter.peer.dpa_timeout", "diameter.peer.dpr_received", "diameter.peer.dpr_sent",
+    "diameter.peer.reconnect_scheduled", "diameter.peer.up", "diameter.peer.watchdog",
+    "diameter.realm.unreachable", "diameter.request.invalid", "diameter.request.rejected",
+    "diameter.screening.rejected", "diameter.screening.spoofed",
+    "diameter.validation.failed", "diameter.validation.tolerated",
+    "diameter.policy.modified", "diameter.routing.failover", "diameter.routing.forwarded",
+    "diameter.routing.rejected", "diameter.routing.selected", "overload_report_received",
+    "overload_report_sent", "abatement_applied", "abatement_ended"
+  ],
+  "alarms": [
+    "pseudonym_resolution_failing", "peer_down", "peer_overloaded", "local_overload",
+    "realm_unreachable", "capabilities_exchange_failed", "backend_failing",
+    "duplicate_peer_connection", "sctp_path_down", "sctp_parameters_inconsistent"
+  ],
+  "metrics": [],
+  "tables": [],
+  "management": []
+}

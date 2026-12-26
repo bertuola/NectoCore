@@ -54,7 +54,7 @@
 
 - [X] T011 [P] [US1] Add valid-manifest and missing-manifest fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
 - [X] T012 [P] [US1] Add malformed-field fixture tests for `kind`, `redundancy.default`, and NF-only `function` in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T013 [P] [US1] Add build integration assertions that quick mode includes manifest failures in `test/governance/opendsc_governance_tests.erl`
+- [X] T013 [P] [US1] Add build integration assertions that quick mode includes manifest failures in `test/governance/opendsc_governance_tests.erl`
 
 ### Implementation for User Story 1
 
@@ -82,18 +82,18 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T023 [P] [US2] Add undeclared-event and undeclared-alarm fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T024 [P] [US2] Add manifest-entry-missing-catalogue fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T025 [P] [US2] Add undeclared-store and invalid-store-class fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T026 [P] [US2] Add metric and management-resource declaration fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T027 [P] [US2] Add conflicting catalogue-provider fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T023 [P] [US2] Add undeclared-event and undeclared-alarm fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T024 [P] [US2] Add manifest-entry-missing-catalogue fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T025 [P] [US2] Add undeclared-store and invalid-store-class fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T026 [P] [US2] Add metric and management-resource declaration fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T027 [P] [US2] Add conflicting catalogue-provider fixture tests in `test/governance/opendsc_manifest_validation_tests.erl`
 
 ### Implementation for User Story 2
 
-- [ ] T028 [P] [US2] Populate event and alarm declarations in the seven manifest files under `apps/**/priv/necto.manifest.json` from existing catalogue providers
-- [ ] T029 [P] [US2] Populate metric declarations in `apps/core/necto_core/priv/necto.manifest.json`, `apps/nf/opendsc/priv/necto.manifest.json`, and `apps/nf/opendsc_management/priv/necto.manifest.json`
-- [ ] T030 [P] [US2] Populate owned ETS and DETS stores with `replicated`, `rebuildable`, or `local` classes in the owning application manifests
-- [ ] T031 [P] [US2] Populate HTTP method and leading-slash path-prefix declarations in `apps/nf/opendsc_management/priv/necto.manifest.json` without changing existing route registration
+- [X] T028 [P] [US2] Populate event and alarm declarations in the seven manifest files under `apps/**/priv/necto.manifest.json` from existing catalogue providers
+- [X] T029 [P] [US2] Populate metric declarations in `apps/core/necto_core/priv/necto.manifest.json`, `apps/nf/opendsc/priv/necto.manifest.json`, and `apps/nf/opendsc_management/priv/necto.manifest.json`
+- [X] T030 [P] [US2] Populate owned ETS and DETS stores with `replicated`, `rebuildable`, or `local` classes in the owning application manifests
+- [X] T031 [P] [US2] Populate HTTP method and leading-slash path-prefix declarations in `apps/nf/opendsc_management/priv/necto.manifest.json` without changing existing route registration
 - [X] T032 [US2] Implement event/alarm bidirectional catalogue checks in `scripts/check_manifest.escript`
 - [X] T033 [US2] Implement metric, named-store, ownership-class, and management-resource checks in `scripts/check_manifest.escript`
 - [X] T034 [US2] Add deterministic application-name and declaration-name diagnostics for every inconsistent declaration in `scripts/check_manifest.escript`
@@ -112,10 +112,10 @@
 
 > **NOTE: Write these tests FIRST, ensure they FAIL before implementation**
 
-- [ ] T035 [P] [US3] Add provider precedence and legacy fallback tests in `test/governance/opendsc_manifest_validation_tests.erl`
-- [ ] T036 [P] [US3] Add compatibility warning tests in `apps/core/necto_core/test/logging/opendsc_catalogue_tests.erl`
-- [ ] T037 [P] [US3] Add core test support assertions that DRA modules are absent from the loaded code path in `apps/core/necto_core/test/support/`
-- [ ] T038 [P] [US3] Add regression assertions for existing startup, catalogue, backup, configuration, and route behavior in `test/governance/opendsc_governance_tests.erl`
+- [X] T035 [P] [US3] Add provider precedence and legacy fallback tests in `test/governance/opendsc_manifest_validation_tests.erl`
+- [X] T036 [P] [US3] Add compatibility warning tests in `apps/core/necto_core/test/logging/opendsc_catalogue_tests.erl`
+- [X] T037 [P] [US3] Add core test support assertions that DRA modules are absent from the loaded code path in `apps/core/necto_core/test/support/`
+- [X] T038 [P] [US3] Add regression assertions for existing startup, catalogue, backup, configuration, and route behavior in `test/governance/opendsc_governance_tests.erl`
 
 ### Implementation for User Story 3
 
@@ -123,7 +123,7 @@
 - [X] T040 [US3] Add fallback warning emission while preserving existing provider behavior in `apps/core/necto_core/src/necto_manifest_provider.erl`
 - [X] T041 [US3] Wire the test provider replacement seam into core test startup in `apps/core/necto_core/test/support/`
 - [X] T042 [US3] Preserve existing provider registrations and runtime outcomes for configuration, catalogue compatibility, events, alarms, and backup items
-- [ ] T043 [US3] Run existing startup, catalogue, backup, configuration, route, EUnit, Common Test, and Elixir test outcomes without changing their behavior
+- [X] T043 [US3] Run existing startup, catalogue, backup, configuration, route, EUnit, Common Test, and Elixir test outcomes without changing their behavior
 
 **Checkpoint**: User Story 3 is complete; existing runtime behavior remains unchanged and core tests run with DRA modules absent
 
@@ -137,9 +137,9 @@
 - [X] T045 [P] Update `docs/adr/0023-platform-boundary.md` or add a focused ADR for the manifest as the platform metadata contract
 - [X] T046 [P] Update the C1a feature-status row in `README.md` and add the required `CHANGELOG.md` entry
 - [X] T047 Run `scripts/check.sh quick` and fix manifest or layer-validation failures
-- [ ] T048 Run `scripts/check.sh` and confirm existing EUnit, Common Test, and focused manifest-validation outcomes
-- [ ] T049 Run `scripts/check.sh full` and confirm Elixir management tests, build validation, and no DRA module dependency in core test support
-- [ ] T050 Execute `specs/037-c1a-manifest-validation/quickstart.md` validation scenarios, including missing, malformed, undeclared, conflicting, and compatibility cases
+- [X] T048 Run `scripts/check.sh` and confirm existing EUnit, Common Test, and focused manifest-validation outcomes
+- [X] T049 Run `scripts/check.sh full` and confirm Elixir management tests, build validation, and no DRA module dependency in core test support
+- [X] T050 Execute `specs/037-c1a-manifest-validation/quickstart.md` validation scenarios, including missing, malformed, undeclared, conflicting, and compatibility cases
 
 ---
 
