@@ -23,7 +23,7 @@ validate_root(<<"apps">>, Acc) ->
     validate_root("apps", Acc);
 validate_root(Root, Acc) ->
     Apps = application_dirs(Root),
-    lists:foldl(fun(App, E) -> validate_app(App, E) end, Acc, Apps).
+    lists:foldl(fun(App, E) -> validate_app(App, Root, E) end, Acc, Apps).
 
 application_dirs("apps") ->
     lists:sort([
@@ -45,7 +45,7 @@ application_dirs(Root) ->
             end
     end.
 
-validate_app(AppDir, Acc) ->
+validate_app(AppDir, Root, Acc) ->
     AppName = manifest_app_name(AppDir),
     ManifestPath = case filelib:is_file(filename:join([AppDir, "priv", "necto.manifest.json"])) of
         true -> filename:join([AppDir, "priv", "necto.manifest.json"]);
@@ -61,7 +61,7 @@ validate_app(AppDir, Acc) ->
                 Map when is_map(Map) ->
                     case structural_errors(AppName, Map) of
                         [] ->
-                            validate_declarations(AppName, AppDir, Map, Acc);
+                            validate_declarations(AppName, AppDir, Root, Map, Acc);
                         Errors ->
                             lists:foldl(fun(E, A) -> [E | A] end, Acc, Errors)
                     end;
@@ -176,7 +176,8 @@ management_errors(AppName, Resources) when is_list(Resources) ->
     lists:foldl(
         fun(#{<<"method">> := Method, <<"path_prefix">> := Path}, E) ->
             case is_binary(Method) andalso is_binary(Path) andalso
-                 (byte_size(Path) > 0) andalso (binary:first(Path) =:= $/) of
+                 (byte_size(Method) > 0) andalso (byte_size(Path) > 0) andalso
+                 (binary:first(Path) =:= $/) of
                 true -> E;
                 false -> [format(AppName, <<"management">>, <<"invalid method or path_prefix">>) | E]
             end;
@@ -197,103 +198,298 @@ function_errors(AppName, #{<<"kind">> := Kind} = M) when Kind =:= <<"core">>; Ki
     end;
 function_errors(_, _) -> [].
 
-validate_declarations(AppName, AppDir, M, Acc) ->
+validate_declarations(AppName, AppDir, Root, M, Acc) ->
     DeclaredTables = [maps:get(<<"name">>, T) || T <- maps:get(<<"tables">>, M, [])],
     DiscoveredTables = source_stores(AppDir),
     TableErrors = [format(AppName, <<"tables">>, <<"undeclared store ", (T)/binary>>) ||
                    T <- lists:sort(DiscoveredTables -- DeclaredTables)],
-    ProviderErrors = provider_declaration_errors(AppName, M),
-    lists:foldl(fun(E, A) -> [E | A] end, Acc, TableErrors ++ ProviderErrors).
+    DeclaredMetrics = maps:get(<<"metrics">>, M, []),
+    MetricErrors = [
+        format(AppName, <<"metrics">>, <<"undeclared metric ", (Metric)/binary>>)
+     || Metric <- lists:sort(source_metrics(AppDir) -- DeclaredMetrics)
+    ],
+    DeclaredManagement = maps:get(<<"management">>, M, []),
+    ManagementErrors = [
+        format(AppName, <<"management">>,
+               <<"undeclared management resource ", Method/binary, " ", Path/binary>>)
+     || {Method, Path} <- source_management(AppDir),
+        not lists:any(fun(Resource) -> covers_resource(Resource, Method, Path) end,
+                      DeclaredManagement)
+    ],
+    DeclaredEvents = root_manifest_declarations(Root, <<"events">>),
+    DeclaredAlarms = root_manifest_declarations(Root, <<"alarms">>),
+    EventEmissionErrors = [
+        format(AppName, <<"events">>, <<"undeclared event ", (Event)/binary>>)
+     || Event <- source_event_emissions(AppDir),
+        not lists:member(Event, DeclaredEvents)
+    ],
+    AlarmEmissionErrors = [
+        format(AppName, <<"alarms">>, <<"undeclared alarm ", (Alarm)/binary>>)
+     || Alarm <- source_alarm_emissions(AppDir),
+        not lists:member(Alarm, DeclaredAlarms)
+    ],
+    ProviderErrors = provider_declaration_errors(AppName, Root, AppDir, M),
+    lists:foldl(
+        fun(E, A) -> [E | A] end,
+        Acc,
+        TableErrors ++ MetricErrors ++ ManagementErrors ++
+            EventEmissionErrors ++ AlarmEmissionErrors ++ ProviderErrors
+    ).
+
+%% Event producers can use catalogue names owned by another application.
+root_manifest_declarations(Root, Field) ->
+    lists:usort(lists:flatten([
+        app_manifest_declarations(AppDir, Field)
+     || AppDir <- application_dirs(Root)
+    ])).
+
+app_manifest_declarations(AppDir, Field) ->
+    Path = case filelib:is_file(filename:join([AppDir, "priv", "necto.manifest.json"])) of
+        true -> filename:join([AppDir, "priv", "necto.manifest.json"]);
+        false -> filename:join(AppDir, "necto.manifest.json")
+    end,
+    case file:read_file(Path) of
+        {ok, Bytes} ->
+            try json:decode(Bytes) of
+                #{Field := Names} when is_list(Names) ->
+                    [Name || Name <- Names, is_binary(Name)];
+                _ ->
+                    []
+            catch
+                error:_ -> []
+            end;
+        _ ->
+            []
+    end.
+
+source_event_emissions(AppDir) ->
+    source_emissions(AppDir, event).
+
+source_alarm_emissions(AppDir) ->
+    source_emissions(AppDir, alarm).
+
+source_emissions(AppDir, Kind) ->
+    Files = source_files(AppDir, "src", "erl"),
+    lists:usort(lists:flatten([
+        emission_names(unicode:characters_to_list(Bytes), Kind)
+     || File <- Files,
+        not excluded_source_path(AppDir, File),
+        {ok, Bytes} <- [file:read_file(File)]
+    ])).
+
+emission_names(Text, event) ->
+    lists:flatten([
+        string_matches(Text, "necto_core_log:(?:event|emit)\\(\\s*<<\"([^\"]+)\""),
+        string_matches(
+            Text,
+            "opendsc_registry:(?:routing_event|doic_routing_event)\\(\\s*[^,]+,\\s*<<\"([^\"]+)\""
+        ),
+        string_matches(
+            Text,
+            "emit_(?:backend|attempt|screening)_event\\(\\s*[^,]+,\\s*<<\"([^\"]+)\""
+        )
+    ]);
+emission_names(Text, alarm) ->
+    string_matches(Text, "necto_alarm:(?:raise|clear)\\(\\s*([a-z][a-zA-Z0-9_@]*)").
 
 source_stores(AppDir) ->
-    Files = filelib:wildcard(filename:join(AppDir, "src/**/*.erl")) ++
-            filelib:wildcard(filename:join(AppDir, "src/*.erl")),
+    Files = source_files(AppDir, "src", "erl"),
     lists:usort(lists:flatten([scan_stores(F) || F <- Files,
-                                                not lists:member("_build", filename:split(F)),
-                                                not lists:member("test", filename:split(F))])).
+                                                not excluded_source_path(AppDir, F)])).
 
 scan_stores(File) ->
     case file:read_file(File) of
         {ok, Bytes} ->
             Text = unicode:characters_to_list(Bytes),
-            ets_names(Text) ++ dets_names(Text);
+            Module = source_module(Text),
+            ets_names(Text, Module) ++ dets_names(Text, Module);
         _ -> []
     end.
 
-ets_names(Text) ->
-    re_names(Text, "ets:new\\(([^,\\)]+)", 1).
+ets_names(Text, Module) ->
+    re_names(Text, "ets:new\\(([^,\\)]+)", Module).
 
-dets_names(Text) ->
-    re_names(Text, "dets:open_file\\(([^,\\)]+)", 1).
+dets_names(Text, Module) ->
+    re_names(Text, "dets:open_file\\(([^,\\)]+)", Module).
 
-re_names(Text, Pattern, Index) ->
-    case re:run(Text, Pattern, [{capture, [Index], list}, global]) of
+re_names(Text, Pattern, Module) ->
+    case re:run(Text, Pattern, [{capture, [1], list}, global]) of
         {match, Matches} ->
-            [normalize_name(string:trim(X)) ||
+            [normalize_name(string:trim(X), Module) ||
              [X] <- Matches,
              not lists:any(fun(C) -> C =:= $[ end, X),
-             X =/= "?MODULE"];
+             string:trim(X) =/= ""];
         nomatch -> []
     end.
 
-normalize_name("?MODULE") -> <<>>;
-normalize_name(Name) ->
-    try list_to_atom(string:trim(Name)) of
-        Atom -> atom_to_binary(Atom, utf8)
-    catch _:_ -> unicode:characters_to_binary(string:trim(Name))
+normalize_name("?MODULE", Module) when is_binary(Module), byte_size(Module) > 0 ->
+    Module;
+normalize_name(Name, _Module) ->
+    unicode:characters_to_binary(string:trim(Name)).
+
+source_module(Text) ->
+    case re:run(Text, "-module\\(\\s*([a-zA-Z0-9_@]+)\\s*\\)", [{capture, [1], list}]) of
+        {match, [Name]} -> unicode:characters_to_binary(Name);
+        nomatch -> <<>>
     end.
 
-provider_declaration_errors(AppName, M) ->
+source_files(AppDir, SourceDir, Extension) ->
+    Base = filename:join(AppDir, SourceDir),
+    Pattern = "*." ++ Extension,
+    NestedPattern = "**/*." ++ Extension,
+    lists:usort(
+        filelib:wildcard(filename:join(Base, Pattern)) ++
+            filelib:wildcard(filename:join(Base, NestedPattern))
+    ).
+
+excluded_source_path(AppDir, File) ->
+    AppParts = filename:split(filename:absname(AppDir)),
+    FileParts = filename:split(filename:absname(File)),
+    RelativeParts = lists:nthtail(length(AppParts), FileParts),
+    lists:any(
+        fun(Part) -> lists:member(Part, ["_build", "test", "deps", "tmp"]) end,
+        RelativeParts
+    ).
+
+source_metrics(AppDir) ->
+    Files = source_files(AppDir, "src", "erl") ++ source_files(AppDir, "lib", "ex"),
+    lists:usort(lists:flatten([
+        metric_names(unicode:characters_to_list(Bytes))
+     || File <- Files,
+        not excluded_source_path(AppDir, File),
+        {ok, Bytes} <- [file:read_file(File)]
+    ])).
+
+metric_names(Text) ->
+    string_matches(Text, "Metric\\.[a-zA-Z0-9_]+\\(\\s*\"([^\"]+)\"") ++
+        string_matches(Text, "metric_gauge\\(\\s*\"([^\"]+)\"").
+
+source_management(AppDir) ->
+    Files = source_files(AppDir, "lib", "ex"),
+    lists:usort(lists:flatten([
+        management_routes(unicode:characters_to_list(Bytes))
+     || File <- Files,
+        not excluded_source_path(AppDir, File),
+        {ok, Bytes} <- [file:read_file(File)]
+    ])).
+
+management_routes(Text) ->
+    case re:run(
+        Text,
+        "[ \\t]*(get|post|put|patch|delete)[ \\t]+\"([^\"]+)\"[ \\t]+do",
+        [{capture, [1, 2], binary}, global, multiline]
+    ) of
+        {match, Matches} ->
+            lists:usort([
+                {unicode:characters_to_binary(string:uppercase(binary_to_list(Method))), Path}
+             || [Method, Path] <- Matches
+            ]);
+        nomatch ->
+            []
+    end.
+
+covers_resource(#{<<"method">> := Method, <<"path_prefix">> := Prefix}, Method, Path) ->
+    path_has_prefix(Path, Prefix);
+covers_resource(_, _, _) ->
+    false.
+
+path_has_prefix(Path, Prefix) when byte_size(Path) >= byte_size(Prefix) ->
+    case binary:part(Path, 0, byte_size(Prefix)) of
+        Prefix when byte_size(Path) =:= byte_size(Prefix) ->
+            true;
+        Prefix ->
+            binary:at(Path, byte_size(Prefix)) =:= $/;
+        _ ->
+            false
+    end;
+path_has_prefix(_, _) ->
+    false.
+
+string_matches(Text, Pattern) ->
+    case re:run(Text, Pattern, [{capture, [1], binary}, global]) of
+        {match, Matches} -> [Value || [Value] <- Matches];
+        nomatch -> []
+    end.
+
+provider_declaration_errors(AppName, Root, AppDir, M) ->
     Providers = maps:get(<<"providers">>, M, #{}),
     EventDeclared = maps:get(<<"events">>, M, []),
     AlarmDeclared = maps:get(<<"alarms">>, M, []),
     EventModules = maps:get(<<"event_providers">>, Providers, []),
     AlarmModules = maps:get(<<"alarm_providers">>, Providers, []),
-    EventCatalog = lists:usort(lists:flatten([provider_events(binary_to_atom_safe(Module)) ||
-                                               Module <- EventModules,
-                                               Module =/= <<>>])),
-    AlarmCatalog = lists:usort(lists:flatten([provider_alarms(binary_to_atom_safe(Module)) ||
-                                              Module <- AlarmModules,
-                                              Module =/= <<>>])),
+    EventEntries = provider_entries(Root, AppDir, EventModules, event),
+    AlarmEntries = provider_entries(Root, AppDir, AlarmModules, alarm),
+    EventCatalog = lists:usort([Name || {Name, _Module} <- EventEntries]),
+    AlarmCatalog = lists:usort([Name || {Name, _Module} <- AlarmEntries]),
+    MissingEventSources = provider_source_errors(AppName, Root, AppDir, EventModules, <<"event_providers">>),
+    MissingAlarmSources = provider_source_errors(AppName, Root, AppDir, AlarmModules, <<"alarm_providers">>),
+    EventConflicts = catalogue_conflicts(AppName, <<"events">>, <<"event">>, EventEntries),
+    AlarmConflicts = catalogue_conflicts(AppName, <<"alarms">>, <<"alarm">>, AlarmEntries),
+    MissingEventSources ++ MissingAlarmSources ++ EventConflicts ++ AlarmConflicts ++
     [format(AppName, <<"events">>, <<"undeclared event ", (E)/binary>>) ||
-     E <- []] ++
+     E <- EventCatalog -- EventDeclared] ++
     [format(AppName, <<"events">>, <<"missing catalogue entry ", (E)/binary>>) ||
-     E <- EventDeclared -- EventCatalog, EventCatalog =/= []] ++
-    [format(AppName, <<"alarms">>, <<"missing catalogue entry ", (atom_text(E))/binary>>) ||
-     E <- AlarmDeclared -- lists:map(fun atom_text/1, AlarmCatalog), AlarmCatalog =/= []].
+     E <- EventDeclared -- EventCatalog] ++
+    [format(AppName, <<"alarms">>, <<"undeclared alarm ", (E)/binary>>) ||
+     E <- AlarmCatalog -- AlarmDeclared] ++
+    [format(AppName, <<"alarms">>, <<"missing catalogue entry ", (E)/binary>>) ||
+     E <- AlarmDeclared -- AlarmCatalog].
 
-provider_events(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            case erlang:function_exported(Module, definitions, 0) of
-                true ->
-                    try Module:definitions() of
-                        #{events := Events} -> [maps:get(name, E, maps:get(<<"name">>, E, <<>>)) || E <- Events];
-                        _ -> []
-                    catch _:_ -> []
-                    end;
-                false -> []
-            end;
+provider_entries(Root, AppDir, Modules, Kind) ->
+    lists:flatten([
+        [{Name, Module} || Name <- provider_source_names(Paths, Kind)]
+     || Module <- Modules,
+        Paths <- [provider_source_paths(Root, AppDir, Module)],
+        Paths =/= []
+    ]).
+
+provider_source_errors(AppName, Root, AppDir, Modules, Field) ->
+    [
+        format(AppName, <<"providers.", Field/binary>>,
+               <<"provider source missing ", Module/binary>>)
+     || Module <- Modules,
+        provider_source_paths(Root, AppDir, Module) =:= []
+    ].
+
+provider_source_paths(Root, AppDir, Module) ->
+    ModuleName = unicode:characters_to_list(Module),
+    Files = source_files(AppDir, "src", "erl") ++
+        lists:append([
+            source_files(Application, "src", "erl")
+         || Application <- application_dirs(Root)
+        ]),
+    lists:usort([
+        File
+     || File <- Files,
+        filename:basename(File, ".erl") =:= ModuleName,
+        not excluded_source_path(filename:dirname(filename:dirname(File)), File)
+    ]).
+
+provider_source_names(Paths, event) ->
+    lists:usort(lists:flatten([provider_names(File, "name[ \\t]*=>[ \\t]*<<\"([^\"]+)\"") || File <- Paths]));
+provider_source_names(Paths, alarm) ->
+    lists:usort(lists:flatten([provider_names(File, "\\btype[ \\t]*=>[ \\t]*([a-zA-Z][a-zA-Z0-9_@]*)") || File <- Paths])).
+
+provider_names(File, Pattern) ->
+    case file:read_file(File) of
+        {ok, Bytes} -> string_matches(unicode:characters_to_list(Bytes), Pattern);
         _ -> []
     end.
 
-provider_alarms(Module) ->
-    case code:ensure_loaded(Module) of
-        {module, Module} ->
-            case erlang:function_exported(Module, definitions, 0) of
-                true ->
-                    try Module:definitions() of
-                        Alarms when is_list(Alarms) -> [maps:get(type, A, undefined) || A <- Alarms];
-                        _ -> []
-                    catch _:_ -> []
-                    end;
-                false -> []
-            end;
-        _ -> []
-    end.
-
-binary_to_atom_safe(Binary) ->
-    try binary_to_atom(Binary, utf8) catch _:_ -> undefined end.
+catalogue_conflicts(AppName, Field, Kind, Entries) ->
+    ByName = lists:foldl(
+        fun({Name, Module}, Acc) ->
+            maps:update_with(Name, fun(Modules) -> lists:usort([Module | Modules]) end, [Module], Acc)
+        end,
+        #{},
+        Entries
+    ),
+    [
+        format(AppName, Field,
+               <<"conflicting ", Kind/binary, " provider ", Name/binary>>)
+     || {Name, Modules} <- maps:to_list(ByName),
+        length(Modules) > 1
+    ].
 
 format(AppName, Field, Detail) ->
     iolist_to_binary(io_lib:format("~ts: ~ts: ~ts",
@@ -304,5 +500,3 @@ text(V) when is_atom(V) -> atom_to_binary(V, utf8);
 text(V) -> unicode:characters_to_binary(io_lib:format("~tp", [V])).
 
 term_text(V) -> unicode:characters_to_binary(io_lib:format("~tp", [V])).
-atom_text(V) when is_atom(V) -> atom_to_binary(V, utf8);
-atom_text(V) -> term_text(V).

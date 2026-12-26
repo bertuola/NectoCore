@@ -1,1 +1,35 @@
-{"name":"necto_log","kind":"core","version":"1.0.0","redundancy":{"modes":["A","B","C"],"default":"A"},"providers":{"config_provider":"opendsc_config","catalogue_compat":"opendsc_catalogue_compat","event_providers":["necto_log_events_compat"],"alarm_providers":["necto_alarm_defs_compat"],"backup_items":[]},"events":[],"alarms":[],"metrics":[],"tables":[],"management":[]}
+{
+  "name": "necto_log",
+  "kind": "core",
+  "version": "1.0.0",
+  "redundancy": {"modes": ["A", "B", "C"], "default": "A"},
+  "providers": {
+    "config_provider": "opendsc_config",
+    "catalogue_compat": "opendsc_catalogue_compat",
+    "event_providers": ["necto_log_events_compat"],
+    "alarm_providers": ["necto_alarm_defs_compat"],
+    "backup_items": []
+  },
+  "events": [
+    "alarm.acknowledged", "alarm.changed", "alarm.cleared", "alarm.disabled",
+    "alarm.disk_sampler.error", "alarm.disk_sampler.request_rejected", "alarm.raised",
+    "capture.deleted", "capture.started", "capture.stopped",
+    "config.bootstrap_invalid", "config.applied", "config.rejected", "config.apply_failed",
+    "config.persisted", "config.persistence_failed", "config.loaded_last_known_good",
+    "config.migrated", "config.peer_invalid", "config.diameter_file_invalid",
+    "config.diameter_file_read_failed", "config.peers_loaded",
+    "config.sctp_parameter_set_invalid", "config.snapshot_invalid",
+    "node.starting", "node.ready", "node.shutdown_started", "node.peer_disconnect_sent",
+    "node.drain_completed", "node.backup_created", "node.restore_completed",
+    "node.upgrade_started", "node.upgrade_completed", "node.rollback_performed",
+    "config.route_invalid", "config.routes_loaded", "management.request",
+    "authorization.denied", "audit.intent", "audit.outcome", "audit.reconciled"
+  ],
+  "alarms": [
+    "memory_high", "disk_almost_full", "configuration_persistence_failed",
+    "configuration_last_known_good"
+  ],
+  "metrics": [],
+  "tables": [],
+  "management": []
+}
